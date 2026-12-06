@@ -1140,7 +1140,16 @@ try {
   $psi.RedirectStandardError = $true
   $psi.StandardOutputEncoding = $utf8
   $psi.StandardErrorEncoding = $utf8
-  $p = [System.Diagnostics.Process]::Start($psi)
+  # .NET Framework, girdi akışını konsolun girdi kodlamasıyla açar ve hemen boşaltır. Konsol kod sayfası 65001 ise
+  # (Windows'un "Beta: UTF-8" ayarı ya da chcp 65001) bu, sunucunun girdisine bir UTF-8 BOM yazar ve ilk komut
+  # (ör. "stop") tanınmaz. Başlatma süresince BOM'suz UTF-8 kullanılır, sonra eski kodlama geri konur.
+  $eskiGirdiKodlamasi = $null
+  try { $eskiGirdiKodlamasi = [Console]::InputEncoding; [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $eskiGirdiKodlamasi = $null }
+  try {
+    $p = [System.Diagnostics.Process]::Start($psi)
+  } finally {
+    if ($null -ne $eskiGirdiKodlamasi) { try { [Console]::InputEncoding = $eskiGirdiKodlamasi } catch { } }
+  }
   $sunucuBasladi = $true
   if ($script:oturumSonu) { try { [McSunucu.OturumSonu]::SunucuKaydet($p) } catch { } }
   $durum.SunucuPid = $p.Id

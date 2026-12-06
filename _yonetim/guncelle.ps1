@@ -268,7 +268,11 @@ try {
       if (-not (Test-Path -LiteralPath $eskiAlt -PathType Container) -or -not (Test-Path -LiteralPath $yeniAlt -PathType Container)) { continue }
       foreach ($c in @(Get-ChildItem -LiteralPath $eskiAlt -Force)) {
         if (Test-Path -LiteralPath (Join-Path $yeniAlt $c.Name)) { continue }   # yeni paketle geldi
-        if ($k -ne 'config' -and $c.Name -match '^(vanilla|chemistry|experimental_|editor$|server_)') { continue }
+        # Yalnızca Mojang'ın kendi klasör adları (büyük/küçük harf duyarlı, tam ad); kullanıcının 'Vanilla Plus' gibi paketleri taşınır.
+        if ($k -ne 'config' -and $c.Name -cmatch '^((vanilla|chemistry)(_\d+(\.\d+)*)?|vanilla_base|editor|server_(editor_library|library|ui_library)|experimental_[a-z0-9_]+)$') {
+          Kayit ('Bilgi: ' + $k + '\' + $c.Name + ' (Mojang paketi) yeni sürümde yok; taşınmadı, eski sürüm klasöründe: ' + $eskiKlasor)
+          continue
+        }
         try { Move-Item -LiteralPath $c.FullName -Destination (Join-Path $yeniAlt $c.Name); $ozelTasinan.Add($k + '\' + $c.Name) }
         catch { Kayit ('UYARI: ' + $k + '\' + $c.Name + ' yeni sürüme taşınamadı; eski sürüm klasöründe duruyor: ' + $_.Exception.Message) }
       }

@@ -1238,9 +1238,14 @@
     if (!mesgul) anahtar.checked = acik;
     anahtar.disabled = !n || !bagli || mesgul || suruyor || (!acik && !hazir);
     const sunucu = bagli ? hal.durum.durum : null;
+    // Sunucu yönetim süreci yokken (sunucu kapalı ya da sahipsiz) 'hata': playit aracı sahipsiz kalmış, tünel açık
+    // olabilir. Ayar kapalı olsa da uyarı gösterilir; "Yeniden dene" bu durumda işe yaramaz (sunucu kapalı).
+    const yetim = durum === 'hata' && (sunucu === 'kapali' || sunucu === 'sahipsiz');
     metinYaz($('internetDurum'), istek === 'ac' ? 'Açılıyor…'
       : istek === 'kapat' ? 'Kapatılıyor…'
       : !n ? (hal.internetHata ? 'Bilgi alınamadı.' : 'Okunuyor…')
+      : yetim ? 'Sunucu kapalı, ancak playit aracı hâlâ çalışıyor; internetten katılım açık kalmış olabilir.'
+      : !acik && durum === 'hata' ? 'Kapalı; playit aracıyla ilgili bir sorun bildirildi.'
       : !acik && !hazir ? (hal.yerel ? 'Önce yukarıdaki iki adımı tamamlayın.' : 'Kurulum yalnızca sunucu bilgisayarından yapılabilir.')
       : !acik ? 'Kapalı: yalnızca aynı ağdaki oyuncular katılabilir.'
       : durum === 'acik' ? 'Açık: farklı ağdaki arkadaşlarınız da katılabilir.'
@@ -1262,12 +1267,12 @@
     }
     sonucYaz($('internetSonAdres'), acik && durum === 'kapali' && adres
       ? 'Son bilinen adres: ' + adres + ' · bağlantı noktası ' + port : null);
-    const mesaj = acik && t && t.mesaj ? String(t.mesaj) : null;
+    const mesaj = t && t.mesaj && (acik || durum === 'hata') ? String(t.mesaj) : null;
     const mesajKutu = $('internetMesaj');
     if (mesaj) mesajKutu.className = 'mesaj ' + (durum === 'hata' ? 'hata' : durum === 'acik' ? 'uyari' : 'bilgi');
     sonucYaz(mesajKutu, mesaj);
     const site = acik && !!t && typeof t.webSitesi === 'string' && PLAYIT_SAYFASI.test(t.webSitesi);
-    const yenidenVar = acik && durum === 'hata';
+    const yenidenVar = acik && durum === 'hata' && !yetim;
     $('btnTunelSite').classList.toggle('gizli', !site);
     const yeniden = $('btnInternetYeniden');
     yeniden.classList.toggle('gizli', !yenidenVar);
@@ -1558,7 +1563,12 @@
       }
       if (!liste.length) ul.append(el('li', { class: 'bos' }, 'Henüz yedek yok. İlk yedek sunucu kapatılınca alınır.'));
     });
-    $('yedekSayac').textContent = liste.length + ' / ' + (y.enFazla || 10);
+    // Geri yüklenen yedek, sırası gelse de bir sonraki yedeğe kadar silinmez: sınırın bir fazlası görülebilir.
+    const enFazla = y.enFazla || 10;
+    const fazla = liste.length - enFazla;
+    const sayac = $('yedekSayac');
+    sayac.textContent = Math.min(liste.length, enFazla) + ' / ' + enFazla + (fazla > 0 ? ' (+' + fazla + ' korunan)' : '');
+    sayac.title = fazla > 0 ? 'Geri yüklenen yedek, sınır aşılsa da bir sonraki yedeğe kadar silinmez.' : '';
   }
 
   async function geriYukle(x) {
@@ -1569,8 +1579,12 @@
     let metin = (tamTarih(x.tarih) || x.ad) + ' tarihli yedekten seçtiğiniz dünya geri yüklenir. ' +
       'Önce o dünyanın şu anki hali yedeklenir; sonra dünya bu yedekteki kopyasıyla değiştirilir ve sunucu bir sonraki açılışta bu dünyayı açar. ' +
       'Sunucu ayarları değişmez.';
-    if (dizi(y.yedekler).length >= enFazla) {
-      metin += ' En fazla ' + enFazla + ' yedek tutulduğu için yeni yedek alınırken en eski yedek silinir.';
+    const tumu = dizi(y.yedekler);
+    if (tumu.length >= enFazla) {
+      // Liste yeniden eskiye sıralı; geri yüklenen yedek (en eskisi olsa da) bir sonraki yedeğe kadar silinmez.
+      metin += tumu[tumu.length - 1] && tumu[tumu.length - 1].ad === x.ad
+        ? ' En fazla ' + enFazla + ' yedek tutulur; geri yüklediğiniz bu yedek en eskisi olsa da bir sonraki yedeğe kadar silinmez.'
+        : ' En fazla ' + enFazla + ' yedek tutulduğu için yeni yedek alınırken en eski yedek silinir.';
     }
     const dunya = await sor('Yedekten geri yüklensin mi?', metin, 'Geri yükle', true, {
       etiket: 'Geri yüklenecek dünya',

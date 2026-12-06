@@ -8,7 +8,7 @@ Kurulum tek tıkla yapılır; sunucu masaüstündeki kısayollarla açılıp kap
 
 ## Neler yapabilir?
 
-- **Tek tıkla başlatma ve kapatma.** Kapatırken içerideki oyuncular 30 saniye önceden uyarılır, dünya kaydedilir ve otomatik yedek alınır.
+- **Tek tıkla başlatma ve kapatma.** Kapatırken içerideki oyuncular 30 saniye önceden uyarılır, dünya kaydedilir ve (Windows kapanmıyorsa) otomatik yedek alınır.
 - **Kimse yokken otomatik kapanma.** Sunucuda bir süre kimse olmazsa kendiliğinden kapanır. Varsayılan 1 saattir; panelden 30 dakika ile 4 saat arasında seçilebilir ya da tamamen kapatılabilir.
 - **Bilgisayarı uyanık tutar.** Sunucu açıkken bilgisayar uykuya geçmez, prize takılıyken kapak kapansa da çalışmaya devam eder. Sunucu kapanınca güç ayarları eski haline döner.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
@@ -154,8 +154,9 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
 
 ## Yedekler ve geri yükleme
 
-- Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. Yedekler kurulum klasöründeki
-  `yedekler` klasöründedir; en yeni 10 yedek saklanır.
+- Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. İstisna: Windows sunucu açıkken
+  kapatılırsa dünya kaydedilir ama yedek alınmaz; sunucu hiç hazır olmadan kapanırsa da yedek alınmaz (eski
+  yedekler korunur). Yedekler kurulum klasöründeki `yedekler` klasöründedir; en yeni 10 yedek saklanır.
 - Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.

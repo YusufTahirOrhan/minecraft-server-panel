@@ -174,8 +174,10 @@ function Klasor-Denetle([string]$tam) {
     $m = 'Klasör yolunda köşeli parantez ([ ya da ]) olamaz: ' + $tam + '. Windows PowerShell bu karakterleri joker karakter sayar; ' +
          'böyle bir klasörde sunucu ve panel başlatılamayabilir ya da başka bir klasördeki dosyalar çalıştırılabilir.'
     if (Kurulum-Mu $tam) {
-      return ($m + ' Bu kurulumu güncellemek için: panelde Telefondan erişim açıksa kapatın, sunucuyu ve paneli kapatın, klasörü köşeli ' +
-              'parantez içermeyen bir adla yeniden adlandırın ve kurulumu o klasörle yeniden çalıştırın.')
+      return ($m + ' Bu kurulumu güncellemek için: sunucuyu kapatın; panelde Telefondan erişim açıksa kapatın; panel penceresini ' +
+              'kapatıp panelin kendiliğinden kapanması için yaklaşık 10 dakika bekleyin (ya da Görev Yöneticisi > Ayrıntılar ' +
+              'sekmesinde SunucuPaneli.exe''yi sonlandırın); sonra klasörü köşeli parantez içermeyen bir adla yeniden adlandırın ' +
+              've kurulumu o klasörle yeniden çalıştırın.')
     }
     return ($m + ' Köşeli parantez içermeyen bir klasör seçin (örn. ' + $VarsayilanKlasor + ').')
   }

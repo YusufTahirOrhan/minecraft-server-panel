@@ -900,7 +900,7 @@ namespace SunucuPaneli
         static DateTime surumOnbellekZamani = DateTime.MinValue;
         static List<string> ipOnbellek = new List<string>();
         static DateTime ipOnbellekZamani = DateTime.MinValue;
-        static volatile bool geriYuklemeSuruyor;   // panelin başlattığı geri yükleme ve ardından yapılacak ayar kaydı bitmedi
+        static volatile bool geriYuklemeSuruyor;   // panelin başlattığı geri yükleme (betik) bitmedi
         static readonly object yedekKilidi = new object();
         static readonly Dictionary<string, YedekOzeti> yedekOnbellek = new Dictionary<string, YedekOzeti>(StringComparer.OrdinalIgnoreCase);
 
@@ -1703,8 +1703,8 @@ namespace SunucuPaneli
         static bool HostCalisiyor() { return MutexVar(HostMutexAdi); }
         static bool GuncellemeSuruyor() { return MutexVar(GuncellemeMutexAdi); }
 
-        // Yedek geri yükleniyor mu: geri-yukle.ps1 bakım kilidini tutuyor ya da panelin başlattığı geri yükleme (ve ardından
-        // yapılacak oyun modu/zorluk kaydı) henüz bitmedi (bkz. GeriYukle).
+        // Yedek geri yükleniyor mu: geri-yukle.ps1 bakım kilidini tutuyor ya da panelin başlattığı geri yükleme betiği
+        // henüz bitmedi (bkz. GeriYukle).
         static bool BakimSuruyor() { return geriYuklemeSuruyor || MutexVar(BakimMutexAdi); }
 
         static int SahipsizSunucuSayisi()
@@ -4089,20 +4089,21 @@ namespace SunucuPaneli
         }
 
         // Bir yedekteki tek bir dünyayı geri-yukle.ps1 ile geri yükler; sunucu tamamen kapalı olmalıdır.
-        // Betik önce mevcut durumun güvenlik yedeğini alır, dünyayı değiştirir ve level-name'i bu dünyaya ayarlar;
+        // Betik önce mevcut durumun güvenlik yedeğini alır, dünyayı değiştirir; sonra bakım kilidini tutarken
+        // server.properties'e level-name'i ve (başka bir dünyaya geçiliyorsa) o dünyanın kayıtlı oyun modunu ve zorluğunu
+        // (-Mod/-Zorluk) tek seferde yazar. Böylece sonuç panelin istek ya da süreç olarak ayakta kalmasına bağlı değildir.
         // server.properties, allowlist.json ve permissions.json yedekten geri yüklenmez.
         // İşlem kilidi yalnızca betik bakım kilidini (Local\MCBedrockSunucuBakim) alana kadar tutulur; sonrasında
-        // diğer işlemler bakım kilidini görüp reddeder, böylece panel istekleri dakikalarca bekletilmez. Betik bittikten
-        // sonra panel, geri yüklenen dünyanın kayıtlı oyun modunu ve zorluğunu uygular; bu da bitene kadar geriYuklemeSuruyor
-        // açık kalır (BakimSuruyor: sunucu başlatılamaz, dünya ve ayarlar değiştirilemez). İstek 15 dakikada yanıtlanmazsa
-        // bekleme ve bu son adım arka planda sürer.
+        // diğer işlemler bakım kilidini görüp reddeder, böylece panel istekleri dakikalarca bekletilmez. Betik bitene kadar
+        // geriYuklemeSuruyor da açık kalır (BakimSuruyor: sunucu başlatılamaz, dünya ve ayarlar değiştirilemez). İstek
+        // 15 dakikada yanıtlanmazsa bekleme arka planda sürer.
         static Dictionary<string, object> GeriYukle(string ad, string dunya)
         {
             if (ad == null || !YedekAdiDeseni.IsMatch(ad)) return Sonuc(false, "Geçersiz yedek adı.");
             if (!GeriYuklenebilirDunyaAdi(dunya)) return Sonuc(false, "Geçersiz dünya adı.");
             Process p = null;
             Task<string> cikti;
-            string secilen, oncekiDunya;
+            string secilen;
             lock (islemKilidi)
             {
                 if (BakimSuruyor()) return Sonuc(false, "Bir geri yükleme zaten sürüyor.");
@@ -4114,19 +4115,28 @@ namespace SunucuPaneli
                 if (secilen == null) return Sonuc(false, "Bu yedekte \"" + dunya + "\" adlı dünya yok.");
                 if (!File.Exists(GeriYukleBetik)) return Sonuc(false, "Geri yükleme betiği (geri-yukle.ps1) bulunamadı.");
                 // Betik level-name'i geri yüklenen dünyaya çevirir; o an seçili dünyanın oyun modu ve zorluğu önce saklanır
-                // (dünya değiştirmedeki gibi), geri dönüldüğünde kaybolmasın. Dünya ayarları okunamazsa saklanmaz (dosya ezilmez).
-                oncekiDunya = AyarOku("level-name");
+                // (dünya değiştirmedeki gibi), geri dönüldüğünde kaybolmasın. Başka bir dünyaya geçiliyorsa o dünyanın kayıtlı
+                // oyun modu ve zorluğu (kaydı yoksa server.properties'teki değerler kalır) betiğe verilir; betik bunları
+                // level-name ile birlikte bakım kilidini tutarken yazar. Dünya ayarları okunamazsa saklanmaz (dosya ezilmez)
+                // ve betiğe yalnızca dünya adı verilir.
+                var oncekiDunya = AyarOku("level-name");
+                var hedef = new Dictionary<string, string>();
                 try
                 {
                     var ayarlar = DunyaAyarlariYazmakIcin();
                     AktifDunyaAyariniSakla(ayarlar);
                     JsonYaz(DunyaAyarDosya, ayarlar);
+                    if (!string.Equals(secilen, oncekiDunya, StringComparison.OrdinalIgnoreCase)) KayitliDunyaAyariniEkle(ayarlar, secilen, hedef);
                 }
                 catch (Exception e) { HataYaz(e); }
                 // -File yerine -EncodedCommand: yol ve dünya adı tek tırnaklı metin olarak geçer ("-" ile başlayan bir ad
-                // parametre sanılmaz) ve çıktı UTF-8'e çevrilir (yoksa Türkçe karakterler bozulur).
+                // parametre sanılmaz) ve çıktı UTF-8'e çevrilir (yoksa Türkçe karakterler bozulur). Mod ve zorluk yalnızca
+                // Modlar/Zorluklar listelerinden gelir (küçük harf; betiğin büyük/küçük harf duyarlı denetimine uyar).
                 var betik = "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n"
-                    + "& " + PsMetin(GeriYukleBetik) + " -Yedek " + PsMetin(dosya.FullName) + " -Dunya " + PsMetin(secilen) + " -Panel\n"
+                    + "& " + PsMetin(GeriYukleBetik) + " -Yedek " + PsMetin(dosya.FullName) + " -Dunya " + PsMetin(secilen)
+                    + (hedef.ContainsKey("gamemode") ? " -Mod " + PsMetin(hedef["gamemode"]) : "")
+                    + (hedef.ContainsKey("difficulty") ? " -Zorluk " + PsMetin(hedef["difficulty"]) : "")
+                    + " -Panel\n"
                     + "exit $LASTEXITCODE\n";
                 geriYuklemeSuruyor = true;
                 try
@@ -4153,14 +4163,14 @@ namespace SunucuPaneli
                     if (DateTime.UtcNow > bitis)
                     {
                         var surec = p;
-                        var t = new Thread(() => GeriYuklemeyiArkadaBitir(surec, cikti, secilen, oncekiDunya));
+                        var t = new Thread(() => GeriYuklemeyiArkadaBitir(surec, cikti));
                         t.IsBackground = true;
                         t.Start();
                         devredildi = true;
                         return Sonuc(false, "Geri yükleme 15 dakikada bitmedi; arka planda sürüyor olabilir. Bitince sunucuyu başlatabilirsiniz; ayrıntılar loglar klasöründeki geri-yukleme kaydında.");
                     }
                 }
-                return GeriYuklemeSonucu(p, CiktiMetni(cikti), secilen, oncekiDunya);
+                return GeriYuklemeSonucu(p, CiktiMetni(cikti));
             }
             finally
             {
@@ -4187,8 +4197,8 @@ namespace SunucuPaneli
         }
 
         // 15 dakikayı aşan geri yükleme: betik bitene kadar beklenir (panel bu arada kendiliğinden kapanmaz), sonra sonucu
-        // uygulanır ve günlüğe yazılır. Betik bittiği halde çıktısı 30 saniyede kapanmazsa sonuç bilinmez sayılır.
-        static void GeriYuklemeyiArkadaBitir(Process p, Task<string> cikti, string secilen, string oncekiDunya)
+        // günlüğe yazılır. Betik bittiği halde çıktısı 30 saniyede kapanmazsa sonuç bilinmez sayılır.
+        static void GeriYuklemeyiArkadaBitir(Process p, Task<string> cikti)
         {
             try
             {
@@ -4202,7 +4212,7 @@ namespace SunucuPaneli
                     if (!cikisSuresi.IsRunning) cikisSuresi.Start();
                     else if (cikisSuresi.Elapsed > TimeSpan.FromSeconds(30)) break;
                 }
-                var r = GeriYuklemeSonucu(p, CiktiMetni(cikti), secilen, oncekiDunya);
+                var r = GeriYuklemeSonucu(p, CiktiMetni(cikti));
                 HataYaz("Süresi aşan geri yükleme bitti: " + Str(r, "mesaj"));
             }
             catch (Exception e) { HataYaz(e); }
@@ -4213,11 +4223,10 @@ namespace SunucuPaneli
             }
         }
 
-        // Betiğin son çıktı satırındaki sonuç ({ Tamam, Mesaj, GuvenlikYedegi }) okunur. Başka bir dünya geri yüklendiyse
-        // (betik level-name'i o dünyaya çevirdiyse; sonuç satırı okunamasa da level-name'e bakılır) o dünyanın kayıtlı oyun
-        // modu ve zorluğu uygulanır (dünya seçmedeki gibi; kaydı yoksa server.properties'teki değerler kalır).
+        // Betiğin son çıktı satırındaki sonuç ({ Tamam, Mesaj, GuvenlikYedegi }) okunur. Geri yüklenen dünyanın kayıtlı oyun
+        // modunu ve zorluğunu betik level-name ile birlikte bakım kilidini tutarken yazdı (bkz. GeriYukle); burada ayar yazılmaz.
         // geriYuklemeSuruyor hâlâ açıkken çağrılır.
-        static Dictionary<string, object> GeriYuklemeSonucu(Process p, string metin, string secilen, string oncekiDunya)
+        static Dictionary<string, object> GeriYuklemeSonucu(Process p, string metin)
         {
             Interlocked.Exchange(ref sonIstek, DateTime.UtcNow.Ticks);
             int kod = -1;
@@ -4230,34 +4239,10 @@ namespace SunucuPaneli
                 catch { }
             }
             var tamam = Deger(sonuc, "Tamam") as bool?;
-            string ayarUyarisi = null;
-            if (!string.Equals(secilen, oncekiDunya, StringComparison.OrdinalIgnoreCase))
-            {
-                // server.properties okunamazsa betiğin bildirdiği sonuca güvenilir.
-                var simdiki = AyarOku("level-name");
-                if (simdiki != null ? string.Equals(simdiki, secilen, StringComparison.OrdinalIgnoreCase) : tamam == true)
-                {
-                    try
-                    {
-                        lock (islemKilidi)
-                        {
-                            var degis = new Dictionary<string, string>();
-                            KayitliDunyaAyariniEkle(DunyaAyarlariYazmakIcin(), secilen, degis);
-                            if (degis.Count > 0) AyarYaz(degis);
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        HataYaz(e);
-                        ayarUyarisi = " (Bu dünyanın kayıtlı oyun modu ve zorluğu uygulanamadı; Sunucu ayarları kartından kontrol edin.)";
-                    }
-                }
-            }
             if (!tamam.HasValue)
-                return Sonuc(false, "Geri yükleme betiği sonuç bildirmedi (çıkış kodu " + kod + "). Ayrıntılar loglar klasöründeki geri-yukleme kaydında." + ayarUyarisi);
+                return Sonuc(false, "Geri yükleme betiği sonuç bildirmedi (çıkış kodu " + kod + "). Ayrıntılar loglar klasöründeki geri-yukleme kaydında.");
             var mesaj = DegerMetni(sonuc, "Mesaj");
             if (string.IsNullOrWhiteSpace(mesaj)) mesaj = tamam.Value ? "Dünya yedekten geri yüklendi." : "Geri yükleme yapılamadı.";
-            mesaj += ayarUyarisi;
             var r = Sonuc(tamam.Value, mesaj);
             r["guvenlikYedegi"] = DegerMetni(sonuc, "GuvenlikYedegi");
             return r;
