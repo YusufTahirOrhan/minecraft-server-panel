@@ -1,0 +1,4608 @@
+// Bedrock Server Panel 2.1 – local management panel for a Minecraft Bedrock server.
+// By default it opens only on this computer (http://127.0.0.1:19150). If "Phone access" is on, phones on the same network
+// can also sign in with a PIN at http://<this computer's local network address>:19150.
+// "Online play" (optional, playit.gg) lets players on other networks join too: the panel starts the setup
+// and writes the setting; the server manager process (server-host.ps1) runs the playit agent.
+// The web UI files are in app\panel\. To rebuild: app\src\build.ps1
+// 10 minutes after the window is closed the panel exits by itself (not while phone access is on); the server is not affected.
+// The install folder can be anywhere: the panel finds its paths from <install folder>\app, where its own exe is.
+// Language: management-settings.json "Language" ("tr" or "en"; "tr" if missing or any other value). Every text the panel returns
+// is picked for the current language with Localization.T(turkish, english); a language change takes effect immediately.
+// Power plan: management-settings.json "ChangePowerPlan" (off if missing) only controls what server-host.ps1 does; the panel
+// touches the power plan and lid setting only to undo a change that a previous session recorded in status.json.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace ServerPanel
+{
+    // UI language. Program reads the Language setting from management-settings.json on every request (if the file changed) and
+    // stores it here (see Program.RefreshLanguage); other classes only use T.
+    static class Localization
+    {
+        static volatile bool english;
+
+        internal static bool English { get { return english; } set { english = value; } }
+        internal static string Language { get { return english ? "en" : "tr"; } }
+
+        // Text shown to the user: the Turkish or English version, depending on the current language.
+        internal static string T(string tr, string en) { return english ? en : tr; }
+
+        // Language value in the settings file: "en" only if it is exactly "en"; anything else (missing, empty, invalid like "EN") is "tr"
+        // (common.ps1 also compares case-sensitively: -ceq 'en').
+        internal static string NormalizeLanguage(object o)
+        {
+            var s = o as string;
+            return s != null && string.Equals(s, "en", StringComparison.Ordinal) ? "en" : "tr";
+        }
+    }
+
+    class Request
+    {
+        public string Method = "";
+        public string Path = "";
+        public string Query = "";
+        public Dictionary<string, string> Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public byte[] Body = new byte[0];
+        public bool IsLocal;             // is the connection from this computer (TCP remote end 127.0.0.1 / ::1)
+        public string RemoteIp = "?";    // address of the connecting device (for the wrong-PIN limit)
+        public string RenewedToken;  // if the session's last-used time was updated, the cookie is renewed too
+
+        public string Param(string name)
+        {
+            foreach (var part in Query.Split('&'))
+            {
+                if (part.Length == 0) continue;
+                int e = part.IndexOf('=');
+                string k = e >= 0 ? part.Substring(0, e) : part;
+                if (Uri.UnescapeDataString(k) == name)
+                    return e >= 0 ? Uri.UnescapeDataString(part.Substring(e + 1).Replace('+', ' ')) : "";
+            }
+            return null;
+        }
+
+        public Dictionary<string, object> Json()
+        {
+            if (Body.Length == 0) return new Dictionary<string, object>();
+            try
+            {
+                var o = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(Body)) as Dictionary<string, object>;
+                return o ?? new Dictionary<string, object>();
+            }
+            catch { return new Dictionary<string, object>(); }
+        }
+    }
+
+    class Response
+    {
+        public int Code = 200;
+        public string ContentType = "application/json; charset=utf-8";
+        public byte[] Data = new byte[0];
+        public List<string> ExtraHeaders = new List<string>();   // e.g. "Set-Cookie: ..." (single line)
+    }
+
+    // A record in players.json (a player who has connected before).
+    class PlayerRecord
+    {
+        public string Name = "";
+        public string Xuid = "";
+        public string LastJoin = "";
+    }
+
+    // Contents of a backup zip; cached by file name, size and modification time.
+    class BackupSummary
+    {
+        public long Size;
+        public long Time;
+        public List<string> WorldsDir = new List<string>();
+        public string ActiveWorld;
+    }
+
+    // Session opened by a phone sign-in (sessions.json). The token itself is not stored, only its SHA-256 hash.
+    class SessionRecord
+    {
+        public string Hash = "";
+        public DateTime Created;
+        public DateTime LastUsed;
+        public string Device = "";
+    }
+
+    // Limits wrong PIN attempts: at most 5 per address in 10 minutes, at most 30 per hour from all devices.
+    // The time is passed in (UTC); the class uses its own lock.
+    class AttemptLimiter
+    {
+        public int PerAddressLimit = 5;
+        public TimeSpan PerAddressWindow = TimeSpan.FromMinutes(10);
+        public int GlobalLimit = 30;
+        public TimeSpan GlobalWindow = TimeSpan.FromHours(1);
+        readonly List<KeyValuePair<string, DateTime>> errors = new List<KeyValuePair<string, DateTime>>();
+
+        public bool IsBlocked(string address, DateTime now)
+        {
+            lock (errors)
+            {
+                Parse(now);
+                if (errors.Count >= GlobalLimit) return true;
+                int count = 0;
+                foreach (var h in errors)
+                    if (h.Key == address && now - h.Value < PerAddressWindow) count++;
+                return count >= PerAddressLimit;
+            }
+        }
+
+        public void AddFailure(string address, DateTime now)
+        {
+            lock (errors)
+            {
+                Parse(now);
+                errors.Add(new KeyValuePair<string, DateTime>(address, now));
+            }
+        }
+
+        // A correct PIN clears that address's failed attempts.
+        public void Clear(string address)
+        {
+            lock (errors) errors.RemoveAll(h => h.Key == address);
+        }
+
+        // Expired entries (and entries dated in the future, if the clock was set back) are dropped.
+        void Parse(DateTime now)
+        {
+            errors.RemoveAll(h => now - h.Value >= GlobalWindow || h.Value - now > TimeSpan.FromMinutes(1));
+        }
+    }
+
+    // TCP socket the panel listens on: only on the local address (127.0.0.1) while phone access is off, on all IPv4
+    // addresses (0.0.0.0) while it is on. Both cannot be open on the same port, so a switch first stops the old
+    // listener under the lock and then starts the new one; there is at most one listener at any time. The accept loop
+    // continues with the new listener when it sees the stopped one's error; if no listener is left, it retries the requested address.
+    // Connections accepted earlier (e.g. the request that asked for the change) are not dropped when the listener changes.
+    // Sockets are not inherited by child processes (see DisableHandleInheritance).
+    // Connections handled at the same time are limited: at most 8 per network address, 32 from the network in total, and 64
+    // from this computer (loopback). A connection over the limit is closed at once; a single device on the network cannot tie up the panel.
+    class Listener
+    {
+        readonly object sync = new object();
+        readonly IPAddress localAddress, anyAddress;
+        readonly int port;
+        TcpListener active;       // the one listening now (null: none)
+        bool activeGlobal;         // is the active listener on the any-address
+        bool requestedGlobal;       // address the accept loop tries to open if no listener is left
+        public Action<Exception> ReportError = delegate { };
+        internal int PerAddressLimit = 8, RemoteLimit = 32, LocalLimit = 64;
+        readonly object counterLock = new object();
+        readonly Dictionary<string, int> connectionsPerAddress = new Dictionary<string, int>();
+        int remoteConnection, localConnection;
+
+        public Listener(IPAddress localAddress, IPAddress anyAddress, int port)
+        {
+            this.localAddress = localAddress;
+            this.anyAddress = anyAddress;
+            this.port = port;
+        }
+
+        public bool IsListening { get { lock (sync) return active != null; } }
+        public bool IsGlobal { get { lock (sync) return active != null && activeGlobal; } }
+
+        // .NET Framework creates inheritable sockets: if a long-lived process started by the panel (server-host.ps1,
+        // internet.ps1 and the bedrock_server and playitd they start) got a copy of the listening socket, the port would stay
+        // open in that process even after the panel exits or switches listeners (the panel could not reopen, phone access could
+        // not be turned on or off). So the listening socket and accepted connections are not inherited by child processes.
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetHandleInformation(IntPtr obj, uint mask, uint flags);
+
+        internal static void DisableHandleInheritance(Socket s)
+        {
+            try { SetHandleInformation(s.Handle, 1, 0); }   // clear HANDLE_FLAG_INHERIT
+            catch { }
+        }
+
+        // The port is tried a few times against brief conflicts.
+        TcpListener StartListener(bool isGlobal)
+        {
+            SocketException last = null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(200);
+                var l = new TcpListener(isGlobal ? anyAddress : localAddress, port);
+                DisableHandleInheritance(l.Server);
+                try { l.Start(); return l; }
+                catch (SocketException e) { last = e; }
+            }
+            throw last;
+        }
+
+        // Moves the listener to the requested address. Returns null on success, otherwise an error text. If the any-address
+        // cannot be taken it falls back to the local address; if that fails too, the accept loop retries the local address.
+        // It never stays on the any-address unless asked to.
+        public string Configure(bool isGlobal)
+        {
+            lock (sync)
+            {
+                if (active != null && activeGlobal == isGlobal) { requestedGlobal = isGlobal; return null; }
+                if (active != null)
+                {
+                    try { active.Stop(); } catch (Exception e) { ReportError(e); }
+                    active = null;
+                }
+                try
+                {
+                    active = StartListener(isGlobal);
+                    activeGlobal = isGlobal;
+                    requestedGlobal = isGlobal;
+                    return null;
+                }
+                catch (Exception e)
+                {
+                    ReportError(e);
+                    requestedGlobal = false;
+                    if (isGlobal)
+                    {
+                        try { active = StartListener(false); activeGlobal = false; }
+                        catch (Exception e2) { ReportError(e2); }
+                    }
+                    return e.Message;
+                }
+            }
+        }
+
+        // Never returns: handler is called on the thread pool for each incoming connection.
+        public void AcceptLoop(WaitCallback handler)
+        {
+            int failed = 0;
+            while (true)
+            {
+                TcpListener l;
+                lock (sync)
+                {
+                    if (active == null)
+                    {
+                        try { active = StartListener(requestedGlobal); activeGlobal = requestedGlobal; failed = 0; }
+                        catch (Exception e) { if (failed++ % 30 == 0) ReportError(e); }
+                    }
+                    l = active;
+                }
+                if (l == null) { Thread.Sleep(2000); continue; }
+                TcpClient c;
+                try { c = l.AcceptTcpClient(); }
+                catch (Exception e)
+                {
+                    // If the listener was switched, the old one's error is expected; continue with the new one.
+                    bool changed;
+                    lock (sync) changed = !ReferenceEquals(l, active);
+                    if (!changed) { ReportError(e); Thread.Sleep(200); }
+                    continue;
+                }
+                DisableHandleInheritance(c.Client);
+                string key;
+                if (!TryReserveSlot(c, out key))
+                {
+                    try { c.Close(); } catch { }
+                    continue;
+                }
+                var link = c;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { handler(link); }
+                    finally { ReleaseSlot(key); }
+                });
+            }
+        }
+
+        // Reserves a slot for the connection; false if the limit is reached. key: value to pass to ReleaseSlot (null: loopback).
+        internal bool TryReserveSlot(TcpClient c, out string key)
+        {
+            key = null;
+            IPAddress address = null;
+            try
+            {
+                var endpoint = c.Client.RemoteEndPoint as IPEndPoint;
+                if (endpoint != null) address = endpoint.Address;
+            }
+            catch { }
+            if (address != null && address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            lock (counterLock)
+            {
+                if (address != null && IPAddress.IsLoopback(address))
+                {
+                    if (localConnection >= LocalLimit) return false;
+                    localConnection++;
+                    return true;
+                }
+                var name = address != null ? address.ToString() : "?";
+                int n;
+                connectionsPerAddress.TryGetValue(name, out n);
+                if (n >= PerAddressLimit || remoteConnection >= RemoteLimit) return false;
+                connectionsPerAddress[name] = n + 1;
+                remoteConnection++;
+                key = name;
+                return true;
+            }
+        }
+
+        internal void ReleaseSlot(string key)
+        {
+            lock (counterLock)
+            {
+                if (key == null) { localConnection--; return; }
+                remoteConnection--;
+                int n;
+                if (connectionsPerAddress.TryGetValue(key, out n))
+                {
+                    if (n <= 1) connectionsPerAddress.Remove(key);
+                    else connectionsPerAddress[key] = n - 1;
+                }
+            }
+        }
+    }
+
+    // Side-effect-free helpers for phone access: PIN hash, session token, cookie, Host/Origin check, session
+    // list, firewall check output and shortcut. They do not touch Program's state, so they can be tested on their own.
+    static class Access
+    {
+        internal const int PinIterations = 100000;                                         // PBKDF2 iteration count
+        internal const int MaxSessions = 20;
+        internal static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(30);             // from last use
+        internal static readonly TimeSpan LastUsedWriteInterval = TimeSpan.FromHours(1);    // last use is written at most once an hour
+        internal const string CookieName = "session";
+
+        // The PIN is digits only, 6-10 digits.
+        internal static bool IsValidPinFormat(string pin)
+        {
+            if (pin == null || pin.Length < 6 || pin.Length > 10) return false;
+            foreach (char c in pin) if (c < '0' || c > '9') return false;
+            return true;
+        }
+
+        // Stored format: pbkdf2$<iterations>$<salt, Base64>$<hash, Base64> (16-byte random salt, 20-byte hash: the HMAC-SHA1 block
+        // size; more would make verification twice as slow without adding security). The PIN itself is never stored.
+        internal const int PinHashLength = 20;
+
+        internal static string HashPin(string pin)
+        {
+            var salt = new byte[16];
+            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(salt);
+            byte[] hash;
+            using (var kdf = new Rfc2898DeriveBytes(pin, salt, PinIterations)) hash = kdf.GetBytes(PinHashLength);
+            return "pbkdf2$" + PinIterations.ToString(CultureInfo.InvariantCulture) + "$" + Convert.ToBase64String(salt) + "$" + Convert.ToBase64String(hash);
+        }
+
+        static bool ParsePinHash(string record, out int iterations, out byte[] salt, out byte[] hash)
+        {
+            iterations = 0; salt = null; hash = null;
+            if (string.IsNullOrEmpty(record)) return false;
+            var p = record.Split('$');
+            if (p.Length != 4 || p[0] != "pbkdf2") return false;
+            if (!int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out iterations) || iterations < 10000 || iterations > 1000000) return false;
+            try
+            {
+                salt = Convert.FromBase64String(p[2]);
+                hash = Convert.FromBase64String(p[3]);
+            }
+            catch (FormatException) { return false; }
+            return salt.Length >= 8 && salt.Length <= 64 && hash.Length >= 16 && hash.Length <= 64;
+        }
+
+        internal static bool IsValidPinHash(string record)
+        {
+            int iterations;
+            byte[] salt, hash;
+            return ParsePinHash(record, out iterations, out salt, out hash);
+        }
+
+        // Hashes are compared in constant time (so response times reveal nothing about the PIN). For longer hashes in old records
+        // (e.g. 32 bytes) only the first 20 bytes (the first PBKDF2 block, which alone depends on the PIN) are computed
+        // and compared; so they are also verified in single-block time.
+        internal static bool VerifyPin(string pin, string record)
+        {
+            int iterations;
+            byte[] salt, expected;
+            if (pin == null || !ParsePinHash(record, out iterations, out salt, out expected)) return false;
+            int n = Math.Min(expected.Length, PinHashLength);
+            if (n < expected.Length)
+            {
+                var first = new byte[n];
+                Buffer.BlockCopy(expected, 0, first, 0, n);
+                expected = first;
+            }
+            byte[] account;
+            using (var kdf = new Rfc2898DeriveBytes(pin, salt, iterations)) account = kdf.GetBytes(n);
+            return FixedTimeEquals(account, expected);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining | System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)]
+        internal static bool FixedTimeEquals(byte[] a, byte[] b)
+        {
+            if (a == null || b == null) return false;
+            int diff = a.Length ^ b.Length;
+            int n = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < n; i++) diff |= a[i] ^ b[i];
+            return diff == 0;
+        }
+
+        // Session token: 32 random bytes, Base64url (no padding) = 43 characters.
+        internal static string NewToken()
+        {
+            var b = new byte[32];
+            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
+            return Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        internal static bool IsValidTokenFormat(string j)
+        {
+            if (j == null || j.Length != 43) return false;
+            foreach (char c in j)
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
+            return true;
+        }
+
+        // SHA-256 hash of the token (lowercase hex, 64 characters); sessions.json stores this instead of the token.
+        internal static string HashToken(string j)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var h = sha.ComputeHash(Encoding.ASCII.GetBytes(j ?? ""));
+                var sb = new StringBuilder(64);
+                foreach (byte x in h) sb.Append(x.ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        internal static bool IsValidHashFormat(string s)
+        {
+            if (s == null || s.Length != 64) return false;
+            foreach (char c in s) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+            return true;
+        }
+
+        internal static string CookieHeader(string token)
+        {
+            return "Set-Cookie: " + CookieName + "=" + token + "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict";
+        }
+
+        // Value of a cookie from the "Cookie: a=1; session=xyz" header; null if missing.
+        internal static string CookieValue(string title, string name)
+        {
+            if (string.IsNullOrEmpty(title)) return null;
+            foreach (var part in title.Split(';'))
+            {
+                int e = part.IndexOf('=');
+                if (e < 0 || part.Substring(0, e).Trim() != name) continue;
+                var v = part.Substring(e + 1).Trim();
+                if (v.Length >= 2 && v[0] == '"' && v[v.Length - 1] == '"') v = v.Substring(1, v.Length - 2);
+                return v;
+            }
+            return null;
+        }
+
+        // Host header: 127.0.0.1:<port> and localhost:<port> always; while phone access is on, also this computer's local
+        // network addresses (<ip>:<port>). Any other name is rejected (against DNS rebinding attacks).
+        internal static bool IsHostAllowed(string host, int port, bool phoneEnabled, IEnumerable<string> ips)
+        {
+            if (string.IsNullOrEmpty(host)) return false;
+            var h = host.Trim().ToLowerInvariant();
+            var suffix = ":" + port.ToString(CultureInfo.InvariantCulture);
+            if (h == "127.0.0.1" + suffix || h == "localhost" + suffix) return true;
+            if (!phoneEnabled || ips == null || !h.EndsWith(suffix, StringComparison.Ordinal)) return false;
+            var ip = h.Substring(0, h.Length - suffix.Length);
+            return ip.Length > 0 && ips.Any(x => string.Equals(x, ip, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // On POST, an Origin header, if present, must be the request's own address: "http://" + Host.
+        internal static bool IsOriginAllowed(string origin, string host)
+        {
+            if (origin == null) return true;
+            if (string.IsNullOrEmpty(host)) return false;
+            return string.Equals(origin.Trim(), "http://" + host.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Short device name from the user agent, e.g. "Android 14 - Chrome" (at most 60 characters; only fixed words
+        // and version digits are taken).
+        internal static string DescribeDevice(string ua)
+        {
+            ua = ua ?? "";
+            string system;
+            if (ua.Contains("iPhone")) system = "iPhone";
+            else if (ua.Contains("iPad")) system = "iPad";
+            else if (ua.Contains("Android"))
+            {
+                var m = Regex.Match(ua, @"Android ([0-9]{1,2})");
+                system = m.Success ? "Android " + m.Groups[1].Value : "Android";
+            }
+            else if (ua.Contains("Windows")) system = "Windows";
+            else if (ua.Contains("Macintosh") || ua.Contains("Mac OS")) system = "Mac";
+            else if (ua.Contains("Linux")) system = "Linux";
+            else system = Localization.T("Bilinmeyen cihaz", "Unknown device");
+            string browser = "";
+            if (ua.Contains("SamsungBrowser")) browser = "Samsung Internet";
+            else if (ua.Contains("EdgA/") || ua.Contains("EdgiOS/") || ua.Contains("Edg/")) browser = "Edge";
+            else if (ua.Contains("OPR/") || ua.Contains("OPT/")) browser = "Opera";
+            else if (ua.Contains("Firefox/") || ua.Contains("FxiOS/")) browser = "Firefox";
+            else if (ua.Contains("CriOS/") || ua.Contains("Chrome/")) browser = "Chrome";
+            else if (ua.Contains("Safari/")) browser = "Safari";
+            var s = browser.Length > 0 ? system + " - " + browser : system;
+            return s.Length > 60 ? s.Substring(0, 60) : s;
+        }
+
+        // ---- Session list (sessions.json): [ { Hash, Created, LastUsed, Device } ], at most 20 records.
+
+        // Removes expired sessions (30 days since last use) and future-dated ones (clock set back or file corrupt);
+        // true if anything was removed.
+        internal static bool RemoveExpired(List<SessionRecord> list, DateTime now)
+        {
+            return list.RemoveAll(o => now - o.LastUsed > SessionLifetime || o.LastUsed > now.AddDays(1) || o.Created > now.AddDays(1)) > 0;
+        }
+
+        // Finds the valid session with a matching hash (null if none). changed: the list must be saved; renewed: this session's
+        // last-used time was updated (at most once an hour).
+        internal static SessionRecord FindSession(List<SessionRecord> list, string hash, DateTime now, out bool changed, out bool renewed)
+        {
+            changed = RemoveExpired(list, now);
+            renewed = false;
+            if (!IsValidHashFormat(hash)) return null;
+            var needle = Encoding.ASCII.GetBytes(hash);
+            SessionRecord found = null;
+            foreach (var o in list)
+                if (FixedTimeEquals(Encoding.ASCII.GetBytes(o.Hash), needle)) found = o;
+            if (found != null && now - found.LastUsed >= LastUsedWriteInterval)
+            {
+                found.LastUsed = now;
+                changed = true;
+                renewed = true;
+            }
+            return found;
+        }
+
+        // Adds a new session; if there are already 20 records, the ones unused for the longest time are removed.
+        internal static void AddSession(List<SessionRecord> list, SessionRecord newSession, DateTime now)
+        {
+            RemoveExpired(list, now);
+            list.RemoveAll(o => o.Hash == newSession.Hash);
+            while (list.Count >= MaxSessions) list.Remove(list.OrderBy(o => o.LastUsed).First());
+            list.Add(newSession);
+        }
+
+        // Value read from JSON (array) → records; broken records are skipped.
+        internal static List<SessionRecord> ParseSessions(object rootDir)
+        {
+            var l = new List<SessionRecord>();
+            var array = rootDir as object[];
+            if (array == null) return l;
+            foreach (var o in array)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d == null) continue;
+                var k = new SessionRecord();
+                k.Hash = (Text(d, "Hash") ?? "").Trim().ToLowerInvariant();
+                DateTime created, last;
+                if (!IsValidHashFormat(k.Hash) || !TryParseDate(Text(d, "Created"), out created) || !TryParseDate(Text(d, "LastUsed"), out last)) continue;
+                k.Created = created;
+                k.LastUsed = last;
+                var device = Text(d, "Device") ?? "";
+                k.Device = device.Length > 60 ? device.Substring(0, 60) : device;
+                if (!l.Any(x => x.Hash == k.Hash)) l.Add(k);
+            }
+            return l;
+        }
+
+        internal static List<object> SerializeSessions(List<SessionRecord> list)
+        {
+            var r = new List<object>();
+            foreach (var k in list)
+            {
+                var d = new Dictionary<string, object>();
+                d["Hash"] = k.Hash;
+                d["Created"] = k.Created.ToString("s", CultureInfo.InvariantCulture);
+                d["LastUsed"] = k.LastUsed.ToString("s", CultureInfo.InvariantCulture);
+                d["Device"] = k.Device;
+                r.Add(d);
+            }
+            return r;
+        }
+
+        static string Text(Dictionary<string, object> d, string k)
+        {
+            object o;
+            return d.TryGetValue(k, out o) && o != null ? Convert.ToString(o, CultureInfo.InvariantCulture) : null;
+        }
+
+        static bool TryParseDate(string s, out DateTime t)
+        {
+            return DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out t);
+        }
+
+        // Output of the firewall check (hidden PowerShell; one line per rule of this program, DONE at the end):
+        //   RULE|<direction>|<action>|<enabled>|<profile>|<protocol>|<local port>|<remote address>
+        // To be accepted there must be exactly these two rules (both inbound and enabled): a TCP <port> allow rule only on Private
+        // networks (profile 2) and from the local subnet (LocalSubnet); a rule blocking everything on Domain + Public (1 + 4 = 5).
+        internal static bool IsRuleOutputOk(string output, int port)
+        {
+            if (output == null) return false;
+            bool done = false, allow = false, block = false;
+            int count = 0;
+            var portText = port.ToString(CultureInfo.InvariantCulture);
+            foreach (var raw in output.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line == "DONE") { done = true; continue; }
+                if (!line.StartsWith("RULE|", StringComparison.Ordinal)) continue;
+                count++;
+                var p = line.Substring(6).Split('|');
+                if (p.Length != 7 || !SameText(p[0], "Inbound") || !SameText(p[2], "True")) continue;
+                if (SameText(p[1], "Allow") && p[3] == "2" && SameText(p[4], "TCP") && p[5] == portText && SameText(p[6], "LocalSubnet")) allow = true;
+                else if (SameText(p[1], "Block") && p[3] == "5" && SameText(p[4], "Any") && SameText(p[5], "Any") && SameText(p[6], "Any")) block = true;
+            }
+            return done && allow && block && count == 2;
+        }
+
+        static bool SameText(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+        // Creates a .lnk shortcut (WScript.Shell COM object; called through reflection since C# 5 has no dynamic).
+        internal static void CreateShortcut(string lnk, string target, string arguments, string workingFolder, string description, string icon)
+        {
+            var type = Type.GetTypeFromProgID("WScript.Shell");
+            if (type == null) throw new InvalidOperationException(Localization.T("WScript.Shell kullanılamıyor.", "WScript.Shell is not available."));
+            object shell = Activator.CreateInstance(type);
+            object shortcut = null;
+            try
+            {
+                shortcut = type.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+                var shortcutType = shortcut.GetType();
+                shortcutType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, new object[] { target });
+                shortcutType.InvokeMember("Arguments", System.Reflection.BindingFlags.SetProperty, null, shortcut, new object[] { arguments });
+                shortcutType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, new object[] { workingFolder });
+                shortcutType.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, shortcut, new object[] { description });
+                shortcutType.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, shortcut, new object[] { icon });
+                shortcutType.InvokeMember("WindowStyle", System.Reflection.BindingFlags.SetProperty, null, shortcut, new object[] { 7 });   // minimized
+                shortcutType.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+            }
+            finally
+            {
+                if (shortcut != null) System.Runtime.InteropServices.Marshal.ReleaseComObject(shortcut);
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(shell);
+            }
+        }
+    }
+
+    // Side-effect-free helpers for online play (playit.gg): setup.json and internet.json written by internet.ps1 and
+    // the Internet record the server manager writes to status.json are interpreted here. If the files are corrupt, incomplete or in an
+    // unexpected format, safe defaults are used. They do not touch Program's state, so they can be tested on their own.
+    static class Internet
+    {
+        internal const string AgentVersion = "2.1.0";       // common.ps1: $PlayitVersion
+        internal const long AgentSize = 7868512;          // common.ps1: $PlayitSize (byte count of the pinned version)
+        internal const int GamePort = 19132;              // common.ps1: $InternetPort (playit always gives 19132 for this tunnel type)
+        internal static string Interrupted { get { return Localization.T("İşlem yarıda kaldı; yeniden deneyin.", "The operation was interrupted; please try again."); } }
+        static readonly string[] Operations = { "download", "link", "reset" };
+        static readonly string[] Stages = { "running", "done", "error", "cancel" };
+        static readonly string[] TunnelStates = { "off", "connecting", "on", "error" };
+        // Account claim URL (setup.json ClaimUrl): only playit.gg's claim page is accepted.
+        static readonly Regex ClaimUrlPattern = new Regex(@"^https://playit\.gg/claim/[0-9A-Za-z]{1,128}\z");
+        // Page for creating the tunnel on the website (status.json WebsiteLink).
+        static readonly Regex WebsitePattern = new Regex(@"^https://playit\.gg/[0-9A-Za-z/_.?=&%-]{0,400}\z");
+        static readonly Regex AgentIdPattern = new Regex(@"^[0-9A-Za-z-]{1,64}\z");
+
+        // The key is looked up exactly first, then case-insensitively.
+        static object ValueOf(Dictionary<string, object> d, string k)
+        {
+            if (d == null) return null;
+            object o;
+            if (d.TryGetValue(k, out o)) return o;
+            foreach (var kv in d)
+                if (string.Equals(kv.Key, k, StringComparison.OrdinalIgnoreCase)) return kv.Value;
+            return null;
+        }
+
+        static string Text(Dictionary<string, object> d, string k) { return ValueOf(d, k) as string; }
+
+        static int? ToInt(object o)
+        {
+            if (o is int) return (int)o;
+            if (o is long)
+            {
+                long l = (long)o;
+                return l >= int.MinValue && l <= int.MaxValue ? (int?)(int)l : null;
+            }
+            if (o is decimal)
+            {
+                decimal m = (decimal)o;
+                return m == decimal.Truncate(m) && m >= int.MinValue && m <= int.MaxValue ? (int?)(int)m : null;
+            }
+            return null;
+        }
+
+        // The value itself (exact) if it is one of the listed values, otherwise null.
+        static string OneOf(string s, string[] options)
+        {
+            return s != null && options.Contains(s) ? s : null;
+        }
+
+        // Text to display: trimmed, control characters turned into spaces, at most 500 characters; null if empty.
+        internal static string SingleLine(string s)
+        {
+            if (s == null) return null;
+            var sb = new StringBuilder(s.Length);
+            foreach (char c in s) sb.Append(char.IsControl(c) ? ' ' : c);
+            var t = sb.ToString().Trim();
+            if (t.Length == 0) return null;
+            return t.Length > 500 ? t.Substring(0, 500) : t;
+        }
+
+        // Server address (tunnel host name or IP): no spaces or control characters, at most 255 characters.
+        internal static string ParseAddress(string s)
+        {
+            if (s == null) return null;
+            s = s.Trim();
+            if (s.Length == 0 || s.Length > 255) return null;
+            foreach (char c in s) if (char.IsControl(c) || char.IsWhiteSpace(c)) return null;
+            return s;
+        }
+
+        internal static string ParseClaimUrl(string s)
+        {
+            return s != null && ClaimUrlPattern.IsMatch(s) ? s : null;
+        }
+
+        internal static string ParseWebsite(string s)
+        {
+            return s != null && WebsitePattern.IsMatch(s) ? s : null;
+        }
+
+        // Agent ID from internet.json (not secret; used in the address of the tunnel creation page on playit.gg).
+        internal static string AgentId(Dictionary<string, object> internetRecord)
+        {
+            var s = Text(internetRecord, "AgentId");
+            return s != null && AgentIdPattern.IsMatch(s) ? s : null;
+        }
+
+        internal static string OperationName(Dictionary<string, object> k) { return OneOf(Text(k, "Operation"), Operations); }
+        internal static string StageName(Dictionary<string, object> k) { return OneOf(Text(k, "Stage"), Stages); }
+        internal static string LastMessage(Dictionary<string, object> k) { return SingleLine(Text(k, "Message")); }
+
+        // Was the setup.json record written by the given process (internet.ps1's powershell process; Pid = $PID)?
+        // Windows reuses process IDs, so records older than the start time are also rejected.
+        internal static bool IsThisOperation(Dictionary<string, object> k, int pid, DateTime start)
+        {
+            int? p = ToInt(ValueOf(k, "Pid"));
+            if (!p.HasValue || p.Value != pid) return false;
+            var timeText = Text(k, "Time");
+            DateTime z;
+            if (timeText != null && DateTime.TryParse(timeText, CultureInfo.InvariantCulture, DateTimeStyles.None, out z) && z < start.AddSeconds(-2)) return false;
+            return true;
+        }
+
+        // GET /api/internet "setup" object. k: setup.json (null if missing or unreadable); running: whether internet.ps1's lock
+        // (Local\BedrockServerPanel.Internet) is held right now; local: whether the request is from this computer. The account claim URL
+        // is like an access key: it is only given to local requests and only while the operation is running.
+        internal static Dictionary<string, object> SetupSummary(Dictionary<string, object> k, bool running, bool local)
+        {
+            string stage = StageName(k);
+            if (running && stage != "running")
+            {
+                // The operation has just started and has not written its own record yet (the record in the file is an old one or unreadable).
+                return SetupObject(null, "running", null, null, null, true, null);
+            }
+            if (stage == null) return null;
+            string operation = OperationName(k);
+            // When the record was written (setup.json Time): tells whether the same result is from a new attempt or an earlier one.
+            string time = SingleLine(Text(k, "Time"));
+            // Wrote "running" and released the lock: the operation was interrupted (e.g. the computer shut down).
+            if (!running && stage == "running") return SetupObject(operation, "error", null, Interrupted, null, false, time);
+            string link = local && stage == "running" ? ParseClaimUrl(Text(k, "ClaimUrl")) : null;
+            return SetupObject(operation, stage, SingleLine(Text(k, "Step")), LastMessage(k), link, running, time);
+        }
+
+        static Dictionary<string, object> SetupObject(string operation, string stage, string step, string message, string link, bool running, string time)
+        {
+            var r = new Dictionary<string, object>();
+            r["operation"] = operation;
+            r["stage"] = stage;
+            r["step"] = step;
+            r["message"] = message;
+            r["link"] = link;
+            r["running"] = running;
+            r["time"] = time;
+            return r;
+        }
+
+        // /api/status "internet" and GET /api/internet "tunnel" object: { on, status, address, port, message, website }.
+        // on: InternetEnabled setting; host: is the server manager running; inner: the Internet record in status.json;
+        // serverStatus: Status in status.json; lastAddress: LastAddress in internet.json (last address shown while the server is off);
+        // orphanedAgent: is this install's playit agent running without the server manager (the tunnel may still be open).
+        internal static Dictionary<string, object> TunnelSummary(bool on, bool host, Dictionary<string, object> inner, string serverStatus, string lastAddress, bool orphanedAgent)
+        {
+            var r = new Dictionary<string, object>();
+            r["on"] = on;
+            if (!host)
+            {
+                r["status"] = orphanedAgent ? "error" : "off";
+                r["address"] = ParseAddress(lastAddress);
+                r["port"] = GamePort;
+                r["message"] = orphanedAgent
+                    ? Localization.T("playit aracı sunucu yönetim süreci olmadan çalışıyor; internetten katılım açık kalmış olabilir. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.",
+                        "The playit agent is running without the server manager; online play may still be open. Run the \"Stop Server\" shortcut on the desktop.")
+                    : on ? Localization.T("Sunucu açılınca internetten katılım da başlar.", "Online play starts when the server starts.") : null;
+                r["website"] = null;
+                return r;
+            }
+            string status = OneOf(Text(inner, "Status"), TunnelStates) ?? "off";
+            int? port = ToInt(ValueOf(inner, "Port"));
+            string message = SingleLine(Text(inner, "Message"));
+            // The setting is on but the server manager has not started online play yet (the server is getting ready or the setting
+            // will be read within a few seconds).
+            if (message == null && on && status == "off" && inner != null)
+            {
+                if (serverStatus == "running") message = Localization.T("İnternetten katılım birkaç saniye içinde başlar.", "Online play starts in a few seconds.");
+                else if (serverStatus != "stopping" && serverStatus != "backingUp")
+                    message = Localization.T("Sunucu hazır olunca internetten katılım da başlar.", "Online play starts once the server is ready.");
+            }
+            r["status"] = status;
+            r["address"] = ParseAddress(Text(inner, "Address"));
+            r["port"] = port.HasValue && port.Value > 0 && port.Value <= 65535 ? port.Value : GamePort;
+            r["message"] = message;
+            r["website"] = ParseWebsite(Text(inner, "WebsiteLink"));
+            return r;
+        }
+    }
+
+    static class Program
+    {
+        const int Port = 19150;
+        const string PanelVersion = "2.1";
+        // Paths are derived from the exe's location: <install folder>\app\ServerPanel.exe (order matters: PanelExe first, then
+        // AppDir, then RootDir). Application.ExecutablePath is not used: it returns a wrong path if the folder name contains
+        // something like '#' or '%41'. PanelExe is also used in the firewall rules and the startup shortcut.
+        static readonly string PanelExe = Path.GetFullPath(typeof(Program).Assembly.Location);
+        static readonly string AppDir = Path.GetDirectoryName(PanelExe);
+        static readonly string RootDir = Path.GetDirectoryName(AppDir) ?? AppDir;
+        static readonly string CommandsDir = Path.Combine(AppDir, "commands");
+        static readonly string LogsDir = Path.Combine(AppDir, "logs");
+        static readonly string BackupsDir = Path.Combine(RootDir, "backups");
+        static readonly string WorldsDir = Path.Combine(RootDir, "worlds");
+        static readonly string WebRoot = Path.Combine(AppDir, "panel");
+        static readonly string StatusFile = Path.Combine(AppDir, "status.json");
+        static readonly string LastShutdownFile = Path.Combine(AppDir, "last-shutdown.json");
+        static readonly string PlayersFile = Path.Combine(AppDir, "players.json");
+        static readonly string PositionsFile = Path.Combine(AppDir, "positions.json");
+        static readonly string VersionsFile = Path.Combine(AppDir, "versions.json");
+        static readonly string UpdateFile = Path.Combine(AppDir, "update.json");
+        static readonly string WorldSettingsFile = Path.Combine(AppDir, "world-settings.json");
+        static readonly string ErrorLogFile = Path.Combine(AppDir, "panel-error.log");
+        static readonly string HostErrorFile = Path.Combine(AppDir, "host-error.txt");
+        static readonly string ManagementSettingsFile = Path.Combine(AppDir, "management-settings.json");
+        static readonly string SessionsFile = Path.Combine(AppDir, "sessions.json");    // phone sessions (token hashes)
+        static readonly string PropertiesFile = Path.Combine(RootDir, "server.properties");
+        static readonly string AllowlistFile = Path.Combine(RootDir, "allowlist.json");
+        static readonly string PermissionsFile = Path.Combine(RootDir, "permissions.json");
+        static readonly string ServerExe = Path.Combine(RootDir, "bedrock_server.exe");
+        static readonly string HostScript = Path.Combine(AppDir, "server-host.ps1");
+        static readonly string CommonScript = Path.Combine(AppDir, "common.ps1");
+        static readonly string UpdateScript = Path.Combine(AppDir, "update.ps1");
+        static readonly string RestoreScript = Path.Combine(AppDir, "restore.ps1");
+        static readonly string InternetScript = Path.Combine(AppDir, "internet.ps1");
+        static readonly string PlayitDir = Path.Combine(AppDir, "playit");              // playitd.exe only
+        static readonly string PlayitExe = Path.Combine(PlayitDir, "playitd.exe");
+        const string HostMutexName = @"Local\BedrockServerPanel.Host";
+        const string UpdateMutexName = @"Local\BedrockServerPanel.Update";
+        const string PanelMutexName = @"Local\BedrockServerPanel.Panel";
+        const string MaintenanceMutexName = @"Local\BedrockServerPanel.Restore";   // held by restore.ps1 while restoring a backup
+        const string InternetMutexName = @"Local\BedrockServerPanel.Internet";   // held by internet.ps1 while a setup operation (download/link/reset) runs
+        const string VersionsUrl = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links";
+        static readonly string Address = "http://127.0.0.1:" + Port + "/";
+        static readonly TimeSpan IdleExitTimeout = TimeSpan.FromMinutes(10);
+        static readonly string[] GameModes = { "survival", "creative", "adventure" };
+        static readonly string[] Difficulties = { "peaceful", "easy", "normal", "hard" };
+        static readonly Regex PlayerNamePattern = new Regex(@"^[A-Za-z0-9]+( [A-Za-z0-9]+)*\z");
+        static readonly Regex BackupNamePattern = new Regex(@"^backup_[0-9_-]+\.zip\z");
+        static readonly TimeSpan RestoreTimeout = TimeSpan.FromMinutes(15);
+
+        static Mutex panelMutex;
+        static long lastRequestTicks = DateTime.UtcNow.Ticks;
+        static readonly object sync = new object();
+        static readonly object operationLock = new object();
+        static readonly object versionLock = new object();
+        static DateTime lastPositionRequest = DateTime.MinValue;
+        static int cpuPid;
+        static double cpuMs = -1;
+        static DateTime cpuTime;
+        static double cpuPercent;
+        static string versionCache;
+        static DateTime versionCacheTime = DateTime.MinValue;
+        static List<string> ipCache = new List<string>();
+        static DateTime ipCacheTime = DateTime.MinValue;
+        static volatile bool restoreRunning;   // the restore (script) started by the panel has not finished
+        static readonly object backupLock = new object();
+        static readonly Dictionary<string, BackupSummary> backupCache = new Dictionary<string, BackupSummary>(StringComparer.OrdinalIgnoreCase);
+
+        // Phone access
+        static Listener listener;
+        static volatile bool phoneAccess;                        // saved PhoneAccess setting (updated at startup and on change)
+        static readonly object managementSettingsLock = new object();    // held by everyone doing read-modify-write on management-settings.json
+        static readonly object phoneLock = new object();        // turning phone access on/off and changing the PIN happen one at a time
+        static readonly object loginLock = new object();          // PIN attempts are verified one at a time (so the limit holds exactly)
+        static readonly object sessionLock = new object();
+        static readonly object firewallLock = new object();
+        static readonly AttemptLimiter attemptLimiter = new AttemptLimiter();
+        static List<SessionRecord> sessions;                         // null: not read yet
+        static string sessionsStamp;                                // last read/written state of sessions.json (size:time)
+        static bool rulesExist;
+        static DateTime rulesCheckedAt = DateTime.MinValue;
+        static string startupShortcut = StartupShortcutPath();
+
+        // Online play: per-user data folder (%LOCALAPPDATA%\BedrockServerPanel\playit). The panel only reads
+        // setup.json and internet.json from it; for playit.toml (the secret key) it only checks whether it exists.
+        static string internetDataDir = InternetDataDir();
+
+        // Text shown to the user, in the current language (see Localization).
+        static string T(string tr, string en) { return Localization.T(tr, en); }
+
+        // ---- Language setting. If management-settings.json changed (size and modification time), Language is read again; called on
+        // every request and in the background round; if the file has not changed only its file info is checked. When the panel itself
+        // writes the setting (WriteManagementSettings) the language is updated immediately. If the file cannot be read (e.g. being written) the old language stays.
+        static readonly object languageLock = new object();
+        static string languageStamp;
+
+        static void RefreshLanguage()
+        {
+            try
+            {
+                lock (languageLock)
+                {
+                    var stamp = FileStamp(ManagementSettingsFile);
+                    if (stamp == languageStamp) return;
+                    if (stamp == "none") { Localization.English = false; languageStamp = stamp; return; }
+                    var m = ReadText(ManagementSettingsFile);
+                    if (m == null) return;   // unreadable: retried later
+                    Dictionary<string, object> d = null;
+                    if (!string.IsNullOrWhiteSpace(m))
+                    {
+                        try { d = new JavaScriptSerializer().DeserializeObject(m) as Dictionary<string, object>; }
+                        catch { }
+                    }
+                    Localization.English = Localization.NormalizeLanguage(ValueOf(d, "Language")) == "en";
+                    languageStamp = stamp;
+                }
+            }
+            catch { }
+        }
+
+        // When the panel writes the settings file itself: the language it wrote takes effect immediately; the file is read again
+        // on the next RefreshLanguage (another program may have written it in the meantime).
+        static void SetLanguage(string language)
+        {
+            lock (languageLock)
+            {
+                Localization.English = language == "en";
+                languageStamp = null;
+            }
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            RefreshLanguage();
+            bool browser = !args.Contains("--no-browser") && !args.Contains("--tarayici-yok");   // also accept the 2.x flag (old startup shortcuts)
+            bool createdNew;
+            panelMutex = new Mutex(true, PanelMutexName, out createdNew);
+            if (!createdNew)
+            {
+                // The panel is already open: only open its window.
+                if (browser) OpenWindow();
+                return 0;
+            }
+            // If phone access is on and the firewall rules are in place, listen on all IPv4 addresses on the network, otherwise only
+            // on 127.0.0.1 (opening to the network without the rules would make Windows show its own "allow access" dialog).
+            phoneAccess = (bool)ReadManagementSettings()["PhoneAccess"];
+            bool isGlobal = phoneAccess && PanelRulesExist(true);
+            if (phoneAccess && !isGlobal)
+                LogError(T("Telefondan erişim açık ama güvenlik duvarı kuralları bulunamadı; panel şimdilik yalnızca bu bilgisayardan açılır (kurallar birkaç dakikada bir yeniden denetlenir). Kurallar silindiyse paneldeki \"Telefondan erişim\" bölümünden erişimi kapatıp yeniden açın.",
+                    "Phone access is on but the firewall rules were not found; for now the panel only opens on this computer (the rules are checked again every few minutes). If the rules were deleted, turn phone access off and on again in the panel's \"Phone access\" section."));
+            listener = new Listener(IPAddress.Loopback, IPAddress.Any, Port);
+            listener.ReportError = LogError;
+            var error = listener.Configure(isGlobal);
+            if (!listener.IsListening)
+            {
+                MessageBox.Show(T("Panel açılamadı: " + Port + " numaralı bağlantı noktasını başka bir program kullanıyor.",
+                        "The panel could not start: another program is using port " + Port + ".") + "\n\n" + error,
+                    T("Sunucu Paneli", "Bedrock Server Panel"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+            if (browser) OpenWindow();
+            // Let the largest number of network connections (Listener.RemoteLimit) get a thread at once; requests from this
+            // computer should not wait for the thread pool's slow growth.
+            int worker, gc;
+            ThreadPool.GetMinThreads(out worker, out gc);
+            ThreadPool.SetMinThreads(Math.Max(worker, 48), gc);
+            var watchdog = new Thread(Watchdog);
+            watchdog.IsBackground = true;
+            watchdog.Start();
+            listener.AcceptLoop(HandleClient);
+            return 0;
+        }
+
+        // Background tasks (first round at once, then every 15 seconds): clean up leftovers from a previous session, retry
+        // phone access that could not open to the network, rewrite a session list that could not be written. If no request comes for a
+        // while after the window is closed, exit the panel; while phone access is on, the panel stays open in the background (phones can connect any time).
+        static void Watchdog()
+        {
+            for (bool first = true; ; first = false)
+            {
+                if (!first) Thread.Sleep(15000);
+                RefreshLanguage();   // log lines written in the background should use the current language too
+                try { AutoCleanUpOldSession(); } catch (Exception e) { LogError(e); }
+                try { RepairPhoneListener(); } catch (Exception e) { LogError(e); }
+                try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
+                if (phoneAccess) continue;
+                var empty = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastRequestTicks), DateTimeKind.Utc);
+                if (empty > IdleExitTimeout) Environment.Exit(0);
+            }
+        }
+
+        // If phone access is on but the panel could not open to the network (e.g. the firewall rules could not be read at startup or the port
+        // was in use at the time), retry after 1, 2, 5 and 10 minutes, then every 10 minutes. The rules are only
+        // read; they are never created in the background (no permission dialog appears).
+        static readonly int[] PhoneRetryMinutes = { 1, 2, 5, 10 };
+        static readonly Stopwatch uptime = Stopwatch.StartNew();
+        static int phoneRetryCount;
+        static TimeSpan? phoneRetryAt;
+
+        static void RepairPhoneListener()
+        {
+            if (listener == null || !phoneAccess || listener.IsGlobal)
+            {
+                phoneRetryCount = 0;
+                phoneRetryAt = null;
+                return;
+            }
+            var now = uptime.Elapsed;
+            if (!phoneRetryAt.HasValue)
+            {
+                phoneRetryAt = now + TimeSpan.FromMinutes(PhoneRetryMinutes[0]);
+                return;
+            }
+            if (now < phoneRetryAt.Value) return;
+            phoneRetryCount = Math.Min(phoneRetryCount + 1, PhoneRetryMinutes.Length - 1);
+            phoneRetryAt = now + TimeSpan.FromMinutes(PhoneRetryMinutes[phoneRetryCount]);
+            if (!PanelRulesExist(true)) return;   // may take a while (at most 60 s): outside the phone lock
+            string error = null;
+            lock (phoneLock)
+            {
+                // Checked again under the lock: if access was turned off in the meantime, do not open to the network.
+                if (phoneAccess && !listener.IsGlobal) error = listener.Configure(true);
+            }
+            if (listener.IsGlobal) LogError(T("Telefondan erişim: panel yeniden ağa açıldı.", "Phone access: the panel is reachable on the network again."));
+            else if (error != null)
+                LogError(T("Telefondan erişim: panel ağa açılamadı (" + error + "); yeniden denenecek.",
+                    "Phone access: the panel could not open on the network (" + error + "); it will try again."));
+        }
+
+        // ---------------------------------------------------------------- HTTP
+
+        static void HandleClient(object o)
+        {
+            var c = (TcpClient)o;
+            try
+            {
+                using (c)
+                {
+                    c.ReceiveTimeout = 15000;
+                    c.SendTimeout = 15000;
+                    var ns = c.GetStream();
+                    var request = ReadRequest(ns);
+                    if (request == null) return;
+                    ReadRemoteInfo(c, request);
+                    Interlocked.Exchange(ref lastRequestTicks, DateTime.UtcNow.Ticks);
+                    RefreshLanguage();
+                    Response y;
+                    try { y = Route(request); }
+                    catch (UnreadableFileException e) { LogError(e.Message); y = JsonResponse(Result(false, e.Message), 500); }
+                    catch (Exception e) { LogError(e); y = JsonResponse(Result(false, UnexpectedError(e)), 500); }
+                    // While the session is used, the cookie's lifetime is extended too (together with the session's last-used time, at most once an hour).
+                    if (request.RenewedToken != null) y.ExtraHeaders.Add(Access.CookieHeader(request.RenewedToken));
+                    WriteResponse(ns, y);
+                }
+            }
+            catch { }
+        }
+
+        // The request's address and whether the request is "local" (no PIN needed). A local request comes from a program running in
+        // the same Windows session as the panel on this computer: the TCP remote end must be a loopback address (127.x.x.x) and the process that
+        // opened the connection must meet IsLocalProgram's conditions. For example, the playit agent forwards tunnel traffic from the internet
+        // from 127.0.0.1; other users' sessions and proxies running as services also connect from that address.
+        // These, and every connection whose process cannot be found, count as remote (session and PIN required). Also remote if the address cannot be read.
+        static void ReadRemoteInfo(TcpClient c, Request i)
+        {
+            try
+            {
+                var endpoint = c.Client.RemoteEndPoint as IPEndPoint;
+                if (endpoint == null) return;
+                var address = endpoint.Address;
+                if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+                i.RemoteIp = address.ToString();
+                i.IsLocal = IPAddress.IsLoopback(address) && IsLocalProgram(new IPEndPoint(address, endpoint.Port), c.Client.LocalEndPoint as IPEndPoint);
+            }
+            catch { }
+        }
+
+        [DllImport("iphlpapi.dll", SetLastError = true)]
+        static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int addressFamily, int tableType, uint reserved);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
+        static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int length);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr obj);
+
+        static readonly int panelSessionId = GetPanelSessionId();
+
+        static int GetPanelSessionId()
+        {
+            try { using (var p = Process.GetCurrentProcess()) return p.SessionId; }
+            catch { return -1; }
+        }
+
+        // The process that opened a connection the panel accepted (IPv4 only; the panel does not listen on IPv6); 0 if not found. The
+        // connection's remote end appears as the local end in that process's connection table, and the panel's end (local) as the remote end.
+        static int GetConnectionProcessId(IPEndPoint remote, IPEndPoint local)
+        {
+            if (remote == null || local == null || remote.AddressFamily != AddressFamily.InterNetwork || local.AddressFamily != AddressFamily.InterNetwork) return 0;
+            int size = 0;
+            GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 4, 0);   // AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS
+            for (int attempt = 0; attempt < 4 && size > 0; attempt++)
+            {
+                int allocated = size + 4096;   // the table may grow between the two calls
+                IntPtr table = Marshal.AllocHGlobal(allocated);
+                try
+                {
+                    size = allocated;
+                    uint result = GetExtendedTcpTable(table, ref size, false, 2, 4, 0);
+                    if (result == 122) continue;   // ERROR_INSUFFICIENT_BUFFER: size holds the required size
+                    if (result != 0) return 0;
+                    int count = Marshal.ReadInt32(table);
+                    if (count < 0 || 4L + 24L * count > allocated) return 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        // MIB_TCPROW_OWNER_PID: state, local address, local port, remote address, remote port, process (24 bytes; ports in network
+                        // byte order, in the low 16 bits).
+                        var line = new IntPtr(table.ToInt64() + 4 + 24L * i);
+                        if (NetworkToHostPort(Marshal.ReadInt32(line, 8)) != remote.Port || NetworkToHostPort(Marshal.ReadInt32(line, 16)) != local.Port) continue;
+                        if (!new IPAddress((uint)Marshal.ReadInt32(line, 4)).Equals(remote.Address)) continue;
+                        if (!new IPAddress((uint)Marshal.ReadInt32(line, 12)).Equals(local.Address)) continue;
+                        return Marshal.ReadInt32(line, 20);
+                    }
+                    return 0;
+                }
+                finally { Marshal.FreeHGlobal(table); }
+            }
+            return 0;
+        }
+
+        static int NetworkToHostPort(int value)
+        {
+            return ((value & 0xFF) << 8) | ((value >> 8) & 0xFF);
+        }
+
+        // Full path (null without OpenProcess rights or if the process has exited).
+        static string GetProcessPath(int pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                var sb = new StringBuilder(1024);
+                int n = sb.Capacity;
+                return QueryFullProcessImageName(h, 0, sb, ref n) && n > 0 ? sb.ToString(0, n) : null;
+            }
+            finally { CloseHandle(h); }
+        }
+
+        // Can the process that opened the connection be found, does it run in the same Windows session as the panel, is it not the playit agent and
+        // not running from the playit folders (PlayitDir, the internet data folder)? No if the information cannot be read.
+        static bool IsLocalProgram(IPEndPoint remote, IPEndPoint local)
+        {
+            try
+            {
+                int pid = GetConnectionProcessId(remote, local);
+                if (pid <= 4 || panelSessionId < 0) return false;   // 0: not found, 4: System
+                using (var p = Process.GetProcessById(pid))
+                {
+                    if (p.SessionId != panelSessionId) return false;
+                    if (p.ProcessName.StartsWith("playit", StringComparison.OrdinalIgnoreCase)) return false;
+                }
+                var path = GetProcessPath(pid);
+                return path != null && !IsUnder(path, PlayitDir) && !IsUnder(path, internetDataDir);
+            }
+            catch { return false; }
+        }
+
+        const int HeaderLimit = 32 * 1024;                                // request line and headers
+        const int BodyLimit = 64 * 1024;                                 // body: every POST is a small JSON object
+        static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);   // the whole request must arrive within this time
+
+        // Reads with a time limit: each read waits for the request's remaining time; when it runs out, IOException (the connection is closed).
+        static int ReadWithTimeout(NetworkStream ns, byte[] b, Stopwatch duration)
+        {
+            var remaining = RequestTimeout - duration.Elapsed;
+            if (remaining <= TimeSpan.Zero) throw new IOException(T("İstek süresi doldu.", "The request timed out."));
+            ns.ReadTimeout = Math.Max(1, (int)Math.Ceiling(remaining.TotalMilliseconds));
+            return ns.Read(b, 0, b.Length);
+        }
+
+        static Request ReadRequest(NetworkStream ns)
+        {
+            var duration = Stopwatch.StartNew();
+            var buffer = new MemoryStream();
+            var b = new byte[8192];
+            int startEnd = -1;
+            while (startEnd < 0)
+            {
+                int n = ReadWithTimeout(ns, b, duration);
+                if (n <= 0) return null;
+                int previous = (int)buffer.Length;
+                buffer.Write(b, 0, n);
+                // Only newly received bytes are scanned, plus the last 3 bytes of the previous read (\r\n\r\n may be split across two reads).
+                startEnd = FindHeaderEnd(buffer.GetBuffer(), Math.Max(0, previous - 3), (int)buffer.Length);
+                if (startEnd < 0 && buffer.Length > HeaderLimit) return null;
+            }
+            var all = buffer.ToArray();
+            var lines = Encoding.ASCII.GetString(all, 0, startEnd).Split(new[] { "\r\n" }, StringSplitOptions.None);
+            var first = lines[0].Split(' ');
+            if (first.Length < 2) return null;
+            var req = new Request();
+            req.Method = first[0].ToUpperInvariant();
+            int q = first[1].IndexOf('?');
+            req.Path = q >= 0 ? first[1].Substring(0, q) : first[1];
+            req.Query = q >= 0 ? first[1].Substring(q + 1) : "";
+            for (int i = 1; i < lines.Length; i++)
+            {
+                int c = lines[i].IndexOf(':');
+                if (c > 0) req.Headers[lines[i].Substring(0, c).Trim()] = lines[i].Substring(c + 1).Trim();
+            }
+            int length = 0;
+            string cl;
+            if (req.Headers.TryGetValue("Content-Length", out cl)) int.TryParse(cl, out length);
+            if (length < 0 || length > BodyLimit) return null;
+            var body = new MemoryStream();
+            int bodyStart = startEnd + 4;
+            body.Write(all, bodyStart, all.Length - bodyStart);
+            while (body.Length < length)
+            {
+                int n = ReadWithTimeout(ns, b, duration);
+                if (n <= 0) break;
+                body.Write(b, 0, n);
+            }
+            req.Body = body.ToArray();
+            return req;
+        }
+
+        // Looks for the end of the headers (\r\n\r\n) in b[startPos..length); returns where it starts, or -1.
+        static int FindHeaderEnd(byte[] b, int startPos, int length)
+        {
+            for (int i = startPos; i + 3 < length; i++)
+                if (b[i] == 13 && b[i + 1] == 10 && b[i + 2] == 13 && b[i + 3] == 10) return i;
+            return -1;
+        }
+
+        static string StatusText(int code)
+        {
+            switch (code)
+            {
+                case 200: return "OK";
+                case 401: return "Unauthorized";
+                case 403: return "Forbidden";
+                case 404: return "Not Found";
+                case 405: return "Method Not Allowed";
+                case 429: return "Too Many Requests";
+                case 500: return "Internal Server Error";
+                default: return "Error";
+            }
+        }
+
+        static void WriteResponse(NetworkStream ns, Response y)
+        {
+            var sb = new StringBuilder();
+            sb.Append("HTTP/1.1 ").Append(y.Code).Append(' ').Append(StatusText(y.Code)).Append("\r\n");
+            sb.Append("Content-Type: ").Append(y.ContentType).Append("\r\n");
+            sb.Append("Content-Length: ").Append(y.Data.Length).Append("\r\n");
+            sb.Append("Cache-Control: no-store\r\n");
+            sb.Append("X-Content-Type-Options: nosniff\r\n");
+            sb.Append("X-Frame-Options: DENY\r\n");
+            sb.Append("Referrer-Policy: no-referrer\r\n");
+            if (y.ContentType.StartsWith("text/html"))
+                sb.Append("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'\r\n");
+            foreach (var b in y.ExtraHeaders)
+                if (b.IndexOfAny(new[] { '\r', '\n' }) < 0) sb.Append(b).Append("\r\n");   // a header containing a line break is not written
+            sb.Append("Connection: close\r\n\r\n");
+            var headerBytes = Encoding.ASCII.GetBytes(sb.ToString());
+            ns.Write(headerBytes, 0, headerBytes.Length);
+            ns.Write(y.Data, 0, y.Data.Length);
+            ns.Flush();
+        }
+
+        // Only requests to the panel's own addresses are accepted: 127.0.0.1:19150, localhost:19150 and, while phone access
+        // is on, this computer's local network addresses (requests under another name, e.g. DNS rebinding, are rejected).
+        static bool IsHostValid(Request i)
+        {
+            string h;
+            if (!i.Headers.TryGetValue("Host", out h)) return false;
+            if (Access.IsHostAllowed(h, Port, false, null)) return true;
+            return phoneAccess && Access.IsHostAllowed(h, Port, true, LocalIPs());
+        }
+
+        // On POST the X-Panel: 1 header is required; an Origin, if present, must be the request's own address
+        // (prevents other sites from sending requests to the panel through the browser).
+        static bool IsPostValid(Request i)
+        {
+            string x;
+            if (!i.Headers.TryGetValue("X-Panel", out x) || x != "1") return false;
+            string o, h;
+            if (!i.Headers.TryGetValue("Origin", out o)) return true;
+            return i.Headers.TryGetValue("Host", out h) && Access.IsOriginAllowed(o, h);
+        }
+
+        // What a phone (remote device) may request without a session: the files needed to show the sign-in page and the sign-in endpoints.
+        static readonly string[] RemoteAllowedPaths = {
+            "/", "/panel.css", "/panel.js", "/favicon.svg", "/favicon.ico", "/manifest.webmanifest",
+            "/icon-180.png", "/icon-192.png", "/icon-512.png", "/api/session"
+        };
+
+        // Operations that can only be done from the server computer (including their sub-paths).
+        static readonly string[] LocalOnlyPaths = {
+            "/api/phone", "/api/open-folder", "/api/update",
+            "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset"
+        };
+
+        static bool IsRemoteAllowed(Request i)
+        {
+            if (i.Method == "GET") return RemoteAllowedPaths.Contains(i.Path);
+            return i.Method == "POST" && i.Path == "/api/login";
+        }
+
+        static bool IsLocalOnly(string path)
+        {
+            return LocalOnlyPaths.Any(y => path == y || path.StartsWith(y + "/", StringComparison.Ordinal));
+        }
+
+        static Response LoginRequired()
+        {
+            var d = new Dictionary<string, object>();
+            d["done"] = false;
+            d["loginRequired"] = true;
+            d["message"] = T("Giriş gerekli.", "Sign-in required.");
+            return JsonResponse(d, 401);
+        }
+
+        static Response Forbidden() { return TextResponse(403, T("Yasak", "Forbidden")); }
+        static Response NotFound() { return TextResponse(404, T("Bulunamadı", "Not found")); }
+
+        static Response Route(Request i)
+        {
+            if (!IsHostValid(i)) return Forbidden();
+            // Remote devices (phones) need a valid session except for the sign-in page; some operations are local-only.
+            if (!i.IsLocal)
+            {
+                if (!IsRemoteAllowed(i) && !IsSessionValid(i)) return LoginRequired();
+                if (IsLocalOnly(i.Path))
+                    return JsonResponse(Result(false, T("Bu işlem yalnızca sunucu bilgisayarından yapılabilir.", "This can only be done on the server computer.")), 403);
+            }
+            if (i.Method == "GET")
+            {
+                switch (i.Path)
+                {
+                    case "/": return FileResponse("index.html", "text/html; charset=utf-8");
+                    case "/panel.css": return FileResponse("panel.css", "text/css; charset=utf-8");
+                    case "/panel.js": return FileResponse("panel.js", "application/javascript; charset=utf-8");
+                    case "/favicon.svg": return FileResponse("favicon.svg", "image/svg+xml");
+                    case "/favicon.ico": return FileResponse("favicon.svg", "image/svg+xml");
+                    case "/manifest.webmanifest": return FileResponse("manifest.webmanifest", "application/manifest+json; charset=utf-8");
+                    case "/icon-180.png": return FileResponse("icon-180.png", "image/png");
+                    case "/icon-192.png": return FileResponse("icon-192.png", "image/png");
+                    case "/icon-512.png": return FileResponse("icon-512.png", "image/png");
+                    case "/api/session": return JsonResponse(GetSessionInfo(i));
+                    case "/api/phone": return JsonResponse(GetPhoneInfo());
+                    case "/api/ping": return JsonResponse(Result(true, "panel " + PanelVersion));
+                    case "/api/status": return JsonResponse(GetStatus());
+                    case "/api/players": return JsonResponse(GetPlayerHistory());
+                    case "/api/log": return JsonResponse(ReadLogChunk(i.Param("file"), i.Param("position")));
+                    case "/api/worlds": return JsonResponse(GetWorlds());
+                    case "/api/version": return JsonResponse(GetVersionStatus(i.Param("refresh") == "1"));
+                    case "/api/backups": return JsonResponse(GetBackups());
+                    case "/api/settings": return JsonResponse(GetProperties());
+                    case "/api/management": return JsonResponse(GetManagementInfo());
+                    case "/api/allowlist": return JsonResponse(GetAllowlist());
+                    case "/api/internet": return JsonResponse(GetInternetStatus(i.IsLocal));
+                }
+                return NotFound();
+            }
+            if (i.Method == "POST")
+            {
+                if (!IsPostValid(i)) return Forbidden();
+                var g = i.Json();
+                switch (i.Path)
+                {
+                    case "/api/start": return JsonResponse(StartServer());
+                    case "/api/stop": return JsonResponse(StopServer());
+                    case "/api/command": return JsonResponse(RunCommand(Str(g, "command")));
+                    case "/api/message": return JsonResponse(SendChatMessage(Str(g, "text")));
+                    case "/api/kick": return JsonResponse(KickPlayer(Str(g, "name")));
+                    case "/api/positions": return JsonResponse(RequestPositions());
+                    case "/api/world/select": return JsonResponse(SelectWorld(Str(g, "folder")));
+                    case "/api/world/new": return JsonResponse(CreateWorld(g));
+                    case "/api/update": return JsonResponse(StartUpdate());
+                    case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
+                    case "/api/settings": return JsonResponse(SaveProperties(g));
+                    case "/api/gamerules": return JsonResponse(GetGameRules());
+                    case "/api/management": return JsonResponse(SaveManagement(g));
+                    case "/api/allowlist/add": return JsonResponse(AddToAllowlist(Str(g, "name")));
+                    case "/api/allowlist/remove": return JsonResponse(RemoveFromAllowlist(Str(g, "name")));
+                    case "/api/allowlist/enable": return JsonResponse(EnableAllowlist(g));
+                    case "/api/operator": return JsonResponse(SetOperator(g));
+                    case "/api/backup/restore": return JsonResponse(Restore(Str(g, "name"), Str(g, "world")));
+                    case "/api/login": return Login(i, g);
+                    case "/api/phone": return JsonResponse(SetPhone(g));
+                    case "/api/phone/close-sessions": return JsonResponse(CloseAllPhoneSessions());
+                    case "/api/internet": return JsonResponse(SetInternet(g));
+                    case "/api/internet/install": return JsonResponse(InstallAgent());
+                    case "/api/internet/link": return JsonResponse(LinkAccount());
+                    case "/api/internet/cancel": return JsonResponse(CancelInternetOperation());
+                    case "/api/internet/reset": return JsonResponse(ResetInternet());
+                    case "/api/internet/retry": return JsonResponse(RetryInternet());
+                }
+                return NotFound();
+            }
+            return TextResponse(405, T("İzin verilmiyor", "Method not allowed"));
+        }
+
+        static Response FileResponse(string name, string type)
+        {
+            var path = Path.Combine(WebRoot, name);
+            if (!File.Exists(path)) return NotFound();
+            var y = new Response();
+            y.ContentType = type;
+            y.Data = File.ReadAllBytes(path);
+            return y;
+        }
+
+        static Response JsonResponse(object o, int code = 200)
+        {
+            var s = new JavaScriptSerializer();
+            s.MaxJsonLength = int.MaxValue;
+            var y = new Response();
+            y.Code = code;
+            y.Data = Encoding.UTF8.GetBytes(s.Serialize(o));
+            return y;
+        }
+
+        static Response TextResponse(int code, string text)
+        {
+            var y = new Response();
+            y.Code = code;
+            y.ContentType = "text/plain; charset=utf-8";
+            y.Data = Encoding.UTF8.GetBytes(text);
+            return y;
+        }
+
+        // ---------------------------------------------------------------- Helpers
+
+        static Dictionary<string, object> Result(bool done, string message)
+        {
+            var d = new Dictionary<string, object>();
+            d["done"] = done;
+            d["message"] = message;
+            return d;
+        }
+
+        static string UnexpectedError(Exception e)
+        {
+            return T("Beklenmeyen hata: ", "Unexpected error: ") + e.Message;
+        }
+
+        static string InvalidRequest { get { return T("Geçersiz istek.", "Invalid request."); } }
+        static string ServerNotRunning { get { return T("Sunucu çalışmıyor.", "The server is not running."); } }
+        static string InvalidPlayerName { get { return T("Geçersiz oyuncu adı.", "Invalid player name."); } }
+        static string InvalidValue { get { return T("Geçersiz değer.", "Invalid value."); } }
+        static string NoChanges { get { return T("Değişiklik yok.", "Nothing to change."); } }
+        static string ReadOnlySetting(string name)
+        {
+            return T("\"" + name + "\" panelden değiştirilemez.", "\"" + name + "\" can't be changed from the panel.");
+        }
+
+        // Shortcut suggested to the user when the previous session did not shut down cleanly (with the name setup put on the desktop).
+        static string StopShortcutName { get { return T("Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.", "Run the \"Stop Server\" shortcut on the desktop."); } }
+
+        static string Str(Dictionary<string, object> d, string k)
+        {
+            object o;
+            if (d == null || !d.TryGetValue(k, out o) || o == null) return null;
+            return Convert.ToString(o, CultureInfo.InvariantCulture);
+        }
+
+        static object[] ArrayOf(Dictionary<string, object> d, string k)
+        {
+            object o;
+            if (d == null || !d.TryGetValue(k, out o) || o == null) return null;
+            var a = o as object[];
+            if (a != null) return a;
+            var map = o as Dictionary<string, object>;
+            return map != null ? new object[] { map } : null;
+        }
+
+        // The key is looked up exactly first, then case-insensitively (PowerShell reads it the same way).
+        static object ValueOf(Dictionary<string, object> d, string k)
+        {
+            if (d == null) return null;
+            object o;
+            if (d.TryGetValue(k, out o)) return o;
+            foreach (var kv in d)
+                if (string.Equals(kv.Key, k, StringComparison.OrdinalIgnoreCase)) return kv.Value;
+            return null;
+        }
+
+        // Returns the value if a JSON number or numeric text is an integer, otherwise null.
+        static int? ToIntOrNull(object o)
+        {
+            if (o == null || o is bool) return null;
+            if (o is int) return (int)o;
+            if (o is long)
+            {
+                long l = (long)o;
+                return l >= int.MinValue && l <= int.MaxValue ? (int?)(int)l : null;
+            }
+            if (o is decimal)
+            {
+                decimal m = (decimal)o;
+                return m == decimal.Truncate(m) && m >= int.MinValue && m <= int.MaxValue ? (int?)(int)m : null;
+            }
+            if (o is double)
+            {
+                double x = (double)o;
+                return x == Math.Floor(x) && x >= int.MinValue && x <= int.MaxValue ? (int?)(int)x : null;
+            }
+            var s = o as string;
+            int n;
+            if (s != null && int.TryParse(s.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n)) return n;
+            return null;
+        }
+
+        // On/off value from a request: JSON true/false or the text "true"/"false"; null for anything else.
+        static bool? ToBoolOrNull(object o)
+        {
+            if (o is bool) return (bool)o;
+            var s = o as string;
+            if (s == "true") return true;
+            if (s == "false") return false;
+            return null;
+        }
+
+        static bool TryReadDate(string s, out DateTime t)
+        {
+            return DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out t);
+        }
+
+        static string ReadText(string path)
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                try
+                {
+                    if (!File.Exists(path)) return null;
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var sr = new StreamReader(fs, Encoding.UTF8, true))
+                        return sr.ReadToEnd();
+                }
+                catch (FileNotFoundException) { return null; }
+                catch (DirectoryNotFoundException) { return null; }
+                catch (IOException) { Thread.Sleep(50); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(50); }
+            }
+            return null;
+        }
+
+        static object ReadJson(string path)
+        {
+            var m = ReadText(path);
+            if (string.IsNullOrWhiteSpace(m)) return null;
+            try
+            {
+                var s = new JavaScriptSerializer();
+                s.MaxJsonLength = int.MaxValue;
+                return s.DeserializeObject(m);
+            }
+            catch { return null; }
+        }
+
+        // A file that is to be read, changed and written back exists but could not be read (e.g. another program is using it). Nothing
+        // has been written; HandleClient shows the message as is.
+        class UnreadableFileException : IOException
+        {
+            public UnreadableFileException(string name)
+                : base(T(name + " okunamadı (başka bir program kullanıyor olabilir); değişiklik kaydedilmedi. Biraz sonra yeniden deneyin.",
+                    name + " could not be read (another program may be using it); the change was not saved. Please try again in a moment.")) { }
+        }
+
+        // Text file to be changed and written back: "" if missing, its content if present; UnreadableFileException if it exists but cannot be read
+        // (so it is not taken as empty and overwritten).
+        static string ReadTextForUpdate(string path, string name)
+        {
+            var m = ReadText(path);
+            if (m != null) return m;
+            if (File.Exists(path)) throw new UnreadableFileException(name);
+            return "";
+        }
+
+        // JSON object to be changed and written back: an empty object if the file is missing or empty; UnreadableFileException if it exists but cannot be read.
+        // If the content is invalid (corrupt), defaults are used; the corrupt content is first kept as <name>.corrupt.json.
+        static Dictionary<string, object> ReadJsonObjectForUpdate(string path)
+        {
+            var name = Path.GetFileName(path);
+            var m = ReadTextForUpdate(path, name);
+            if (string.IsNullOrWhiteSpace(m)) return new Dictionary<string, object>();
+            Dictionary<string, object> d = null;
+            try
+            {
+                var s = new JavaScriptSerializer();
+                s.MaxJsonLength = int.MaxValue;
+                d = s.DeserializeObject(m) as Dictionary<string, object>;
+            }
+            catch { }
+            if (d != null) return d;
+            var corrupt = Path.ChangeExtension(path, ".corrupt.json");
+            try { File.WriteAllText(corrupt, m, new UTF8Encoding(false)); }
+            catch (Exception e) { LogError(e); throw new UnreadableFileException(name); }
+            LogError(T(name + " geçersizdi; varsayılan değerlerle devam edildi (eski içerik: " + Path.GetFileName(corrupt) + ").",
+                name + " was invalid; continued with default values (old content: " + Path.GetFileName(corrupt) + ")."));
+            return new Dictionary<string, object>();
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "MoveFileExW")]
+        static extern bool MoveFileEx(string source, string target, uint flags);
+
+        // Atomic write: <path>.tmp is written first, then moved over the target in one step (MoveFileEx; creates the target if missing,
+        // replaces it otherwise; readers never see a partial file). If the target is open in another process right now, IOException or
+        // UnauthorizedAccessException is thrown (WriteTextWithRetry retries).
+        static void WriteText(string path, string text)
+        {
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            if (!MoveFileEx(temp, path, 1 | 8))   // MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+                Marshal.ThrowExceptionForHR(Marshal.GetHRForLastWin32Error());
+        }
+
+        static void WriteJson(string path, object o)
+        {
+            var s = new JavaScriptSerializer();
+            s.MaxJsonLength = int.MaxValue;
+            WriteTextWithRetry(path, s.Serialize(o));
+        }
+
+        // If another process (the server or the server manager) is reading the file right now, the replace is retried at short intervals.
+        // If it still fails, the temp file is deleted and the error is thrown.
+        static void WriteTextWithRetry(string path, string text)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { WriteText(path, text); return; }
+                catch (IOException) { if (attempt >= 10) { DeleteTempFile(path); throw; } }
+                catch (UnauthorizedAccessException) { if (attempt >= 10) { DeleteTempFile(path); throw; } }
+                Thread.Sleep(100);
+            }
+        }
+
+        static void DeleteTempFile(string path)
+        {
+            try { File.Delete(path + ".tmp"); } catch { }
+        }
+
+        // Non-ASCII characters are written as \uXXXX, so the file means the same whatever encoding it is read with.
+        // (In JSON, non-ASCII characters can only occur in string values, so the result is still valid JSON.)
+        static string AsciiJson(string json)
+        {
+            var sb = new StringBuilder(json.Length + 16);
+            foreach (char ch in json)
+            {
+                if (ch > 126) sb.Append("\\u").Append(((int)ch).ToString("x4"));
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        static void LogError(Exception e)
+        {
+            LogError(e.ToString());
+        }
+
+        static void LogError(string text)
+        {
+            try
+            {
+                lock (sync)
+                {
+                    var fi = new FileInfo(ErrorLogFile);
+                    if (fi.Exists && fi.Length > 512 * 1024) fi.Delete();
+                    File.AppendAllText(ErrorLogFile, DateTime.Now.ToString("s") + "  " + text + Environment.NewLine, new UTF8Encoding(false));
+                }
+            }
+            catch { }
+        }
+
+        static string PowerShellPath()
+        {
+            return Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        }
+
+        // readOutput: standard output is redirected to be read as UTF-8. The output must then be read continuously
+        // (e.g. StandardOutput.ReadToEndAsync); otherwise the buffer fills up and the process blocks.
+        static Process StartHiddenPowerShell(string arguments, bool readOutput = false)
+        {
+            var psi = new ProcessStartInfo(PowerShellPath(), arguments);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = AppDir;
+            if (readOutput)
+            {
+                psi.RedirectStandardOutput = true;
+                psi.StandardOutputEncoding = new UTF8Encoding(false);
+            }
+            return Process.Start(psi);
+        }
+
+        // Single-quoted PowerShell string for a script run with -EncodedCommand. Every character PowerShell treats as a
+        // single quote (' ‘ ’ ‚ ‛) is doubled, so a path or name cannot break out of the script.
+        static string PsQuote(string s)
+        {
+            var sb = new StringBuilder("'");
+            foreach (char ch in s)
+            {
+                sb.Append(ch);
+                if (ch == '\'' || ch == (char)0x2018 || ch == (char)0x2019 || ch == (char)0x201A || ch == (char)0x201B) sb.Append(ch);
+            }
+            return sb.Append('\'').ToString();
+        }
+
+        static string EncodeCommand(string script)
+        {
+            return "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        }
+
+        // is path inside the folder (the folder itself does not count)?
+        static bool IsUnder(string path, string folder)
+        {
+            try
+            {
+                var k = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+                return Path.GetFullPath(path).StartsWith(k, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        static bool MutexExists(string name)
+        {
+            Mutex m;
+            if (Mutex.TryOpenExisting(name, out m)) { m.Dispose(); return true; }
+            return false;
+        }
+
+        static bool IsHostRunning() { return MutexExists(HostMutexName); }
+        static bool IsUpdateRunning() { return MutexExists(UpdateMutexName); }
+
+        // Is a backup being restored: restore.ps1 holds the maintenance lock, or the restore script started by the panel
+        // has not finished yet (see Restore).
+        static bool IsMaintenanceRunning() { return restoreRunning || MutexExists(MaintenanceMutexName); }
+
+        static int OrphanedServerCount()
+        {
+            int count = 0;
+            foreach (var p in Process.GetProcessesByName("bedrock_server"))
+            {
+                try { if (string.Equals(p.MainModule.FileName, ServerExe, StringComparison.OrdinalIgnoreCase)) count++; }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            return count;
+        }
+
+        // IDs of this install's running playitd processes (those whose full path is PlayitExe), in ascending order.
+        static List<int> PlayitProcessIds()
+        {
+            var l = new List<int>();
+            foreach (var p in Process.GetProcessesByName("playitd"))
+            {
+                try { if (string.Equals(p.MainModule.FileName, PlayitExe, StringComparison.OrdinalIgnoreCase)) l.Add(p.Id); }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            l.Sort();
+            return l;
+        }
+
+        static bool IsServerOff()
+        {
+            return !IsHostRunning() && OrphanedServerCount() == 0;
+        }
+
+        // While the server manager rewrites status.json the file may be missing for a very short moment: if the process is running,
+        // it is checked a few more times.
+        static Dictionary<string, object> ReadStatus()
+        {
+            var d = ReadJson(StatusFile) as Dictionary<string, object>;
+            for (int i = 0; i < 3 && d == null && IsHostRunning(); i++)
+            {
+                Thread.Sleep(25);
+                d = ReadJson(StatusFile) as Dictionary<string, object>;
+            }
+            return d;
+        }
+
+        static bool IsServerReady()
+        {
+            if (!IsHostRunning()) return false;
+            return Str(ReadStatus(), "Status") == "running";
+        }
+
+        static string ReadProperty(string key)
+        {
+            return PropertyValue(ReadText(PropertiesFile), key);
+        }
+
+        // Value of a key from text in server.properties format (comment lines are skipped).
+        static string PropertyValue(string m, string key)
+        {
+            if (m == null) return null;
+            foreach (var line in m.Split('\n'))
+            {
+                var s = line.TrimEnd('\r');
+                if (s.TrimStart().StartsWith("#")) continue;
+                int e = s.IndexOf('=');
+                if (e > 0 && s.Substring(0, e).Trim() == key) return s.Substring(e + 1).Trim();
+            }
+            return null;
+        }
+
+        static void WriteProperties(Dictionary<string, string> values)
+        {
+            var m = ReadTextForUpdate(PropertiesFile, "server.properties");
+            string nl = m.Contains("\r\n") ? "\r\n" : "\n";
+            var lines = m.Split('\n').Select(x => x.TrimEnd('\r')).ToList();
+            if (lines.Count > 0 && lines[lines.Count - 1] == "") lines.RemoveAt(lines.Count - 1);
+            var remaining = new Dictionary<string, string>(values);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var s = lines[i];
+                if (s.TrimStart().StartsWith("#")) continue;
+                int e = s.IndexOf('=');
+                if (e <= 0) continue;
+                var k = s.Substring(0, e).Trim();
+                string v;
+                if (remaining.TryGetValue(k, out v)) { lines[i] = k + "=" + v; remaining.Remove(k); }
+            }
+            foreach (var kv in remaining) lines.Add(kv.Key + "=" + kv.Value);
+            WriteTextWithRetry(PropertiesFile, string.Join(nl, lines) + nl);
+        }
+
+        static string InstalledVersion()
+        {
+            try
+            {
+                var fi = new FileInfo(ServerExe);
+                if (!fi.Exists) return null;
+                var key = fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
+                lock (sync)
+                {
+                    if (versionCache != null && versionCache.StartsWith(key + "|")) return versionCache.Substring(key.Length + 1);
+                    var s = FileVersionInfo.GetVersionInfo(ServerExe).FileVersion;
+                    versionCache = key + "|" + s;
+                    return s;
+                }
+            }
+            catch { return null; }
+        }
+
+        static List<string> LocalIPs()
+        {
+            lock (sync)
+            {
+                if ((DateTime.UtcNow - ipCacheTime).TotalSeconds < 15) return ipCache;
+            }
+            // The address of the home network the phones are on comes first (the first address is used on the status card and in the QR code):
+            // Wi-Fi first, then wired (Ethernet without virtual/VPN hints in its description), then the rest; within each group 192.168/16 first,
+            // then 172.16/12, then 10/8, then other addresses. No address is dropped; ties keep Windows' order
+            // (OrderBy is stable).
+            var candidates = new List<KeyValuePair<int, string>>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    var p = ni.GetIPProperties();
+                    if (!p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
+                    int rank = AdapterRank(ni.NetworkInterfaceType, ni.Description);
+                    foreach (var u in p.UnicastAddresses)
+                        if (u.Address.AddressFamily == AddressFamily.InterNetwork)
+                            candidates.Add(new KeyValuePair<int, string>(rank * 4 + AddressRank(u.Address), u.Address.ToString()));
+                }
+            }
+            catch { }
+            var l = candidates.OrderBy(k => k.Key).Select(k => k.Value).ToList();
+            lock (sync) { ipCache = l; ipCacheTime = DateTime.UtcNow; }
+            return l;
+        }
+
+        // If an Ethernet adapter's description contains one of these, it is a virtual or VPN adapter
+        // (case-insensitive; "tap" only at the start of a word: "TAP-Windows Adapter", "tap0901").
+        static readonly Regex VirtualAdapterPattern = new Regex(@"virtual|vpn|\btap|tunnel|hamachi|radmin|hyper-v|virtualbox|vmware",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // 0: Wi-Fi, 1: wired (Ethernet without virtual/VPN hints in its description), 2: others.
+        static int AdapterRank(NetworkInterfaceType type, string description)
+        {
+            switch (type)
+            {
+                case NetworkInterfaceType.Wireless80211: return 0;
+                case NetworkInterfaceType.Ethernet:
+                case NetworkInterfaceType.GigabitEthernet:
+                case NetworkInterfaceType.FastEthernetT:
+                case NetworkInterfaceType.FastEthernetFx:
+                    return VirtualAdapterPattern.IsMatch(description ?? "") ? 2 : 1;
+                default: return 2;
+            }
+        }
+
+        // Order of addresses within a group: 0: 192.168/16, 1: 172.16/12, 2: 10/8, 3: others.
+        static int AddressRank(IPAddress a)
+        {
+            var b = a.GetAddressBytes();
+            if (b.Length != 4) return 3;
+            if (b[0] == 192 && b[1] == 168) return 0;
+            if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return 1;
+            if (b[0] == 10) return 2;
+            return 3;
+        }
+
+        static void WriteCommandFile(string command)
+        {
+            Directory.CreateDirectory(CommandsDir);
+            var name = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6);
+            var temp = Path.Combine(CommandsDir, name + ".tmp");
+            File.WriteAllText(temp, command, new UTF8Encoding(false));
+            File.Move(temp, Path.Combine(CommandsDir, name + ".cmd.txt"));
+        }
+
+        // Text sent to the game inside JSON; non-ASCII characters are escaped as \uXXXX.
+        static string JsonEscape(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in s)
+            {
+                if (ch == '"') sb.Append("\\\"");
+                else if (ch == '\\') sb.Append("\\\\");
+                else if (ch < 32 || ch > 126) sb.Append("\\u").Append(((int)ch).ToString("x4"));
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        // ---------------------------------------------------------------- Status
+
+        static Dictionary<string, object> GetStatus()
+        {
+            var s = new Dictionary<string, object>();
+            bool host = IsHostRunning();
+            var d = ReadStatus();
+            string status;
+            if (host)
+            {
+                string ds = Str(d, "Status");
+                if (ds == "running") status = "running";
+                else if (ds == "stopping" || ds == "backingUp") status = "stopping";
+                else status = "starting";
+            }
+            else status = OrphanedServerCount() > 0 ? "orphaned" : "off";
+
+            s["status"] = status;
+            s["oldSession"] = !host && d != null;
+            // Did the previous session change the power plan or lid setting (it does not while ChangePowerPlan is off)?
+            // Only then does the panel mention power settings in the old-session warning.
+            s["oldSessionPower"] = d != null && HasPowerChange(d);
+            s["updateRunning"] = IsUpdateRunning();
+            s["ip"] = LocalIPs();
+            s["port"] = ReadProperty("server-port") ?? "19132";
+            s["serverName"] = ReadProperty("server-name");
+            s["maxPlayers"] = ReadProperty("max-players");
+            s["settingsWorld"] = ReadProperty("level-name");
+            s["world"] = host && Str(d, "World") != null ? Str(d, "World") : ReadProperty("level-name");
+            s["version"] = host && Str(d, "Version") != null ? Str(d, "Version") : InstalledVersion();
+            s["start"] = host ? Str(d, "Start") : null;
+            s["ready"] = host ? Str(d, "Ready") : null;
+            s["now"] = DateTime.Now.ToString("s");
+
+            var mgmtSettings = ReadManagementSettings();
+            int? auto = host ? ToIntOrNull(ValueOf(d, "AutoShutdownMinutes")) : null;
+            s["autoShutdownMinutes"] = auto.HasValue ? auto.Value : (int)mgmtSettings["AutoShutdownMinutes"];
+            s["idleSince"] = host ? Str(d, "IdleSince") : null;
+            s["maintenanceRunning"] = IsMaintenanceRunning();
+            s["allowlistEnabled"] = ReadProperty("allow-list") == "true";
+            s["internet"] = GetInternetInfo(mgmtSettings, host, d, host ? null : ReadInternetRecord());
+
+            var players = new List<object>();
+            if (host && d != null)
+            {
+                var positions = ReadPositions();
+                var detail = ArrayOf(d, "PlayerDetails");
+                if (detail != null)
+                {
+                    var operators = OperatorXuids();
+                    foreach (var o in detail)
+                    {
+                        var playerDetail = o as Dictionary<string, object>;
+                        if (playerDetail == null) continue;
+                        var r = new Dictionary<string, object>();
+                        var name = Str(playerDetail, "Name") ?? "";
+                        var xuid = (Str(playerDetail, "Xuid") ?? "").Trim();
+                        r["name"] = name;
+                        r["login"] = Str(playerDetail, "Joined");
+                        r["operator"] = xuid.Length > 0 && operators.Contains(xuid);
+                        Dictionary<string, object> k;
+                        if (positions.TryGetValue(name, out k)) r["position"] = k;
+                        players.Add(r);
+                    }
+                }
+                else
+                {
+                    var names = ArrayOf(d, "Players");
+                    if (names != null)
+                        foreach (var a in names)
+                        {
+                            var r = new Dictionary<string, object>();
+                            r["name"] = Convert.ToString(a, CultureInfo.InvariantCulture);
+                            r["operator"] = false;
+                            players.Add(r);
+                        }
+                }
+            }
+            s["players"] = players;
+            s["source"] = host ? ProcessResources(Str(d, "ServerPid")) : null;
+            s["lastShutdown"] = ReadJson(LastShutdownFile);
+            return s;
+        }
+
+        // xuids of the players with "operator" permission in permissions.json (the server records op/deop there).
+        static HashSet<string> OperatorXuids()
+        {
+            var h = new HashSet<string>(StringComparer.Ordinal);
+            var rootDir = ReadJson(PermissionsFile);
+            var array = rootDir as object[];
+            if (array == null && rootDir is Dictionary<string, object>) array = new object[] { rootDir };
+            if (array == null) return h;
+            foreach (var o in array)
+            {
+                var e = o as Dictionary<string, object>;
+                var x = (Str(e, "xuid") ?? "").Trim();
+                if (x.Length > 0 && string.Equals(Str(e, "permission"), "operator", StringComparison.OrdinalIgnoreCase)) h.Add(x);
+            }
+            return h;
+        }
+
+        static Dictionary<string, Dictionary<string, object>> ReadPositions()
+        {
+            var result = new Dictionary<string, Dictionary<string, object>>();
+            var k = ReadJson(PositionsFile) as Dictionary<string, object>;
+            DateTime time;
+            if (k == null || !TryReadDate(Str(k, "Time"), out time) || (DateTime.Now - time).TotalSeconds > 30) return result;
+            var list = ArrayOf(k, "Players");
+            if (list == null) return result;
+            foreach (var o in list)
+            {
+                var d = o as Dictionary<string, object>;
+                var name = Str(d, "Name");
+                if (name == null) continue;
+                var r = new Dictionary<string, object>();
+                r["dimension"] = d.ContainsKey("Dimension") ? d["Dimension"] : 0;
+                r["x"] = d.ContainsKey("X") ? d["X"] : null;
+                r["y"] = d.ContainsKey("Y") ? d["Y"] : null;
+                r["z"] = d.ContainsKey("Z") ? d["Z"] : null;
+                r["time"] = Str(k, "Time");
+                result[name] = r;
+            }
+            return result;
+        }
+
+        static Dictionary<string, object> ProcessResources(string pidText)
+        {
+            int pid;
+            if (!int.TryParse(pidText, out pid)) return null;
+            try
+            {
+                using (var p = Process.GetProcessById(pid))
+                {
+                    double ms = p.TotalProcessorTime.TotalMilliseconds;
+                    var now = DateTime.UtcNow;
+                    var r = new Dictionary<string, object>();
+                    lock (sync)
+                    {
+                        if (cpuPid == pid && cpuMs >= 0)
+                        {
+                            double elapsed = (now - cpuTime).TotalMilliseconds;
+                            if (elapsed >= 1000)
+                            {
+                                cpuPercent = Math.Max(0, (ms - cpuMs) / elapsed / Environment.ProcessorCount * 100.0);
+                                cpuMs = ms;
+                                cpuTime = now;
+                            }
+                        }
+                        else
+                        {
+                            cpuPid = pid; cpuMs = ms; cpuTime = now; cpuPercent = 0;
+                        }
+                        r["cpu"] = Math.Round(cpuPercent, 1);
+                    }
+                    r["ramMB"] = Math.Round(p.WorkingSet64 / 1048576.0);
+                    return r;
+                }
+            }
+            catch { return null; }
+        }
+
+        // ---------------------------------------------------------------- Players
+
+        static Dictionary<string, object> GetPlayerHistory()
+        {
+            var connectedXuid = new Dictionary<string, string>();
+            var connectedName = new Dictionary<string, string>();
+            if (IsHostRunning())
+            {
+                var detail = ArrayOf(ReadStatus(), "PlayerDetails");
+                if (detail != null)
+                    foreach (var o in detail)
+                    {
+                        var playerDetail = o as Dictionary<string, object>;
+                        if (playerDetail == null) continue;
+                        var x = Str(playerDetail, "Xuid");
+                        var a = Str(playerDetail, "Name");
+                        var g = Str(playerDetail, "Joined");
+                        if (!string.IsNullOrEmpty(x)) connectedXuid[x] = g;
+                        if (a != null) connectedName[a] = g;
+                    }
+            }
+            var list = new List<Dictionary<string, object>>();
+            var rootDir = ReadJson(PlayersFile);
+            var data = rootDir as object[];
+            if (data == null && rootDir is Dictionary<string, object>) data = new object[] { rootDir };
+            if (data != null)
+                foreach (var o in data)
+                {
+                    var k = o as Dictionary<string, object>;
+                    if (k == null) continue;
+                    string xuid = Str(k, "Xuid"), name = Str(k, "Name");
+                    var r = new Dictionary<string, object>();
+                    r["name"] = name;
+                    r["firstJoin"] = Str(k, "FirstJoin");
+                    r["lastJoin"] = Str(k, "LastJoin");
+                    r["lastLeave"] = Str(k, "LastLeave");
+                    double minutes;
+                    double.TryParse(Str(k, "TotalMinutes") ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture, out minutes);
+                    int session;
+                    int.TryParse(Str(k, "SessionCount") ?? "0", out session);
+                    string login = null;
+                    bool online = (xuid != null && connectedXuid.TryGetValue(xuid, out login)) || (name != null && connectedName.TryGetValue(name, out login));
+                    DateTime gt;
+                    if (online && TryReadDate(login, out gt)) minutes += Math.Max(0, (DateTime.Now - gt).TotalMinutes);
+                    r["totalMinutes"] = Math.Round(minutes, 1);
+                    r["session"] = session;
+                    r["online"] = online;
+                    list.Add(r);
+                }
+            var sorted = list.OrderByDescending(x => (bool)x["online"]).ThenByDescending(x => (x["lastJoin"] as string) ?? "").Cast<object>().ToList();
+            var result = new Dictionary<string, object>();
+            result["players"] = sorted;
+            return result;
+        }
+
+        // Players who have connected before (players.json), most recent first.
+        static List<PlayerRecord> HistoryRecords()
+        {
+            var l = new List<PlayerRecord>();
+            var rootDir = ReadJson(PlayersFile);
+            var data = rootDir as object[];
+            if (data == null && rootDir is Dictionary<string, object>) data = new object[] { rootDir };
+            if (data == null) return l;
+            foreach (var o in data)
+            {
+                var k = o as Dictionary<string, object>;
+                var name = (Str(k, "Name") ?? "").Trim();
+                if (name.Length == 0) continue;
+                var record = new PlayerRecord();
+                record.Name = name;
+                record.Xuid = (Str(k, "Xuid") ?? "").Trim();
+                record.LastJoin = Str(k, "LastJoin") ?? "";
+                l.Add(record);
+            }
+            return l.OrderByDescending(x => x.LastJoin, StringComparer.Ordinal).ToList();
+        }
+
+        // ---------------------------------------------------------------- Allowlist (allowlist.json)
+        // With allow-list=true in server.properties only the players in allowlist.json can join. Format:
+        // [ { "ignoresPlayerLimit": false, "name": "<name>", "xuid": "<digits>" } ] (xuid optional).
+        // The server may also rewrite the file itself (it fills in xuids); other fields in the records are kept.
+
+        static string AllowlistUnreadable
+        {
+            get
+            {
+                return T("allowlist.json okunamadı; dosya bozuk ya da başka bir program tarafından kullanılıyor olabilir.",
+                    "allowlist.json could not be read; the file may be damaged or in use by another program.");
+            }
+        }
+
+        // Returns null if unreadable (corrupt or locked); an empty list if the file is missing or empty.
+        static List<Dictionary<string, object>> ReadAllowlist()
+        {
+            var list = new List<Dictionary<string, object>>();
+            if (!File.Exists(AllowlistFile)) return list;
+            var m = ReadText(AllowlistFile);
+            if (m == null) return File.Exists(AllowlistFile) ? null : list;
+            if (string.IsNullOrWhiteSpace(m)) return list;
+            object rootDir;
+            try
+            {
+                var s = new JavaScriptSerializer();
+                s.MaxJsonLength = int.MaxValue;
+                rootDir = s.DeserializeObject(m);
+            }
+            catch { return null; }
+            var array = rootDir as object[];
+            if (array == null)
+            {
+                var single = rootDir as Dictionary<string, object>;
+                if (single == null) return null;
+                array = new object[] { single };
+            }
+            foreach (var o in array)
+            {
+                var e = o as Dictionary<string, object>;
+                if (e != null) list.Add(e);
+            }
+            return list;
+        }
+
+        // Writes atomically; UTF-8 (no BOM).
+        static void WriteAllowlist(List<Dictionary<string, object>> list)
+        {
+            var s = new JavaScriptSerializer();
+            s.MaxJsonLength = int.MaxValue;
+            WriteTextWithRetry(AllowlistFile, s.Serialize(list));
+        }
+
+        static string EntryName(Dictionary<string, object> e) { return (Str(e, "name") ?? "").Trim(); }
+        static string EntryXuid(Dictionary<string, object> e) { return (Str(e, "xuid") ?? "").Trim(); }
+
+        static Dictionary<string, object> NewAllowlistEntry(string name, string xuid)
+        {
+            var e = new Dictionary<string, object>();
+            e["ignoresPlayerLimit"] = false;
+            e["name"] = name;
+            if (xuid.Length > 0) e["xuid"] = xuid;
+            return e;
+        }
+
+        // Is the same name (case-insensitive) or the same xuid already in the list?
+        static bool IsListed(List<Dictionary<string, object>> list, string name, string xuid)
+        {
+            return list.Any(e => string.Equals(EntryName(e), name, StringComparison.OrdinalIgnoreCase) || (xuid.Length > 0 && EntryXuid(e) == xuid));
+        }
+
+        // Are two records the same player: by xuid if both have one, otherwise by name (case-insensitive).
+        static bool IsSamePlayer(string name1, string xuid1, string name2, string xuid2)
+        {
+            if (xuid1.Length > 0 && xuid2.Length > 0) return xuid1 == xuid2;
+            return string.Equals(name1, name2, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static Dictionary<string, object> NameAndXuid(string name, string xuid)
+        {
+            var r = new Dictionary<string, object>();
+            r["name"] = name;
+            r["xuid"] = string.IsNullOrEmpty(xuid) ? null : xuid;
+            return r;
+        }
+
+        static Dictionary<string, object> GetAllowlist()
+        {
+            var r = new Dictionary<string, object>();
+            r["on"] = ReadProperty("allow-list") == "true";
+            var list = ReadAllowlist();
+            if (list == null)
+            {
+                r["error"] = AllowlistUnreadable;
+                list = new List<Dictionary<string, object>>();
+            }
+            r["list"] = list.Where(e => EntryName(e).Length > 0)
+                .OrderBy(e => EntryName(e), StringComparer.CurrentCultureIgnoreCase)
+                .Select(e => (object)NameAndXuid(EntryName(e), EntryXuid(e))).ToList();
+            r["known"] = HistoryRecords()
+                .Where(k => !list.Any(e => IsSamePlayer(k.Name, k.Xuid, EntryName(e), EntryXuid(e))))
+                .Select(k => (object)NameAndXuid(k.Name, k.Xuid)).ToList();
+            return r;
+        }
+
+        static Dictionary<string, object> AddToAllowlist(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0 || name.Length > 32) return Result(false, T("Oyuncu adı 1 ile 32 karakter arasında olmalı.", "The player name must be 1 to 32 characters long."));
+            lock (operationLock)
+            {
+                // A name may contain only letters, digits and single spaces between words. The name of a player who has connected
+                // to the server before (as reported by the server) is accepted even if it does not follow this rule.
+                var record = HistoryRecords().FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (!PlayerNamePattern.IsMatch(name) && (record == null || !IsCommandSafeName(record.Name)))
+                    return Result(false, T("Geçersiz oyuncu adı: yalnızca harf, rakam ve kelimeler arasında tek boşluk kullanılabilir.",
+                        "Invalid player name: use only letters, digits and single spaces between words."));
+                string xuid = "";
+                if (record != null) { name = record.Name; xuid = record.Xuid; }
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                if (IsListed(list, name, xuid)) return Result(true, T(name + " zaten listede.", name + " is already on the list."));
+                list.Add(NewAllowlistEntry(name, xuid));
+                WriteAllowlist(list);
+                if (IsHostRunning()) WriteCommandFile("allowlist reload");
+                return Result(true, T(name + " izin listesine eklendi.", name + " was added to the allowlist."));
+            }
+        }
+
+        static Dictionary<string, object> RemoveFromAllowlist(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return Result(false, T("Oyuncu adı boş.", "The player name is empty."));
+            lock (operationLock)
+            {
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                var found = list.FirstOrDefault(e => string.Equals(EntryName(e), name, StringComparison.OrdinalIgnoreCase));
+                if (found == null) return Result(true, T(name + " zaten listede değil.", name + " is not on the list."));
+                name = EntryName(found);
+                list.RemoveAll(e => string.Equals(EntryName(e), name, StringComparison.OrdinalIgnoreCase));
+                WriteAllowlist(list);
+                if (IsHostRunning()) WriteCommandFile("allowlist reload");
+                var message = T(name + " izin listesinden çıkarıldı.", name + " was removed from the allowlist.");
+                if (list.Count == 0 && ReadProperty("allow-list") == "true")
+                    message += T(" Liste boş; şu an kimse yeni giriş yapamaz.", " The list is empty; nobody new can join right now.");
+                return Result(true, message);
+            }
+        }
+
+        // When enabling, the players online right now are added to the list first (so they are not locked out).
+        // If the server is running the setting is applied at once too (allowlist on/off only lasts while it runs;
+        // the persistent setting is allow-list in server.properties).
+        static Dictionary<string, object> EnableAllowlist(Dictionary<string, object> g)
+        {
+            bool? on = ToBoolOrNull(ValueOf(g, "on"));
+            if (!on.HasValue) return Result(false, InvalidRequest);
+            lock (operationLock)
+            {
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürerken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while an update is running."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yüklenirken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while a backup is being restored."));
+                bool host = IsHostRunning();
+                var changes = new Dictionary<string, string>();
+                if (!on.Value)
+                {
+                    // If the settings file cannot be read (UnreadableFileException) the list is not turned off: online play may be on.
+                    if ((bool)ReadManagementSettingsForUpdate()["InternetEnabled"])
+                        return Result(false, T("İnternetten katılım açıkken izin listesi kapatılamaz.", "The allowlist can't be turned off while online play is on."));
+                    if (ReadProperty("allow-list") != "false") { changes["allow-list"] = "false"; WriteProperties(changes); }
+                    if (host) WriteCommandFile("allowlist off");
+                    return Result(true, T("İzin listesi kapatıldı; ağdaki herkes girebilir.", "The allowlist is off; anyone on the network can join."));
+                }
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                var added = new List<string>();
+                var detail = host ? ArrayOf(ReadStatus(), "PlayerDetails") : null;
+                if (detail != null)
+                    foreach (var o in detail)
+                    {
+                        var playerDetail = o as Dictionary<string, object>;
+                        var name = (Str(playerDetail, "Name") ?? "").Trim();
+                        var xuid = (Str(playerDetail, "Xuid") ?? "").Trim();
+                        if (!IsCommandSafeName(name) || IsListed(list, name, xuid)) continue;
+                        list.Add(NewAllowlistEntry(name, xuid));
+                        added.Add(name);
+                    }
+                if (list.Count == 0) return Result(false, T("Önce listeye en az bir oyuncu ekleyin; yoksa kimse giremez.", "Add at least one player to the list first; otherwise nobody can join."));
+                if (added.Count > 0) WriteAllowlist(list);
+                if (ReadProperty("allow-list") != "true") { changes["allow-list"] = "true"; WriteProperties(changes); }
+                if (host) WriteCommandFile(added.Count > 0 ? "allowlist reload\nallowlist on" : "allowlist on");
+                var message = T("İzin listesi açıldı; artık yalnızca listedeki oyuncular girebilir.", "The allowlist is on; only players on the list can join now.");
+                if (added.Count > 0)
+                    message += T(" Şu an bağlı oldukları için listeye eklenenler: ", " Added to the list because they are online right now: ") + string.Join(", ", added) + ".";
+                return Result(true, message);
+            }
+        }
+
+        // ---------------------------------------------------------------- Console
+
+        static string ActiveLogPath()
+        {
+            if (IsHostRunning())
+            {
+                var l = Str(ReadStatus(), "Log");
+                if (l != null && File.Exists(l)) return l;
+            }
+            try
+            {
+                var last = new DirectoryInfo(LogsDir).GetFiles("server_*.log").OrderByDescending(f => f.Name).FirstOrDefault();
+                return last == null ? null : last.FullName;
+            }
+            catch { return null; }
+        }
+
+        static Dictionary<string, object> ReadLogChunk(string requestedFile, string positionText)
+        {
+            var r = new Dictionary<string, object>();
+            var path = ActiveLogPath();
+            if (path == null || !File.Exists(path))
+            {
+                r["file"] = null; r["position"] = 0; r["lines"] = new string[0]; r["fromStart"] = true;
+                return r;
+            }
+            string name = Path.GetFileName(path);
+            long position;
+            if (!long.TryParse(positionText, out position)) position = -1;
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                long length = fs.Length;
+                bool fromStart = requestedFile != name || position < 0 || position > length;
+                long startPos = fromStart ? Math.Max(0, length - 96 * 1024) : position;
+                fs.Position = startPos;
+                int toRead = (int)Math.Min(length - startPos, 1024 * 1024);
+                var buf = new byte[toRead];
+                int n = 0;
+                while (n < toRead)
+                {
+                    int k = fs.Read(buf, n, toRead - n);
+                    if (k <= 0) break;
+                    n += k;
+                }
+                int lastLine = n > 0 ? Array.LastIndexOf(buf, (byte)10, n - 1) : -1;
+                int start = 0;
+                if (fromStart && startPos > 0 && n > 0)
+                {
+                    int first = Array.IndexOf(buf, (byte)10, 0, n);
+                    start = first >= 0 ? first + 1 : n;
+                }
+                var lines = new List<string>();
+                if (lastLine >= start)
+                {
+                    var text = Encoding.UTF8.GetString(buf, start, lastLine - start + 1);
+                    foreach (var s in text.Split('\n'))
+                    {
+                        var t = s.TrimEnd('\r');
+                        if (t.Length > 0) lines.Add(t);
+                    }
+                }
+                if (fromStart && lines.Count > 400) lines = lines.GetRange(lines.Count - 400, 400);
+                r["file"] = name;
+                r["position"] = lastLine >= 0 ? startPos + lastLine + 1 : startPos;
+                r["lines"] = lines;
+                r["fromStart"] = fromStart;
+            }
+            return r;
+        }
+
+        // ---------------------------------------------------------------- Actions
+
+        static Dictionary<string, object> StartServer()
+        {
+            lock (operationLock)
+            {
+                if (IsHostRunning()) return Result(true, T("Sunucu zaten çalışıyor.", "The server is already running."));
+                if (OrphanedServerCount() > 0)
+                    return Result(false, T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + StopShortcutName);
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince başlatabilirsiniz.", "An update is running; you can start the server when it finishes."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince başlatabilirsiniz.", "A backup is being restored; you can start the server when it finishes."));
+                using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + HostScript + "\"")) { }
+                var end = DateTime.UtcNow.AddSeconds(20);
+                while (DateTime.UtcNow < end)
+                {
+                    if (IsHostRunning()) return Result(true, T("Sunucu başlatılıyor; birkaç saniye içinde hazır olur.", "The server is starting; it will be ready in a few seconds."));
+                    Thread.Sleep(200);
+                }
+                var error = ReadText(HostErrorFile);
+                return Result(false, T("Sunucu başlatılamadı. Ayrıntılar konsolda.", "The server could not be started. See the console for details.")
+                    + (string.IsNullOrWhiteSpace(error) ? "" : " " + error.Trim()));
+            }
+        }
+
+        static Dictionary<string, object> StopServer()
+        {
+            lock (operationLock)
+            {
+                if (IsHostRunning())
+                {
+                    WriteCommandFile("__STOP__");
+                    return Result(true, T("Kapatma isteği gönderildi. Bağlı oyuncu varsa 30 saniye önceden uyarılır; sonra dünya kaydedilir ve yedek alınır.",
+                        "Stop request sent. Players who are online get a 30-second warning; then the world is saved and a backup is made."));
+                }
+                if (OrphanedServerCount() > 0)
+                    return Result(false, T("Sunucu yönetim süreci olmadan çalışıyor; panelden düzgün kapatılamıyor. ",
+                        "The server is running without the server manager, so the panel can't stop it cleanly. ") + StopShortcutName);
+                bool statusExisted = File.Exists(StatusFile);
+                // Did the previous session change the power settings (counts as yes if status.json cannot be read)?
+                bool powerExisted = statusExisted && HasPowerChange(ReadStatus());
+                bool playitExisted = PlayitProcessIds().Count > 0;
+                if (statusExisted || playitExisted)
+                {
+                    // The previous session did not shut down cleanly: restore the power settings it changed and stop the leftover playit agent.
+                    CleanUpOldSession(false);
+                    if (IsHostRunning()) return Result(false, T("Sunucu bu arada başlatıldı; kapatmak için yeniden deneyin.", "The server was started in the meantime; try stopping it again."));
+                    if (statusExisted && File.Exists(StatusFile))
+                        return Result(false, (powerExisted
+                            ? T("Güç ayarları geri yüklenemedi. ", "The power settings could not be restored. ")
+                            : T("Önceki oturumdan kalan durum kaydı (status.json) silinemedi. ", "The leftover status file from the previous session (status.json) could not be removed. "))
+                            + StopShortcutName);
+                    if (playitExisted && PlayitProcessIds().Count > 0)
+                        return Result(false, T("Arka planda kalan playit aracı (internetten katılım) kapatılamadı. ",
+                            "The playit agent (online play) left running in the background could not be stopped. ") + StopShortcutName);
+                    string message = null;
+                    if (statusExisted)
+                        message = powerExisted
+                            ? T("Önceki oturumdan kalan güç ayarları eski haline döndürüldü.", "The power settings left over from the previous session were restored.")
+                            : T("Önceki oturumdan kalan durum kaydı temizlendi.", "The leftover status from the previous session was cleared.");
+                    if (playitExisted)
+                        message = JoinPrefix(message, T("Arka planda kalan playit aracı (internetten katılım) kapatıldı.", "The playit agent (online play) left running in the background was stopped."));
+                    return Result(true, message);
+                }
+                return Result(true, T("Sunucu zaten kapalı.", "The server is already stopped."));
+            }
+        }
+
+        // According to status.json, did the server manager change the power plan or lid setting (is PreviousPlan or
+        // PreviousLidAc recorded)? They are not written while ChangePowerPlan is off. If the record could not be read (null) it counts
+        // as changed: the restore is tried in any case (common.ps1 Restore-PowerSettings).
+        static bool HasPowerChange(Dictionary<string, object> status)
+        {
+            if (status == null) return true;
+            return !string.IsNullOrEmpty(ValueText(status, "PreviousPlan")) || ValueOf(status, "PreviousLidAc") != null;
+        }
+
+        // ---- Leftovers from a previous session. If the server manager exited unexpectedly (e.g. Windows shut down while the server
+        // was running), status.json remains, the power settings (High performance plan, lid setting) have not been restored and the playit agent
+        // may still be running.
+
+        static string lastCleanupStamp;   // status for which automatic cleanup was last tried (tried only once for the same status)
+
+        // While the server manager and the server are not running, stops this install's leftover playit agent; if status.json is readable,
+        // restores the power settings and deletes the file. Uses the common.ps1/internet.ps1 helpers through a hidden PowerShell
+        // (waits at most 30 seconds); before each step it checks that the server manager has not started in the meantime, and if it has,
+        // nothing is touched. automatic: cleanup the panel does by itself; if the user chose another power plan in the meantime
+        // (the active plan is no longer High performance) the plan is not changed.
+        // The power settings are only touched if status.json records a change made by the previous session (PreviousPlan or PreviousLidAc);
+        // that change is undone even if ChangePowerPlan is now off. Without a record the power plan
+        // and lid setting are neither read nor changed (the server manager never writes them while ChangePowerPlan is off).
+        static void CleanUpOldSession(bool automatic)
+        {
+            var command = ". " + PsQuote(CommonScript) + "\n"
+                + "try { . " + PsQuote(InternetScript) + " } catch { }\n"
+                + "if ((Test-HostRunning) -or @(Get-ServerProcesses).Count -gt 0) { exit 0 }\n"
+                + "if (@(Get-PlayitProcesses).Count -gt 0) {\n"
+                + "  if (Get-Command -Name 'Stop-PlayitLeftovers' -CommandType Function -ErrorAction SilentlyContinue) { [void](Stop-PlayitLeftovers 5000) }\n"
+                + "  else { Get-PlayitProcesses | Stop-Process -Force -ErrorAction SilentlyContinue }\n"
+                + "}\n"
+                + "$d = Read-Status\n"
+                + "if ($d -and -not (Test-HostRunning)) {\n"
+                + "  if ($d.PreviousPlan -or $null -ne $d.PreviousLidAc) {\n"
+                + (automatic
+                    ? "    $plan = $null\n"
+                      + "    try { Initialize-PowerApi; $plan = [BedrockServerPanel.PowerApi]::ActivePlan() } catch { }\n"
+                      + "    if ($plan -ne $PlanHighPerformance) { try { $d.PreviousPlan = $null } catch { } }\n"
+                    : "")
+                + "    Restore-PowerSettings $d | Out-Null\n"
+                + "  }\n"
+                + "  if (-not (Test-HostRunning)) { Remove-Item -LiteralPath $StatusFile -Force }\n"
+                + "}\n";
+            using (var p = StartHiddenPowerShell(EncodeCommand(command)))
+                if (!p.WaitForExit(30000))
+                    LogError(T("Önceki oturumdan kalanlar 30 saniyede temizlenemedi.", "The leftovers from the previous session could not be cleaned up within 30 seconds."));
+        }
+
+        // At panel start and every 15 seconds (Watchdog): if the server manager and server are not running and a readable status.json or
+        // this install's playit agent is left, CleanUpOldSession(true). Does not hold up user operations (if the operation lock is
+        // held right now it waits for the next round) and tries once for the same status; if it fails, the warning in the panel and the "Stop Server"
+        // shortcut remain.
+        static void AutoCleanUpOldSession()
+        {
+            if (!Monitor.TryEnter(operationLock)) return;
+            try
+            {
+                if (IsHostRunning()) { lastCleanupStamp = null; return; }
+                var statusRecord = File.Exists(StatusFile) ? ReadStatus() : null;
+                bool status = statusRecord != null;
+                bool power = status && HasPowerChange(statusRecord);
+                var playit = PlayitProcessIds();
+                if (!status && playit.Count == 0) { lastCleanupStamp = null; return; }
+                if (OrphanedServerCount() > 0) return;
+                var stamp = FileStamp(StatusFile) + "|" + string.Join(",", playit);
+                if (stamp == lastCleanupStamp) return;
+                lastCleanupStamp = stamp;
+                CleanUpOldSession(true);
+                if (IsHostRunning()) return;
+                var remaining = new List<string>();
+                if (status && File.Exists(StatusFile))
+                    remaining.Add(power ? T("güç ayarları geri yüklenemedi", "the power settings could not be restored")
+                        : T("durum kaydı (status.json) silinemedi", "the status file (status.json) could not be removed"));
+                if (playit.Count > 0 && PlayitProcessIds().Count > 0) remaining.Add(T("playit aracı kapatılamadı", "the playit agent could not be stopped"));
+                LogError(remaining.Count == 0
+                    ? T("Önceki oturumdan kalanlar temizlendi", "Cleaned up the leftovers from the previous session")
+                        + (power ? T(" (güç ayarları eski haline döndürüldü)", " (power settings restored)") : "")
+                        + (playit.Count > 0 ? T(" (playit aracı kapatıldı)", " (playit agent stopped)") : "") + "."
+                    : T("Önceki oturumdan kalanlar temizlenemedi: ", "Could not clean up the leftovers from the previous session: ") + string.Join(", ", remaining) + ".");
+            }
+            finally { Monitor.Exit(operationLock); }
+        }
+
+        // Turning the allowlist on/off from the console (allowlist on/off; old name whitelist, also with execute ... run) goes through
+        // the panel's own path: the setting is also written to server.properties, and the list cannot be turned off while online play is on.
+        static readonly Regex AllowlistCommandPattern = new Regex(@"^(?:execute\b.*?\brun\s+)?(?:allowlist|whitelist)\s+(on|off)\b", RegexOptions.CultureInvariant);
+
+        static Dictionary<string, object> RunCommand(string command)
+        {
+            command = (command ?? "").Trim();
+            if (command.StartsWith("/")) command = command.Substring(1).Trim();
+            if (command.Length == 0) return Result(false, T("Komut boş.", "The command is empty."));
+            if (command.Length > 400 || command.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                return Result(false, T("Komut tek satır ve en fazla 400 karakter olmalı.", "The command must be a single line of at most 400 characters."));
+            if (command.StartsWith("__")) return Result(false, T("Bu komut kullanılamaz.", "This command can't be used."));
+            var small = command.ToLowerInvariant();
+            if (small == "stop" || small == "kapat") return StopServer();
+            var allowlist = AllowlistCommandPattern.Match(small);
+            if (allowlist.Success)
+            {
+                var g = new Dictionary<string, object>();
+                g["on"] = allowlist.Groups[1].Value == "on";
+                return EnableAllowlist(g);
+            }
+            if (!IsHostRunning()) return Result(false, ServerNotRunning);
+            WriteCommandFile(command);
+            return Result(true, T("Komut gönderildi.", "Command sent."));
+        }
+
+        static Dictionary<string, object> SendChatMessage(string text)
+        {
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return Result(false, T("Mesaj boş.", "The message is empty."));
+            if (text.Length > 250) return Result(false, T("Mesaj en fazla 250 karakter olabilir.", "The message can be at most 250 characters long."));
+            if (text.IndexOfAny(new[] { '\r', '\n' }) >= 0) return Result(false, T("Mesaj tek satır olmalı.", "The message must be a single line."));
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            var online = ArrayOf(ReadStatus(), "PlayerDetails");
+            if (online == null || online.Length == 0) return Result(false, T("Şu an bağlı oyuncu yok; mesaj gönderilmedi.", "No players are online right now; the message was not sent."));
+            WriteCommandFile("tellraw @a {\"rawtext\":[{\"text\":\"" + JsonEscape("\u00a7e" + T("[Sunucu]", "[Server]") + "\u00a7f " + text) + "\"}]}");
+            return Result(true, T("Mesaj tüm oyunculara gönderildi.", "Message sent to all players."));
+        }
+
+        static Dictionary<string, object> KickPlayer(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[] { '"', '\\', '\r', '\n' }) >= 0) return Result(false, InvalidPlayerName);
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            WriteCommandFile("kick \"" + name + "\"");
+            return Result(true, T(name + " sunucudan çıkarıldı. İsterse yeniden girebilir.", name + " was kicked from the server. They can rejoin if they want."));
+        }
+
+        // Name usable in quotes in commands: not empty; no ", \ or control characters (line breaks etc.).
+        static bool IsCommandSafeName(string name)
+        {
+            return !string.IsNullOrWhiteSpace(name) && name.IndexOfAny(new[] { '"', '\\' }) < 0 && !name.Any(char.IsControl);
+        }
+
+        // Makes an online player an operator or removes operator status. The server records this in permissions.json.
+        static Dictionary<string, object> SetOperator(Dictionary<string, object> g)
+        {
+            var name = (Str(g, "name") ?? "").Trim();
+            bool? isOperator = ToBoolOrNull(ValueOf(g, "operator"));
+            if (!IsCommandSafeName(name)) return Result(false, InvalidPlayerName);
+            if (!isOperator.HasValue) return Result(false, InvalidRequest);
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            string connectedName = null;
+            var detail = ArrayOf(ReadStatus(), "PlayerDetails");
+            if (detail != null)
+                foreach (var o in detail)
+                {
+                    var a = Str(o as Dictionary<string, object>, "Name");
+                    if (a != null && string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) { connectedName = a; break; }
+                }
+            if (connectedName == null)
+                return Result(false, T(name + " şu an sunucuda değil. Yetki yalnızca bağlı oyunculara verilebilir ya da alınabilir.",
+                    name + " is not on the server right now. Operator status can only be given to or taken from players who are online."));
+            if (!IsCommandSafeName(connectedName)) return Result(false, InvalidPlayerName);
+            WriteCommandFile((isOperator.Value ? "op \"" : "deop \"") + connectedName + "\"");
+            if (!isOperator.Value) return Result(true, T(connectedName + " artık yönetici değil.", connectedName + " is no longer an operator."));
+            if (ReadProperty("allow-cheats") == "true")
+                return Result(true, T(connectedName + " artık yönetici; oyunun içinden komut kullanabilir.", connectedName + " is now an operator and can use commands in the game."));
+            return Result(true, T(connectedName + " artık yönetici. Oyunun içinden komut yazabilmesi için Sunucu ayarlarında 'Oyun içinden komut kullanılabilsin'i açıp sunucuyu yeniden başlatın.",
+                connectedName + " is now an operator. To let them type commands in the game, turn on in-game commands (cheats) in the server settings and restart the server."));
+        }
+
+        static Dictionary<string, object> RequestPositions()
+        {
+            lock (sync)
+            {
+                if ((DateTime.UtcNow - lastPositionRequest).TotalSeconds < 2.5) return Result(true, "");
+                lastPositionRequest = DateTime.UtcNow;
+            }
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            WriteCommandFile("__POSITION__");
+            return Result(true, "");
+        }
+
+        // ---------------------------------------------------------------- Worlds
+
+        static bool IsValidFolderName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name == "." || name == "..") return false;
+            return name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+        }
+
+        static string FoldTurkishChars(string s)
+        {
+            var sb = new StringBuilder(s.Length);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case 'ç': sb.Append('c'); break;
+                    case 'Ç': sb.Append('C'); break;
+                    case 'ğ': sb.Append('g'); break;
+                    case 'Ğ': sb.Append('G'); break;
+                    case 'ı': sb.Append('i'); break;
+                    case 'İ': sb.Append('I'); break;
+                    case 'ö': sb.Append('o'); break;
+                    case 'Ö': sb.Append('O'); break;
+                    case 'ş': sb.Append('s'); break;
+                    case 'Ş': sb.Append('S'); break;
+                    case 'ü': sb.Append('u'); break;
+                    case 'Ü': sb.Append('U'); break;
+                    default: sb.Append(c); break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        static Dictionary<string, object> ReadWorldSettings()
+        {
+            return ReadJson(WorldSettingsFile) as Dictionary<string, object> ?? new Dictionary<string, object>();
+        }
+
+        // World settings to be changed and written back (or applied): UnreadableFileException if the file exists but cannot be read; so
+        // an unreadable file is not overwritten with only the active world's settings (see ReadJsonObjectForUpdate).
+        static Dictionary<string, object> ReadWorldSettingsForUpdate()
+        {
+            return ReadJsonObjectForUpdate(WorldSettingsFile);
+        }
+
+        // Game mode and difficulty are single values in server.properties; when switching worlds, each world's own settings are kept.
+        static void StoreActiveWorldSettings(Dictionary<string, object> a)
+        {
+            var active = ReadProperty("level-name");
+            if (string.IsNullOrEmpty(active)) return;
+            var d = new Dictionary<string, object>();
+            d["mode"] = ReadProperty("gamemode") ?? "survival";
+            d["difficulty"] = ReadProperty("difficulty") ?? "easy";
+            a[active] = d;
+        }
+
+        static Dictionary<string, object> GetWorlds()
+        {
+            var active = ReadProperty("level-name");
+            var settings = ReadWorldSettings();
+            var list = new List<object>();
+            bool activeExists = false;
+            if (Directory.Exists(WorldsDir))
+            {
+                foreach (var dir in new DirectoryInfo(WorldsDir).GetDirectories().OrderBy(x => x.Name))
+                {
+                    long size = 0;
+                    DateTime last = dir.LastWriteTime;
+                    try
+                    {
+                        foreach (var f in dir.EnumerateFiles("*", SearchOption.AllDirectories))
+                        {
+                            size += f.Length;
+                            if (f.LastWriteTime > last) last = f.LastWriteTime;
+                        }
+                    }
+                    catch { }
+                    string visible = null;
+                    try
+                    {
+                        var lt = Path.Combine(dir.FullName, "levelname.txt");
+                        if (File.Exists(lt)) visible = File.ReadAllText(lt, Encoding.UTF8).Trim();
+                    }
+                    catch { }
+                    var r = new Dictionary<string, object>();
+                    r["folder"] = dir.Name;
+                    r["name"] = string.IsNullOrEmpty(visible) ? dir.Name : visible;
+                    r["sizeMB"] = Math.Round(size / 1048576.0, 1);
+                    r["bytes"] = size;
+                    r["lastChange"] = last.ToString("s");
+                    bool thisActive = string.Equals(dir.Name, active, StringComparison.OrdinalIgnoreCase);
+                    if (thisActive) activeExists = true;
+                    r["active"] = thisActive;
+                    object setting;
+                    if (settings.TryGetValue(dir.Name, out setting)) r["setting"] = setting;
+                    list.Add(r);
+                }
+            }
+            var s = new Dictionary<string, object>();
+            s["active"] = active;
+            s["pendingNew"] = activeExists ? null : active;
+            s["mode"] = ReadProperty("gamemode");
+            s["difficulty"] = ReadProperty("difficulty");
+            s["seed"] = ReadProperty("level-seed");
+            s["worlds"] = list;
+            s["off"] = IsServerOff() && !IsUpdateRunning() && !IsMaintenanceRunning();
+            return s;
+        }
+
+        static Dictionary<string, object> SelectWorld(string folder)
+        {
+            lock (operationLock)
+            {
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince dünya değiştirebilirsiniz.", "A backup is being restored; you can switch worlds when it finishes."));
+                if (!IsServerOff() || IsUpdateRunning()) return Result(false, T("Dünya değiştirmek için önce sunucuyu kapatın.", "Stop the server before switching worlds."));
+                // The given name is compared with the folders in the worlds folder and the folder's real name is written: names that Windows
+                // resolves to another folder ("...", ". .", "World1." etc.) cannot be selected.
+                DirectoryInfo found = null;
+                if (IsValidFolderName(folder) && Directory.Exists(WorldsDir))
+                {
+                    var folders = new DirectoryInfo(WorldsDir).GetDirectories();
+                    found = folders.FirstOrDefault(x => x.Name == folder)
+                        ?? folders.FirstOrDefault(x => string.Equals(x.Name, folder, StringComparison.OrdinalIgnoreCase));
+                }
+                if (found == null) return Result(false, T("Dünya bulunamadı.", "World not found."));
+                folder = found.Name;
+                // Windows ignores a trailing dot or space: a folder with such a name would open as a different folder in the server.
+                if (folder.EndsWith(".") || folder.EndsWith(" "))
+                    return Result(false, T("Bu dünyanın klasör adı nokta ya da boşlukla bittiği için seçilemez.", "This world can't be selected because its folder name ends with a dot or a space."));
+                var a = ReadWorldSettingsForUpdate();
+                StoreActiveWorldSettings(a);
+                var changes = new Dictionary<string, string>();
+                changes["level-name"] = folder;
+                AddStoredWorldSettings(a, folder, changes);
+                WriteProperties(changes);
+                WriteJson(WorldSettingsFile, a);
+                return Result(true, T("\"" + folder + "\" seçildi. Sunucuyu başlattığınızda bu dünya açılır.",
+                    "\"" + folder + "\" selected. This world opens the next time you start the server."));
+            }
+        }
+
+        // The world's game mode and difficulty saved in world-settings.json (if valid) are added to the server.properties changes.
+        // The record name is looked up exactly first, then case-insensitively (like Windows folder names).
+        static void AddStoredWorldSettings(Dictionary<string, object> a, string folder, Dictionary<string, string> changes)
+        {
+            var d = ValueOf(a, folder) as Dictionary<string, object>;
+            if (d == null) return;
+            var mode = Str(d, "mode");
+            var difficulty = Str(d, "difficulty");
+            if (GameModes.Contains(mode)) changes["gamemode"] = mode;
+            if (Difficulties.Contains(difficulty)) changes["difficulty"] = difficulty;
+        }
+
+        static Dictionary<string, object> CreateWorld(Dictionary<string, object> g)
+        {
+            lock (operationLock)
+            {
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince yeni dünya oluşturabilirsiniz.", "A backup is being restored; you can create a new world when it finishes."));
+                if (!IsServerOff() || IsUpdateRunning()) return Result(false, T("Yeni dünya için önce sunucuyu kapatın.", "Stop the server before creating a new world."));
+                var name = Regex.Replace(FoldTurkishChars((Str(g, "name") ?? "").Trim()), @"\s+", " ");
+                if (name.Length == 0 || name.Length > 40) return Result(false, T("Dünya adı 1 ile 40 karakter arasında olmalı.", "The world name must be 1 to 40 characters long."));
+                if (!Regex.IsMatch(name, @"^[A-Za-z0-9 _\-]+$"))
+                    return Result(false, T("Dünya adında yalnızca harf, rakam, boşluk, - ve _ kullanın.", "Use only letters, digits, spaces, - and _ in the world name."));
+                if (Directory.Exists(Path.Combine(WorldsDir, name)))
+                    return Result(false, T("Bu adda bir dünya zaten var; listeden seçebilirsiniz.", "A world with this name already exists; you can select it from the list."));
+                var seed = (Str(g, "seed") ?? "").Trim();
+                if (seed.Length > 40 || seed.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                    return Result(false, T("Tohum en fazla 40 karakter olmalı.", "The seed can be at most 40 characters long."));
+                var mode = Str(g, "mode") ?? "survival";
+                var difficulty = Str(g, "difficulty") ?? "easy";
+                if (!GameModes.Contains(mode) || !Difficulties.Contains(difficulty)) return Result(false, T("Geçersiz oyun modu ya da zorluk.", "Invalid game mode or difficulty."));
+                var a = ReadWorldSettingsForUpdate();
+                StoreActiveWorldSettings(a);
+                var changes = new Dictionary<string, string>();
+                changes["level-name"] = name;
+                changes["level-seed"] = seed;
+                changes["gamemode"] = mode;
+                changes["difficulty"] = difficulty;
+                WriteProperties(changes);
+                var d = new Dictionary<string, object>();
+                d["mode"] = mode;
+                d["difficulty"] = difficulty;
+                a[name] = d;
+                WriteJson(WorldSettingsFile, a);
+                return Result(true, T("\"" + name + "\" hazır. Sunucuyu başlattığınızda bu dünya sıfırdan oluşturulur; eski dünyalar silinmez.",
+                    "\"" + name + "\" is ready. The world is generated from scratch when you start the server; your other worlds are not deleted."));
+            }
+        }
+
+        // ---------------------------------------------------------------- Server settings and game rules
+
+        static readonly string[] PropertyKeys = {
+            "server-name", "gamemode", "difficulty", "force-gamemode", "allow-cheats", "max-players",
+            "view-distance", "tick-distance", "player-idle-timeout", "default-player-permission-level"
+        };
+        static readonly string[] PermissionLevels = { "visitor", "member", "operator" };
+        static readonly object gameRulesLock = new object();
+
+        static Dictionary<string, object> GetProperties()
+        {
+            var d = new Dictionary<string, object>();
+            foreach (var k in PropertyKeys) d[k] = ReadProperty(k);
+            var r = new Dictionary<string, object>();
+            r["values"] = d;
+            r["running"] = IsServerReady();
+            return r;
+        }
+
+        static string CheckIntRange(ref string v, int min, int max, string name)
+        {
+            int n;
+            if (!int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n < min || n > max)
+                return T(name + " " + min + " ile " + max + " arasında olmalı.", name + " must be between " + min + " and " + max + ".");
+            v = n.ToString(CultureInfo.InvariantCulture);
+            return null;
+        }
+
+        // Returns an error text if invalid; if valid, returns null and v holds the cleaned value.
+        static string ValidateProperty(string k, ref string v)
+        {
+            v = (v ?? "").Trim();
+            switch (k)
+            {
+                case "server-name":
+                    v = Regex.Replace(v, @"\s+", " ");
+                    if (v.Length == 0 || v.Length > 50) return T("Sunucu adı 1 ile 50 karakter arasında olmalı.", "The server name must be 1 to 50 characters long.");
+                    if (v.IndexOf(';') >= 0 || v.Any(char.IsControl)) return T("Sunucu adında ; kullanılamaz.", "The server name can't contain ;.");
+                    return null;
+                case "gamemode": return GameModes.Contains(v) ? null : T("Geçersiz oyun modu.", "Invalid game mode.");
+                case "difficulty": return Difficulties.Contains(v) ? null : T("Geçersiz zorluk.", "Invalid difficulty.");
+                case "force-gamemode":
+                case "allow-cheats": return v == "true" || v == "false" ? null : InvalidValue;
+                case "default-player-permission-level": return PermissionLevels.Contains(v) ? null : T("Geçersiz yetki seviyesi.", "Invalid permission level.");
+                case "max-players": return CheckIntRange(ref v, 1, 30, T("En fazla oyuncu", "Max players"));
+                case "view-distance": return CheckIntRange(ref v, 5, 32, T("Görüş mesafesi", "View distance"));
+                case "tick-distance": return CheckIntRange(ref v, 4, 12, T("Simülasyon mesafesi", "Simulation distance"));
+                case "player-idle-timeout": return CheckIntRange(ref v, 0, 1440, T("Boşta kalma süresi", "Idle timeout"));
+            }
+            return ReadOnlySetting(k);
+        }
+
+        static Dictionary<string, object> SaveProperties(Dictionary<string, object> g)
+        {
+            lock (operationLock)
+            {
+                object o = null;
+                if (g != null) g.TryGetValue("values", out o);
+                var incoming = o as Dictionary<string, object>;
+                if (incoming == null || incoming.Count == 0) return Result(false, NoChanges);
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürerken ayar değiştirilemez.", "Settings can't be changed while an update is running."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yüklenirken ayar değiştirilemez.", "Settings can't be changed while a backup is being restored."));
+                var changes = new Dictionary<string, string>();
+                foreach (var kv in incoming)
+                {
+                    string v = kv.Value is bool ? ((bool)kv.Value ? "true" : "false") : Convert.ToString(kv.Value, CultureInfo.InvariantCulture);
+                    var error = ValidateProperty(kv.Key, ref v);
+                    if (error != null) return Result(false, error);
+                    if (ReadProperty(kv.Key) != v) changes[kv.Key] = v;
+                }
+                if (changes.Count == 0) return Result(true, T("Ayarlar zaten böyle.", "The settings are already like this."));
+                // World settings are read first: if they cannot be read (UnreadableFileException) nothing is written.
+                bool worldSetting = changes.ContainsKey("gamemode") || changes.ContainsKey("difficulty");
+                var a = worldSetting ? ReadWorldSettingsForUpdate() : null;
+                WriteProperties(changes);
+                if (worldSetting)
+                {
+                    StoreActiveWorldSettings(a);
+                    WriteJson(WorldSettingsFile, a);
+                }
+                bool running = IsServerReady();
+                var snapshot = new List<string>();
+                string z;
+                if (running && changes.TryGetValue("difficulty", out z)) { WriteCommandFile("difficulty " + z); snapshot.Add(T("zorluk", "difficulty")); }
+                if (running && changes.TryGetValue("gamemode", out z))
+                {
+                    WriteCommandFile("defaultgamemode " + z);
+                    snapshot.Add(T("yeni oyuncuların oyun modu", "game mode for new players"));
+                }
+                bool again = running && changes.Keys.Any(k => k != "difficulty" && k != "gamemode");
+                var message = T("Ayarlar kaydedildi.", "Settings saved.");
+                if (snapshot.Count > 0) message += T(" Hemen uygulandı: ", " Applied right away: ") + string.Join(", ", snapshot) + ".";
+                if (again) message += T(" Diğer değişiklikler sunucu yeniden başlatılınca geçerli olur.", " The other changes take effect when the server restarts.");
+                if (!running) message += T(" Sunucu açılınca geçerli olur.", " They take effect when the server starts.");
+                var r = Result(true, message);
+                r["restartRequired"] = again;
+                return r;
+            }
+        }
+
+        // Sends "gamerule" to the server and reads the single-line list that appears in the log.
+        static Dictionary<string, object> GetGameRules()
+        {
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            lock (gameRulesLock)
+            {
+                var path = ActiveLogPath();
+                if (path == null || !File.Exists(path)) return Result(false, T("Sunucu kaydı bulunamadı.", "The server log was not found."));
+                long startPos = new FileInfo(path).Length;
+                WriteCommandFile("gamerule");
+                var end = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < end)
+                {
+                    Thread.Sleep(250);
+                    var line = FindNextLine(path, startPos, "commandBlockOutput = ");
+                    if (line == null) continue;
+                    var k = new Dictionary<string, object>();
+                    foreach (Match m in Regex.Matches(line, @"(\w+) = ([^,\s]+)")) k[m.Groups[1].Value] = m.Groups[2].Value;
+                    var r = Result(true, "");
+                    r["rules"] = k;
+                    return r;
+                }
+                return Result(false, T("Oyun kuralları okunamadı; sunucu yanıt vermedi.", "Could not read the game rules; the server did not respond."));
+
+            }
+        }
+
+        static string FindNextLine(string path, long startPos, string needle)
+        {
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (fs.Length <= startPos) return null;
+                    fs.Position = startPos;
+                    var buf = new byte[(int)Math.Min(fs.Length - startPos, 256 * 1024)];
+                    int n = 0, k;
+                    while (n < buf.Length && (k = fs.Read(buf, n, buf.Length - n)) > 0) n += k;
+                    var parts = Encoding.UTF8.GetString(buf, 0, n).Split('\n');
+                    for (int i = 0; i < parts.Length - 1; i++)
+                        if (parts[i].Contains(needle)) return parts[i].TrimEnd('\r');
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        // ---------------------------------------------------------------- Management settings (management-settings.json)
+        // Written by the panel, read by server-host.ps1. If the file or a key is missing or a value is invalid, the default is used.
+
+        static readonly int[] AutoShutdownOptions = { 0, 30, 60, 90, 120, 180, 240 };   // minutes; 0 = off
+        const int DefaultAutoShutdown = 60;
+        // Default welcome message in both languages (same as common.ps1 $DefaultWelcome / $DefaultWelcomeEn).
+        // If there is no saved text, it is invalid or it is one of these two, the default of the configured language is used; text
+        // the user wrote themselves stays as it is.
+        const string DefaultWelcomeTr = "Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.";
+        const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
+        static readonly string[] ManagementKeys = {
+            "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan"
+        };
+
+        static string DefaultWelcome(string language) { return language == "en" ? DefaultWelcomeEn : DefaultWelcomeTr; }
+
+        static bool IsDefaultWelcome(string m)
+        {
+            return string.Equals(m, DefaultWelcomeTr, StringComparison.Ordinal) || string.Equals(m, DefaultWelcomeEn, StringComparison.Ordinal);
+        }
+
+        // Language in the management settings ("tr" or "en"; "tr" if Language is missing or invalid).
+        static string LanguageOf(Dictionary<string, object> a) { return Localization.NormalizeLanguage(ValueOf(a, "Language")); }
+
+        // ChangePowerPlan: switch to the High performance plan when the server starts and do not sleep when the lid is closed on AC power
+        // (applied by server-host.ps1)? Off if missing or invalid.
+        static bool ShouldChangePowerPlan(Dictionary<string, object> a)
+        {
+            var o = ValueOf(a, "ChangePowerPlan");
+            return o is bool && (bool)o;
+        }
+
+        static string WelcomeLengthError
+        {
+            get { return T("Hoş geldin mesajı 1 ile 200 karakter arasında olmalı.", "The welcome message must be 1 to 200 characters long."); }
+        }
+
+        // Returns an error text if invalid; if valid, returns null and m holds the cleaned text.
+        static string ValidateWelcome(ref string m)
+        {
+            m = (m ?? "").Trim();
+            if (m.Length == 0 || m.Length > 200) return WelcomeLengthError;
+            if (m.Any(char.IsControl)) return T("Hoş geldin mesajı tek satır olmalı.", "The welcome message must be a single line.");
+            return null;
+        }
+
+        // The known keys are always present (with the default if missing or invalid); other keys in the file are kept.
+        // Language and ChangePowerPlan are only present if they are in the file (corrected to "tr" and false if invalid); if missing they
+        // are not added and count as "tr" / off (see LanguageOf, ShouldChangePowerPlan). So the panel does not write false by itself
+        // for a missing ChangePowerPlan in an updated older install (the setup update writes true in that case).
+        // Anyone changing the file holds managementSettingsLock during read-modify-write and uses ReadManagementSettingsForUpdate.
+        static Dictionary<string, object> ReadManagementSettings()
+        {
+            return NormalizeManagementSettings(ReadJson(ManagementSettingsFile) as Dictionary<string, object>);
+        }
+
+        // Settings to be changed and written back: UnreadableFileException if the file exists but cannot be read (see ReadJsonObjectForUpdate); so
+        // an unreadable file is not overwritten with defaults (e.g. without the PIN).
+        static Dictionary<string, object> ReadManagementSettingsForUpdate()
+        {
+            return NormalizeManagementSettings(ReadJsonObjectForUpdate(ManagementSettingsFile));
+        }
+
+        static Dictionary<string, object> NormalizeManagementSettings(Dictionary<string, object> raw)
+        {
+            var a = new Dictionary<string, object>();
+            int? minutes = ToIntOrNull(ValueOf(raw, "AutoShutdownMinutes"));
+            a["AutoShutdownMinutes"] = minutes.HasValue && AutoShutdownOptions.Contains(minutes.Value) ? minutes.Value : DefaultAutoShutdown;
+            object o = ValueOf(raw, "WelcomeEnabled");
+            a["WelcomeEnabled"] = o is bool ? (bool)o : true;
+            o = ValueOf(raw, "Language");
+            if (o != null) a["Language"] = Localization.NormalizeLanguage(o);
+            o = ValueOf(raw, "ChangePowerPlan");
+            if (o != null) a["ChangePowerPlan"] = o is bool && (bool)o;
+            var text = ValueOf(raw, "WelcomeText") as string;
+            a["WelcomeText"] = text != null && ValidateWelcome(ref text) == null && !IsDefaultWelcome(text)
+                ? text : DefaultWelcome(LanguageOf(a));
+            o = ValueOf(raw, "InternetEnabled");
+            a["InternetEnabled"] = o is bool ? (bool)o : false;
+            // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
+            var pinHash = ValueOf(raw, "PinHash") as string;
+            a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
+            o = ValueOf(raw, "PhoneAccess");
+            a["PhoneAccess"] = o is bool && (bool)o && a["PinHash"] != null;
+            if (raw != null)
+                foreach (var kv in raw)
+                    if (!ManagementKeys.Any(k => string.Equals(k, kv.Key, StringComparison.OrdinalIgnoreCase))) a[kv.Key] = kv.Value;
+            return a;
+        }
+
+        // Writes atomically (.tmp first, then replace). Non-ASCII characters are escaped, so non-English texts (e.g. Turkish) are not
+        // garbled whatever encoding PowerShell reads the file with. The language written takes effect in the panel immediately.
+        static void WriteManagementSettings(Dictionary<string, object> a)
+        {
+            var s = new JavaScriptSerializer();
+            s.MaxJsonLength = int.MaxValue;
+            WriteTextWithRetry(ManagementSettingsFile, AsciiJson(s.Serialize(a)));
+            SetLanguage(LanguageOf(a));
+        }
+
+        // GET /api/management. The language and power plan settings are given both like the panel's other keys (language, changePowerPlan) and
+        // under their names in the settings file (Language, ChangePowerPlan); POST accepts both.
+        static Dictionary<string, object> GetManagementInfo()
+        {
+            var a = ReadManagementSettings();
+            var d = new Dictionary<string, object>();
+            d["autoShutdownMinutes"] = a["AutoShutdownMinutes"];
+            d["welcomeEnabled"] = a["WelcomeEnabled"];
+            d["welcomeText"] = a["WelcomeText"];
+            d["internetEnabled"] = a["InternetEnabled"];
+            var language = LanguageOf(a);
+            bool power = ShouldChangePowerPlan(a);
+            d["language"] = language;
+            d["Language"] = language;
+            d["changePowerPlan"] = power;
+            d["ChangePowerPlan"] = power;
+            var r = new Dictionary<string, object>();
+            r["values"] = d;
+            return r;
+        }
+
+        static Dictionary<string, object> SaveManagement(Dictionary<string, object> g)
+        {
+            lock (operationLock)
+            lock (managementSettingsLock)
+            {
+                var incoming = ValueOf(g, "values") as Dictionary<string, object>;
+                if (incoming == null || incoming.Count == 0) return Result(false, NoChanges);
+                var a = ReadManagementSettingsForUpdate();
+                bool powerChanged = false;
+                // If only the power plan setting was sent, "within a few seconds" is not said (that setting applies on the next start).
+                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan");
+                foreach (var kv in incoming)
+                {
+                    switch (kv.Key)
+                    {
+                        case "autoShutdownMinutes":
+                            {
+                                int? minutes = ToIntOrNull(kv.Value);
+                                if (!minutes.HasValue || !AutoShutdownOptions.Contains(minutes.Value))
+                                    return Result(false, T("Otomatik kapanma süresi geçersiz.", "Invalid automatic shutdown time."));
+                                a["AutoShutdownMinutes"] = minutes.Value;
+                                break;
+                            }
+                        case "welcomeEnabled":
+                            {
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["WelcomeEnabled"] = on.Value;
+                                break;
+                            }
+                        case "welcomeText":
+                            {
+                                var text = kv.Value as string;
+                                var error = text == null ? WelcomeLengthError : ValidateWelcome(ref text);
+                                if (error != null) return Result(false, error);
+                                a["WelcomeText"] = text;
+                                break;
+                            }
+                        case "internetEnabled":
+                            {
+                                // Online play is turned on/off in its own section; the same value is ignored.
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (on.HasValue && on.Value == (bool)a["InternetEnabled"]) break;
+                                return Result(false, T("İnternetten katılım bu bölümden değiştirilemez.", "Online play can't be changed from this section."));
+                            }
+                        case "language":
+                        case "Language":
+                            {
+                                // Only "tr" or "en" (exact).
+                                var language = kv.Value as string;
+                                if (language != "tr" && language != "en") return Result(false, T("Dil \"tr\" ya da \"en\" olmalı.", "The language must be \"tr\" or \"en\"."));
+                                a["Language"] = language;
+                                break;
+                            }
+                        case "changePowerPlan":
+                        case "ChangePowerPlan":
+                            {
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                if (on.Value != ShouldChangePowerPlan(a)) powerChanged = true;
+                                a["ChangePowerPlan"] = on.Value;
+                                break;
+                            }
+                        default:
+                            return Result(false, ReadOnlySetting(kv.Key));
+                    }
+                }
+                WriteManagementSettings(a);   // if the language changed, texts from here on (including this response) are in the new language
+                var message = T("Kaydedildi.", "Saved.");
+                if (IsHostRunning())
+                {
+                    if (otherSetting) message += T(" Sunucu birkaç saniye içinde yeni ayarı kullanır.", " The server picks up the new setting in a few seconds.");
+                    if (powerChanged)
+                        message += T(" Güç planı ayarı sunucunun bir sonraki açılışında geçerli olur.", " The power plan setting takes effect the next time the server starts.");
+                }
+                return Result(true, message);
+            }
+        }
+
+        // ---------------------------------------------------------------- Online play (playit.gg)
+        // Setup is only done from this computer: the panel starts internet.ps1 as a hidden process independent of itself
+        // (-Operation Download: downloads and verifies the playit agent; Link: links it to a playit.gg account; Reset: removes
+        // the link). The script writes its progress to setup.json and holds the Local\BedrockServerPanel.Internet lock while it runs (one
+        // operation at a time). Only the server manager runs the playit agent (playitd): if InternetEnabled is on it starts
+        // it once the server is ready and writes its state to the Internet record in status.json. The panel never reads the secret key
+        // (playit.toml); it gives the account claim URL to local requests only.
+
+        // %LOCALAPPDATA%\BedrockServerPanel\playit (same rule as $InternetDataDir in common.ps1).
+        static string InternetDataDir()
+        {
+            string rootDir = null;
+            try { rootDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); }
+            catch { }
+            if (string.IsNullOrEmpty(rootDir)) rootDir = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrEmpty(rootDir)) rootDir = AppDir;
+            return Path.Combine(rootDir, "BedrockServerPanel", "playit");
+        }
+
+        static string PlayitToml { get { return Path.Combine(internetDataDir, "playit.toml"); } }      // secret key: only its existence is checked
+        static string InternetFile { get { return Path.Combine(internetDataDir, "internet.json"); } }
+        static string SetupFile { get { return Path.Combine(internetDataDir, "setup.json"); } }
+        static string CancelMarkerFile { get { return Path.Combine(internetDataDir, "cancel"); } }
+
+        static string InternetBusy { get { return T("Başka bir internet işlemi sürüyor.", "Another online play operation is in progress."); } }
+        static string AllowlistRequired
+        {
+            get
+            {
+                return T("İnternetten katılım için önce 'İzinli oyuncular' listesini açın ve en az bir oyuncu ekleyin.",
+                    "To use online play, first turn on the allowlist and add at least one player.");
+            }
+        }
+        static readonly TimeSpan InternetFirstRecordTimeout = TimeSpan.FromSeconds(10);
+        static readonly TimeSpan ResetTimeout = TimeSpan.FromSeconds(30);
+
+        // Has playitd.exe been downloaded? (It must have the pinned version's size; its hash and signature are checked during the download.)
+        static bool IsAgentReady()
+        {
+            try
+            {
+                var f = new FileInfo(PlayitExe);
+                return f.Exists && f.Length == Internet.AgentSize;
+            }
+            catch { return false; }
+        }
+
+        // Is this computer linked to a playit.gg account? The file's content (the secret key) is not read.
+        static bool IsAccountLinked()
+        {
+            try { return File.Exists(PlayitToml); }
+            catch { return false; }
+        }
+
+        static bool IsInternetOperationRunning()
+        {
+            try { return MutexExists(InternetMutexName); }
+            catch (UnauthorizedAccessException) { return true; }   // the lock exists but this process cannot open it
+        }
+
+        static Dictionary<string, object> ReadSetupRecord() { return ReadJson(SetupFile) as Dictionary<string, object>; }
+        static Dictionary<string, object> ReadInternetRecord() { return ReadJson(InternetFile) as Dictionary<string, object>; }
+
+        // /api/status "internet" and GET /api/internet "tunnel". If the server manager is running, from the Internet record in
+        // status.json; if not, status "off" ("error" if this install's playit agent is still running) and the last known address
+        // from internet.json (internetRecord is only read then).
+        static Dictionary<string, object> GetInternetInfo(Dictionary<string, object> settings, bool host, Dictionary<string, object> status, Dictionary<string, object> internetRecord)
+        {
+            var inner = host ? ValueOf(status, "Internet") as Dictionary<string, object> : null;
+            return Internet.TunnelSummary((bool)settings["InternetEnabled"], host, inner, host ? Str(status, "Status") : null,
+                host ? null : ValueOf(internetRecord, "LastAddress") as string, !host && PlayitProcessIds().Count > 0);
+        }
+
+        // The lock is checked first, then the file; if the file says "running" but there is no lock, check once more (a new
+        // operation may have started right then). So a running operation never looks "interrupted".
+        static Dictionary<string, object> GetSetupInfo(bool local)
+        {
+            bool running = IsInternetOperationRunning();
+            var k = ReadSetupRecord();
+            if (!running && Internet.StageName(k) == "running") running = IsInternetOperationRunning();
+            return Internet.SetupSummary(k, running, local);
+        }
+
+        // GET /api/internet
+        static Dictionary<string, object> GetInternetStatus(bool local)
+        {
+            var mgmtSettings = ReadManagementSettings();
+            bool host = IsHostRunning();
+            var internetRecord = ReadInternetRecord();
+            var r = new Dictionary<string, object>();
+            r["on"] = (bool)mgmtSettings["InternetEnabled"];
+            r["agent"] = IsAgentReady();
+            r["agentVersion"] = Internet.AgentVersion;
+            r["agentSize"] = Internet.AgentSize;
+            r["account"] = IsAccountLinked();
+            r["allowlistEnabled"] = ReadProperty("allow-list") == "true";
+            r["setup"] = GetSetupInfo(local);
+            r["tunnel"] = GetInternetInfo(mgmtSettings, host, host ? ReadStatus() : null, internetRecord);
+            r["agentId"] = Internet.AgentId(internetRecord);
+            return r;
+        }
+
+        // Changes InternetEnabled in management-settings.json (read-modify-write; other settings, including the PIN hash, are kept).
+        static void WriteInternetSetting(bool on)
+        {
+            lock (managementSettingsLock)
+            {
+                var a = ReadManagementSettingsForUpdate();
+                if ((bool)a["InternetEnabled"] == on) return;
+                a["InternetEnabled"] = on;
+                WriteManagementSettings(a);
+            }
+        }
+
+        // POST /api/internet { on } (local or phone session). To turn it on, setup must be complete and the allowlist on, with
+        // at least one player in it (so not everyone on the internet can join). Turning it off is always allowed. Turning the allowlist off
+        // (EnableAllowlist) also checks InternetEnabled under operationLock, so the two cannot interfere.
+        static Dictionary<string, object> SetInternet(Dictionary<string, object> g)
+        {
+            bool? on = ToBoolOrNull(ValueOf(g, "on"));
+            if (!on.HasValue) return Result(false, InvalidRequest);
+            lock (operationLock)
+            {
+                if (!on.Value)
+                {
+                    WriteInternetSetting(false);
+                    return Result(true, T("Kapatıldı.", "Turned off."));
+                }
+                if (IsInternetOperationRunning()) return Result(false, InternetBusy);
+                if (!IsAgentReady() || !IsAccountLinked()) return Result(false, T("Önce kurulum adımlarını tamamlayın.", "Complete the setup steps first."));
+                if (ReadProperty("allow-list") != "true") return Result(false, AllowlistRequired);
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                if (!list.Any(e => EntryName(e).Length > 0)) return Result(false, AllowlistRequired);
+                WriteInternetSetting(true);
+                return Result(true, IsHostRunning()
+                    ? T("Açıldı. Adres birkaç saniye içinde burada görünür.", "Turned on. The address appears here in a few seconds.")
+                    : T("Açıldı. Sunucu açılınca internetten katılım da başlar.", "Turned on. Online play starts when the server starts."));
+            }
+        }
+
+        // Can a setup operation be started? null if so, otherwise the reason.
+        static string GetInternetBlocker()
+        {
+            if (IsInternetOperationRunning()) return InternetBusy;
+            if (!File.Exists(InternetScript)) return T("İnternet betiği (internet.ps1) bulunamadı; uygulamayı yeniden kurun.", "The online play script (internet.ps1) was not found; reinstall the app.");
+            return null;
+        }
+
+        // Waits for the setup.json record of the internet.ps1 process with the given pid: until the final stage (done/error/cancel) if endUntil,
+        // otherwise until its first record. Stops if the process exits or time runs out; returns the last record of this operation it saw (or null).
+        static Dictionary<string, object> WaitForSetupRecord(Process p, DateTime start, DateTime endUtc, bool endUntil)
+        {
+            int pid = p.Id;
+            Dictionary<string, object> last = null;
+            while (true)
+            {
+                var k = ReadSetupRecord();
+                if (k != null && Internet.IsThisOperation(k, pid, start))
+                {
+                    last = k;
+                    if (!endUntil || Internet.StageName(k) != "running") return k;
+                }
+                bool done;
+                try { done = p.HasExited; }
+                catch { done = true; }
+                if (done)
+                {
+                    k = ReadSetupRecord();   // it may have written just before exiting
+                    return k != null && Internet.IsThisOperation(k, pid, start) ? k : last;
+                }
+                if (DateTime.UtcNow >= endUtc) return last;
+                Thread.Sleep(150);
+            }
+        }
+
+        static Dictionary<string, object> SetupResult(Dictionary<string, object> k, string okMessage, string errorMessage)
+        {
+            bool done = Internet.StageName(k) == "done";
+            return Result(done, Internet.LastMessage(k) ?? (done ? okMessage : errorMessage));
+        }
+
+        // Starts internet.ps1 hidden and independent of the panel: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
+        // -WindowStyle Hidden -File "<app>\internet.ps1" -Operation <operation> (keeps running if the panel exits). The caller holds
+        // operationLock. Waits (at most 10 s) for the script to write its first record for this operation, so status queries right after it
+        // do not show the previous operation's record. Returns null if the script started: p is set (the caller disposes it), firstRecord is this
+        // operation's first record we saw (null if it started slowly). If it could not be started, returns the result (p is null).
+        static Dictionary<string, object> StartInternetScript(string operation, out Process p, out DateTime start, out Dictionary<string, object> firstRecord)
+        {
+            p = null;
+            firstRecord = null;
+            start = DateTime.Now;
+            Process s;
+            try
+            {
+                s = StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + InternetScript + "\" -Operation " + operation);
+            }
+            catch (Exception e)
+            {
+                LogError(e);
+                return Result(false, T("İnternet işlemi başlatılamadı.", "The online play operation could not be started."));
+            }
+            firstRecord = WaitForSetupRecord(s, start, DateTime.UtcNow.Add(InternetFirstRecordTimeout), false);
+            bool done;
+            try { done = s.HasExited; }
+            catch { done = true; }
+            if (firstRecord == null && done)
+            {
+                var k = ReadSetupRecord();   // it may have written and exited just as time ran out
+                if (k != null && Internet.IsThisOperation(k, s.Id, start)) firstRecord = k;
+            }
+            if (firstRecord != null || !done) { p = s; return null; }   // it wrote a record, or started slowly but is still running
+            int code = -1;
+            try { code = s.ExitCode; }
+            catch { }
+            s.Dispose();
+            if (code == 3) return Result(false, InternetBusy);   // internet.ps1: the lock is held by another operation, nothing was written
+            return Result(false, T("İnternet işlemi başlatılamadı (çıkış kodu " + code + ").", "The online play operation could not be started (exit code " + code + ")."));
+        }
+
+        // Download and account linking continue in the background: if the script started, the start message is returned (even if it already
+        // finished successfully; the result is read like the others from the setup record in GET /api/internet). If it ended at once with an error or cancel, that result is returned.
+        static Dictionary<string, object> StartSetupOperation(string operation, string startMessage)
+        {
+            Process p;
+            DateTime start;
+            Dictionary<string, object> first;
+            var error = StartInternetScript(operation, out p, out start, out first);
+            if (error != null) return error;
+            p.Dispose();
+            var stage = Internet.StageName(first);
+            if (stage == "error" || stage == "cancel") return SetupResult(first, null, T("İnternet işlemi tamamlanamadı.", "The online play operation could not be completed."));
+            return Result(true, startMessage);
+        }
+
+        // POST /api/internet/install (local only): downloads and verifies the playit agent; progress in GET /api/internet.
+        static Dictionary<string, object> InstallAgent()
+        {
+            lock (operationLock)
+            {
+                var block = GetInternetBlocker();
+                if (block != null) return Result(false, block);
+                return StartSetupOperation("Download", T("İndirme başladı.", "Download started."));
+            }
+        }
+
+        // POST /api/internet/link (local only): the account claim URL is in GET /api/internet (for local requests only).
+        static Dictionary<string, object> LinkAccount()
+        {
+            lock (operationLock)
+            {
+                var block = GetInternetBlocker();
+                if (block != null) return Result(false, block);
+                if (!IsAgentReady()) return Result(false, T("Önce playit aracını indirin.", "Download the playit agent first."));
+                if (IsAccountLinked())
+                    return Result(false, T("Bu bilgisayar zaten bir playit.gg hesabına bağlı. Önce bağlantıyı kaldırın.", "This computer is already linked to a playit.gg account. Unlink it first."));
+                return StartSetupOperation("Link", T("Hesap bağlama başladı.", "Account linking started."));
+            }
+        }
+
+        // POST /api/internet/cancel (local only): a cancel marker is left; internet.ps1 (download and account linking) checks it
+        // in every loop, deletes the marker and ends with "cancel".
+        static Dictionary<string, object> CancelInternetOperation()
+        {
+            if (!IsInternetOperationRunning()) return Result(true, T("Sürmekte olan bir internet işlemi yok.", "No online play operation is in progress."));
+            try
+            {
+                Directory.CreateDirectory(internetDataDir);
+                File.WriteAllBytes(CancelMarkerFile, new byte[0]);
+            }
+            catch (Exception e)
+            {
+                LogError(e);
+                return Result(false, T("İptal edilemedi; yeniden deneyin.", "Could not cancel; please try again."));
+            }
+            return Result(true, T("İptal ediliyor…", "Cancelling…"));
+        }
+
+        // POST /api/internet/reset (local only): InternetEnabled is turned off first, then internet.ps1 -Operation Reset stops the running
+        // playit agent and deletes the link files. The result is awaited for at most 30 s (operationLock is only held until the script
+        // writes its first record; after that other setup operations see the script's lock and are rejected).
+        static Dictionary<string, object> ResetInternet()
+        {
+            Process p;
+            DateTime start, end;
+            Dictionary<string, object> first;
+            lock (operationLock)
+            {
+                var block = GetInternetBlocker();
+                if (block != null) return Result(false, block);
+                WriteInternetSetting(false);
+                end = DateTime.UtcNow.Add(ResetTimeout);
+                var error = StartInternetScript("Reset", out p, out start, out first);
+                if (error != null) return error;
+            }
+            using (p)
+            {
+                // Returns at once if the first record is already a result.
+                var k = WaitForSetupRecord(p, start, end, true);
+                var stage = Internet.StageName(k);
+                if (stage != null && stage != "running")
+                    return SetupResult(k, T("Bağlantı kaldırıldı.", "Account unlinked."), T("Bağlantı kaldırılamadı.", "Could not unlink the account."));
+                bool done;
+                try { done = p.HasExited; }
+                catch { done = true; }
+                if (!done)
+                    return Result(false, T("Bağlantı kaldırma 30 saniyede bitmedi; işlem arka planda sürüyor olabilir.",
+                        "Unlinking did not finish within 30 seconds; it may still be running in the background."));
+                int code = -1;
+                try { code = p.ExitCode; }
+                catch { }
+                return Result(false, T("Bağlantı kaldırılamadı (çıkış kodu " + code + ").", "Could not unlink the account (exit code " + code + ")."));
+            }
+        }
+
+        // POST /api/internet/retry (local or phone session): the server manager resets the tunnel attempt's
+        // wait times and retries at once (the command is not passed to the server).
+        static Dictionary<string, object> RetryInternet()
+        {
+            lock (operationLock)
+            {
+                if (!IsHostRunning()) return Result(false, T("Sunucu kapalı.", "The server is stopped."));
+                WriteCommandFile("__INTERNET_RETRY__");
+                return Result(true, T("Yeniden deneniyor…", "Retrying…"));
+            }
+        }
+
+        // ---------------------------------------------------------------- Phone access
+        // While on, the panel listens on all IPv4 addresses; phones on the same network sign in with a PIN (session cookie 30 days, extended
+        // while used). Requests from this computer (127.0.0.1) need no PIN. Turning it on needs firewall rules (if missing they are
+        // created once with administrator permission). While on, the panel does not exit by itself and starts in the background at Windows logon.
+
+        // GET /api/session (no session needed). language: UI language ("tr" or "en"); the sign-in screen is shown in it too.
+        static Dictionary<string, object> GetSessionInfo(Request i)
+        {
+            var r = new Dictionary<string, object>();
+            r["local"] = i.IsLocal;
+            r["loginRequired"] = !i.IsLocal && !IsSessionValid(i);
+            r["phoneAccess"] = phoneAccess;
+            r["language"] = Localization.Language;
+            return r;
+        }
+
+        // Does the request have a valid session cookie? While phone access is off no session is valid.
+        static bool IsSessionValid(Request i)
+        {
+            if (!phoneAccess) return false;
+            string cookie;
+            if (!i.Headers.TryGetValue("Cookie", out cookie)) return false;
+            var token = Access.CookieValue(cookie, Access.CookieName);
+            if (!Access.IsValidTokenFormat(token)) return false;
+            bool renewed;
+            if (!ValidateSession(Access.HashToken(token), out renewed)) return false;
+            if (renewed) i.RenewedToken = token;
+            return true;
+        }
+
+        // POST /api/login { pin }: if the PIN is correct a new session is opened and its cookie is sent. Wrong attempts are limited
+        // (once over the limit the PIN is not even checked).
+        static Response Login(Request i, Dictionary<string, object> g)
+        {
+            // The session-close counter is read before the settings: if the PIN changes or access is turned off during sign-in,
+            // no session is opened with the old PIN (see OpenSession).
+            int generation;
+            lock (sessionLock) generation = sessionsGeneration;
+            var settings = ReadManagementSettings();
+            var summary = settings["PinHash"] as string;
+            if (!phoneAccess || !(bool)settings["PhoneAccess"] || summary == null)
+                return JsonResponse(Result(false, PhoneAccessOff), 403);
+            var pin = (Str(g, "pin") ?? "").Trim();
+            lock (loginLock)
+            {
+                var now = DateTime.UtcNow;
+                if (attemptLimiter.IsBlocked(i.RemoteIp, now))
+                {
+                    var y = JsonResponse(Result(false, T("Çok fazla hatalı deneme. 10 dakika sonra yeniden deneyin.", "Too many wrong attempts. Try again in 10 minutes.")), 429);
+                    y.ExtraHeaders.Add("Retry-After: 600");
+                    return y;
+                }
+                if (!Access.IsValidPinFormat(pin) || !Access.VerifyPin(pin, summary))
+                {
+                    attemptLimiter.AddFailure(i.RemoteIp, now);
+                    return JsonResponse(Result(false, T("PIN hatalı.", "Wrong PIN.")));
+                }
+                attemptLimiter.Clear(i.RemoteIp);
+            }
+            var token = Access.NewToken();
+            string browser;
+            i.Headers.TryGetValue("User-Agent", out browser);
+            if (!OpenSession(Access.HashToken(token), Access.DescribeDevice(browser), generation))
+            {
+                if (!phoneAccess) return JsonResponse(Result(false, PhoneAccessOff), 403);
+                return JsonResponse(Result(false, T("Oturum açılamadı; yeniden deneyin.", "Could not sign in; please try again.")));
+            }
+            var response = JsonResponse(Result(true, T("Giriş yapıldı.", "Signed in.")));
+            response.ExtraHeaders.Add(Access.CookieHeader(token));
+            return response;
+        }
+
+        static string PhoneAccessOff
+        {
+            get { return T("Telefondan erişim kapalı. Sunucu bilgisayarındaki panelden açılabilir.", "Phone access is off. It can be turned on in the panel on the server computer."); }
+        }
+
+        // GET /api/phone (from this computer only)
+        static Dictionary<string, object> GetPhoneInfo()
+        {
+            var a = ReadManagementSettings();
+            var r = new Dictionary<string, object>();
+            r["on"] = (bool)a["PhoneAccess"];
+            r["hasPin"] = a["PinHash"] != null;
+            r["listening"] = listener != null && listener.IsGlobal;   // is the panel reachable from the network right now (not just 127.0.0.1)
+            r["addresses"] = PhoneAddresses();
+            r["sessionCount"] = SessionCount();
+            r["rule"] = PanelRulesExist(false);
+            return r;
+        }
+
+        static List<string> PhoneAddresses()
+        {
+            return LocalIPs().Select(ip => "http://" + ip + ":" + Port).ToList();
+        }
+
+        // POST /api/phone { on?, pin? } (from this computer only). A PIN change closes all phone sessions.
+        static Dictionary<string, object> SetPhone(Dictionary<string, object> g)
+        {
+            string pin = null;
+            var pinValue = ValueOf(g, "pin");
+            if (pinValue != null)
+            {
+                pin = (Convert.ToString(pinValue, CultureInfo.InvariantCulture) ?? "").Trim();
+                if (!Access.IsValidPinFormat(pin)) return Result(false, T("PIN 6 ile 10 arasında rakamdan oluşmalı.", "The PIN must be 6 to 10 digits."));
+            }
+            bool? on = null;
+            var onValue = ValueOf(g, "on");
+            if (onValue != null)
+            {
+                on = ToBoolOrNull(onValue);
+                if (!on.HasValue) return Result(false, InvalidRequest);
+            }
+            if (pin == null && !on.HasValue) return Result(false, NoChanges);
+            lock (phoneLock)
+            {
+                string prefix = null;
+                bool pinSaved = false, sessionsRemained = false;
+                if (pin != null)
+                {
+                    var summary = Access.HashPin(pin);
+                    lock (managementSettingsLock)
+                    {
+                        var a = ReadManagementSettingsForUpdate();
+                        a["PinHash"] = summary;
+                        WriteManagementSettings(a);
+                    }
+                    pinSaved = true;
+                    sessionsRemained = !CloseSessions();
+                    prefix = sessionsRemained
+                        ? T("PIN kaydedildi, ancak eski telefon oturumları kalıcı olarak kapatılamadı (sessions.json yazılamadı). ",
+                            "PIN saved, but the old phone sessions could not be closed permanently (sessions.json could not be written). ") + SessionWriteWarning
+                        : phoneAccess ? T("PIN kaydedildi; telefonlarda yeniden giriş yapılması gerekir.", "PIN saved; phones need to sign in again.")
+                        : T("PIN kaydedildi.", "PIN saved.");
+                }
+                Dictionary<string, object> r;
+                try { r = !on.HasValue ? Result(true, prefix) : on.Value ? EnablePhoneAccess(prefix) : DisablePhoneAccess(prefix); }
+                catch (Exception e)
+                {
+                    // If the PIN was saved, a later step's error is also reported in this response (with pinSaved); otherwise it is left to HandleClient.
+                    if (!pinSaved) throw;
+                    LogError(e);
+                    r = Result(false, JoinPrefix(prefix, e is UnreadableFileException ? e.Message : UnexpectedError(e)));
+                }
+                // The UI clears the PIN fields accordingly: true if the PIN was written, even if later steps fail.
+                if (pinSaved) r["pinSaved"] = true;
+                if (sessionsRemained) r["done"] = false;
+                return r;
+            }
+        }
+
+        static string SessionWriteWarning
+        {
+            get
+            {
+                return T("Panel kaydetmeyi arka planda yeniden deniyor; o zamana kadar panel yeniden başlarsa eski oturumlar geri gelebilir.",
+                    "The panel keeps trying to save in the background; if the panel restarts before then, the old sessions may come back.");
+            }
+        }
+
+        static string PinRequired { get { return T("Önce bir PIN belirleyin (6-10 rakam).", "Set a PIN first (6-10 digits)."); } }
+
+        // Order: is there a PIN → firewall rules (UAC if needed) → save → open to the network → Windows logon shortcut.
+        static Dictionary<string, object> EnablePhoneAccess(string prefix)
+        {
+            if (ReadManagementSettingsForUpdate()["PinHash"] == null) return Result(false, JoinPrefix(prefix, PinRequired));
+            if (!PanelRulesExist(true))
+            {
+                var error = CreatePanelRules();
+                if (error != null) return Result(false, JoinPrefix(prefix, error));
+                if (!PanelRulesExist(true))
+                    return Result(false, JoinPrefix(prefix, T("Güvenlik duvarı kuralları oluşturulamadı; telefondan erişim açılamadı.",
+                        "The firewall rules could not be created; phone access was not turned on.")));
+            }
+            WritePhoneSetting(true);
+            if (!phoneAccess) return Result(false, JoinPrefix(prefix, PinRequired));
+            var listenError = listener != null ? listener.Configure(true) : null;
+            if (listenError != null)
+            {
+                try { WritePhoneSetting(false); }
+                catch (Exception e) { LogError(e); phoneAccess = false; }
+                return Result(false, JoinPrefix(prefix, T("Panel ağa açılamadı (" + Port + " numaralı bağlantı noktası): ",
+                    "The panel could not open on the network (port " + Port + "): ") + listenError));
+            }
+            string shortcutError = null;
+            try { CreateStartupShortcut(); }
+            catch (Exception e) { LogError(e); shortcutError = e.Message; }
+            var message = T("Telefondan erişim açıldı.", "Phone access is on.");
+            message += shortcutError == null
+                ? T(" Panel artık arka planda açık kalır ve Windows açılınca kendiliğinden başlar.",
+                    " The panel now stays open in the background and starts automatically with Windows.")
+                : T(" Panel arka planda açık kalır, ancak Windows açılışı için kısayol oluşturulamadı (" + shortcutError + ").",
+                    " The panel stays open in the background, but the Windows startup shortcut could not be created (" + shortcutError + ").");
+            var addresses = PhoneAddresses();
+            if (addresses.Count == 0)
+                message += T(" Bilgisayarın yerel ağ adresi şu an bulunamadı; Wi-Fi'ye bağlanınca adres burada görünür.",
+                    " This computer's local network address can't be found right now; it appears here once you connect to Wi-Fi.");
+            else if (addresses.Count == 1)
+                message += T(" Telefon bu bilgisayarla aynı Wi-Fi ağındayken tarayıcıda şu adresi açın: ",
+                    " With the phone on the same Wi-Fi network as this computer, open this address in its browser: ") + addresses[0];
+            else
+                message += T(" Telefon bu bilgisayarla aynı Wi-Fi ağındayken tarayıcıda şu adreslerden birini açın: ",
+                    " With the phone on the same Wi-Fi network as this computer, open one of these addresses in its browser: ")
+                    + string.Join(T(" ya da ", " or "), addresses);
+            var r = Result(true, JoinPrefix(prefix, message));
+            r["addresses"] = addresses;
+            return r;
+        }
+
+        // Save → listen only on 127.0.0.1 → delete the shortcut → close phone sessions. Even if the setting cannot be saved, access
+        // is turned off (in memory) and the other steps are done.
+        static Dictionary<string, object> DisablePhoneAccess(string prefix)
+        {
+            string recordError = null;
+            try { WritePhoneSetting(false); }
+            catch (Exception e) { LogError(e); recordError = e.Message; phoneAccess = false; }
+            Interlocked.Exchange(ref lastRequestTicks, DateTime.UtcNow.Ticks);   // the auto-exit timer runs from now on
+            var listenError = listener != null ? listener.Configure(false) : null;
+            string shortcutError = null;
+            try { DeleteStartupShortcut(); }
+            catch (Exception e) { LogError(e); shortcutError = e.Message; }
+            bool sessionsClosed = CloseSessions();
+            var message = T("Telefondan erişim kapatıldı; panel artık yalnızca bu bilgisayardan açılır. Telefon oturumları kapatıldı.",
+                "Phone access is off; the panel now opens only on this computer. Phone sessions were closed.");
+            if (listenError != null)
+                message += T(" (Panelin bağlantı noktası yeniden açılırken sorun oluştu; panel birkaç saniye içinde yeniden dener.)",
+                    " (There was a problem reopening the panel's port; the panel tries again in a few seconds.)");
+            if (shortcutError != null) message += T(" (Windows açılış kısayolu silinemedi: ", " (The Windows startup shortcut could not be deleted: ") + shortcutError + ")";
+            if (!sessionsClosed) message += T(" (Oturumlar sessions.json'a kaydedilemedi; panel yeniden deniyor.)", " (The sessions could not be saved to sessions.json; the panel keeps trying.)");
+            if (recordError != null)
+                return Result(false, JoinPrefix(prefix, T("Telefondan erişim şimdilik kapatıldı, ancak ayar kaydedilemedi: ", "Phone access is off for now, but the setting could not be saved: ")
+                    + recordError + T(" Panel yeniden başlarsa erişim yeniden açık olabilir.", " If the panel restarts, access may be on again.")));
+            return Result(true, JoinPrefix(prefix, message));
+        }
+
+        // POST /api/phone/close-sessions (from this computer only)
+        static Dictionary<string, object> CloseAllPhoneSessions()
+        {
+            if (!CloseSessions())
+                return Result(false, T("Telefon oturumları kapatıldı, ancak sessions.json yazılamadı. ", "Phone sessions were closed, but sessions.json could not be written. ")
+                    + SessionWriteWarning);
+            return Result(true, T("Telefon oturumları kapatıldı; telefonlarda yeniden PIN girilmesi gerekir.", "Phone sessions were closed; phones need to enter the PIN again."));
+        }
+
+        // Saves the PhoneAccess setting (it is not saved as on without a PIN) and updates the in-memory value. Throws if the settings file
+        // cannot be read or written (the in-memory value is unchanged).
+        static void WritePhoneSetting(bool on)
+        {
+            lock (managementSettingsLock)
+            {
+                var a = ReadManagementSettingsForUpdate();
+                a["PhoneAccess"] = on && a["PinHash"] != null;
+                WriteManagementSettings(a);
+                phoneAccess = (bool)a["PhoneAccess"];
+            }
+        }
+
+        static string JoinPrefix(string prefix, string message)
+        {
+            return string.IsNullOrEmpty(prefix) ? message : prefix + " " + message;
+        }
+
+        // ---- Phone sessions (sessions.json). The list is kept in memory; if the file changes from outside (e.g. it is deleted) it is read
+        // again. Writes are atomic; a session's last-used time is written at most once an hour.
+
+        static string FileStamp(string path)
+        {
+            try
+            {
+                var fi = new FileInfo(path);
+                return fi.Exists ? fi.Length + ":" + fi.LastWriteTimeUtc.Ticks : "none";
+            }
+            catch { return "?"; }
+        }
+
+        static bool sessionsDirty;                                    // the in-memory list could not be written to sessions.json (retried)
+        static DateTime sessionsWriteAttemptAt = DateTime.MinValue;      // last write attempt (UTC)
+        static int sessionsGeneration;                                     // incremented each time the sessions are closed (see OpenSession)
+
+        // Called inside sessionLock. If the last write failed (e.g. closed sessions could not be saved), the old list in the file
+        // is not read: the in-memory list is valid and is rewritten at most every 10 seconds.
+        static List<SessionRecord> GetSessions()
+        {
+            if (sessionsDirty && sessions != null)
+            {
+                var now = DateTime.UtcNow;
+                if (now - sessionsWriteAttemptAt >= TimeSpan.FromSeconds(10) || now < sessionsWriteAttemptAt) WriteSessions();
+                return sessions;
+            }
+            var stamp = FileStamp(SessionsFile);
+            if (sessions != null && stamp == sessionsStamp) return sessions;
+            var m = ReadText(SessionsFile);
+            if (m == null && stamp != "none")
+            {
+                // The file exists but could not be read right now (e.g. a brief lock): continue with the in-memory list, read it again later.
+                if (sessions == null) sessions = new List<SessionRecord>();
+                return sessions;
+            }
+            object rootDir = null;
+            if (!string.IsNullOrWhiteSpace(m))
+            {
+                try { rootDir = new JavaScriptSerializer().DeserializeObject(m); } catch { }
+            }
+            sessions = Access.ParseSessions(rootDir);
+            sessionsStamp = stamp;
+            return sessions;
+        }
+
+        // Called inside sessionLock. Returns false if it cannot write; the in-memory list stays valid and the write is retried (see
+        // GetSessions, FlushPendingSessions).
+        static bool WriteSessions()
+        {
+            bool done = false;
+            try
+            {
+                WriteTextWithRetry(SessionsFile, new JavaScriptSerializer().Serialize(Access.SerializeSessions(sessions)));
+                done = true;
+            }
+            catch (Exception e) { LogError(e); }
+            sessionsDirty = !done;
+            sessionsWriteAttemptAt = DateTime.UtcNow;
+            sessionsStamp = FileStamp(SessionsFile);
+            return done;
+        }
+
+        // Watchdog: if there is a session list that could not be written (e.g. closed sessions), tries to write it again.
+        static void FlushPendingSessions()
+        {
+            lock (sessionLock)
+                if (sessionsDirty) GetSessions();
+        }
+
+        static bool ValidateSession(string summary, out bool renewed)
+        {
+            lock (sessionLock)
+            {
+                bool changed;
+                var o = Access.FindSession(GetSessions(), summary, DateTime.Now, out changed, out renewed);
+                if (changed) WriteSessions();
+                return o != null;
+            }
+        }
+
+        // Opens a new session. generation: sessionsGeneration read at the start of sign-in (before the settings were read). If sessions were closed
+        // in the meantime (PIN changed, access turned off or "Close phone sessions") or access is off, it is not opened and false is returned.
+        static bool OpenSession(string summary, string device, int generation)
+        {
+            lock (sessionLock)
+            {
+                if (generation != sessionsGeneration || !phoneAccess) return false;
+                var now = DateTime.Now;
+                var k = new SessionRecord();
+                k.Hash = summary;
+                k.Created = now;
+                k.LastUsed = now;
+                k.Device = device;
+                Access.AddSession(GetSessions(), k, now);
+                WriteSessions();
+                return true;
+            }
+        }
+
+        // Closes all phone sessions (in memory at once). If sessions.json cannot be written, it tries to delete it; if that fails too, returns
+        // false: the write is retried in the background; if the panel restarts before that, the old sessions may come back.
+        static bool CloseSessions()
+        {
+            lock (sessionLock)
+            {
+                sessionsGeneration++;
+                bool shouldWrite = File.Exists(SessionsFile) || (sessions != null && sessions.Count > 0);
+                sessions = new List<SessionRecord>();
+                if (shouldWrite && !WriteSessions())
+                {
+                    try { File.Delete(SessionsFile); } catch (Exception e) { LogError(e); }
+                    if (File.Exists(SessionsFile)) return false;
+                }
+                sessionsDirty = false;
+                sessionsStamp = FileStamp(SessionsFile);
+                return true;
+            }
+        }
+
+        static int SessionCount()
+        {
+            lock (sessionLock)
+            {
+                var list = GetSessions();
+                if (Access.RemoveExpired(list, DateTime.Now)) WriteSessions();
+                return list.Count;
+            }
+        }
+
+        // ---- Firewall: group "Bedrock Server Panel", program this exe. TCP 19150 is allowed only on Private networks and from the local
+        // subnet; every inbound connection is blocked on Domain and Public networks. Setup (setup.ps1) adds the same rules.
+
+        const string FirewallGroup = "Bedrock Server Panel";
+
+        // Are the rules in place? Read with a hidden PowerShell without administrator permission (takes a few seconds); the result is
+        // kept for 10 minutes. fresh: the kept result is not used.
+        static bool PanelRulesExist(bool fresh)
+        {
+            lock (firewallLock)
+            {
+                if (!fresh && DateTime.UtcNow - rulesCheckedAt < TimeSpan.FromMinutes(10)) return rulesExist;
+                rulesExist = CheckRules();
+                rulesCheckedAt = DateTime.UtcNow;
+                return rulesExist;
+            }
+        }
+
+        // Lists this program's rules in the group (no administrator permission needed); its output is checked with Access.IsRuleOutputOk.
+        static string RuleCheckScript()
+        {
+            return "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n"
+                + "$ProgressPreference = 'SilentlyContinue'\n"
+                + "$group = " + PsQuote(FirewallGroup) + "\n"
+                + "$program = " + PsQuote(PanelExe) + "\n"
+                + "try {\n"
+                + "  foreach ($k in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {\n"
+                + "    $p = [Environment]::ExpandEnvironmentVariables([string]($k | Get-NetFirewallApplicationFilter).Program)\n"
+                + "    if (-not [string]::Equals($p, $program, [StringComparison]::OrdinalIgnoreCase)) { continue }\n"
+                + "    $pf = $k | Get-NetFirewallPortFilter\n"
+                + "    $af = $k | Get-NetFirewallAddressFilter\n"
+                + "    $s = @([string]$k.Direction, [string]$k.Action, [string]$k.Enabled, [string][int]$k.Profile, [string]$pf.Protocol, (@($pf.LocalPort) -join ','), (@($af.RemoteAddress) -join ','))\n"
+                + "    [Console]::Out.WriteLine('RULE|' + ($s -join '|'))\n"
+                + "  }\n"
+                + "  [Console]::Out.WriteLine('DONE')\n"
+                + "} catch { [Console]::Out.WriteLine('ERROR|' + $_.Exception.Message) }\n";
+        }
+
+        static bool CheckRules()
+        {
+            try
+            {
+                using (var p = StartHiddenPowerShell(EncodeCommand(RuleCheckScript()), true))
+                {
+                    var output = p.StandardOutput.ReadToEndAsync();   // output is read continuously; the process does not block on a full buffer
+                    if (!p.WaitForExit(60000))
+                    {
+                        try { p.Kill(); } catch { }
+                        LogError(T("Güvenlik duvarı kuralları 60 saniyede okunamadı.", "The firewall rules could not be read within 60 seconds."));
+                        return false;
+                    }
+                    var text = output.Wait(5000) ? output.Result : null;
+                    // If the check did not run to the end (an ERROR line or no output at all) the rules count as missing; the reason is logged.
+                    if (text == null || !text.Contains("DONE"))
+                        LogError(T("Güvenlik duvarı kuralları okunamadı (çıkış kodu " + p.ExitCode + "): ", "The firewall rules could not be read (exit code " + p.ExitCode + "): ")
+                            + (text ?? "").Trim());
+                    return Access.IsRuleOutputOk(text, Port);
+                }
+            }
+            catch (Exception e) { LogError(e); return false; }
+        }
+
+        // Script that deletes this program's rules in the group and recreates the two rules (run with administrator permission).
+        static string RuleCreateScript()
+        {
+            return "$ErrorActionPreference = 'Stop'\n"
+                + "$group = " + PsQuote(FirewallGroup) + "\n"
+                + "$program = " + PsQuote(PanelExe) + "\n"
+                + "$description = " + PsQuote("Bedrock Server Panel, phone access: " + PanelExe) + "\n"
+                + "$code = 0\n"
+                + "try {\n"
+                + "  foreach ($k in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {\n"
+                + "    $p = [Environment]::ExpandEnvironmentVariables([string]($k | Get-NetFirewallApplicationFilter).Program)\n"
+                + "    if ([string]::Equals($p, $program, [StringComparison]::OrdinalIgnoreCase)) { $k | Remove-NetFirewallRule }\n"
+                + "  }\n"
+                + "  New-NetFirewallRule -DisplayName " + PsQuote("Server Panel (phone access, TCP " + Port + ")") + " -Group $group -Description $description"
+                + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol TCP -LocalPort " + Port + " -RemoteAddress LocalSubnet | Out-Null\n"
+                + "  New-NetFirewallRule -DisplayName " + PsQuote("Server Panel (blocked on public networks)") + " -Group $group -Description $description"
+                + " -Direction Inbound -Action Block -Profile Domain,Public -Program $program | Out-Null\n"
+                + "} catch { $code = 1 }\n"
+                + "exit $code\n";
+        }
+
+        // Recreates the rules with administrator permission (UAC). Returns an error text if the user declines or it does not finish
+        // in 2 minutes, otherwise null (the result must be checked again separately).
+        static string CreatePanelRules()
+        {
+            var psi = new ProcessStartInfo(PowerShellPath(), "-WindowStyle Hidden " + EncodeCommand(RuleCreateScript()));
+            psi.UseShellExecute = true;
+            psi.Verb = "runas";
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            psi.WorkingDirectory = AppDir;
+            // The permission dialog is attached to the foreground window (the browser showing the panel); otherwise Windows opens it
+            // as a flashing button on the taskbar.
+            var front = ForegroundWindow();
+            if (front != IntPtr.Zero)
+            {
+                psi.ErrorDialog = true;
+                psi.ErrorDialogParentHandle = front;
+            }
+            Process p;
+            try { p = Process.Start(psi); }
+            catch (System.ComponentModel.Win32Exception e)
+            {
+                if (e.NativeErrorCode == 1223)   // ERROR_CANCELLED
+                    return T("Bilgisayardaki izin penceresine 'Evet' demeden telefondan erişim açılamaz.", "Phone access can't be turned on unless you answer 'Yes' in the permission prompt on the computer.");
+                LogError(e);
+                return T("Güvenlik duvarı kuralları için yönetici izni istenemedi: ", "Could not ask for administrator permission for the firewall rules: ") + e.Message;
+            }
+            if (p == null) return null;
+            using (p)
+            {
+                if (!p.WaitForExit(120000)) return T("Güvenlik duvarı kuralları 2 dakikada oluşturulamadı.", "The firewall rules could not be created within 2 minutes.");
+            }
+            return null;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+
+        static IntPtr ForegroundWindow()
+        {
+            try { return GetForegroundWindow(); }
+            catch { return IntPtr.Zero; }
+        }
+
+        // ---- Start at Windows logon: "Bedrock Server Panel (phone).lnk" in the user's Startup folder →
+        // <app>\ServerPanel.exe --no-browser (opens no window; only listens in the background).
+
+        static string StartupShortcutPath()
+        {
+            try
+            {
+                var folder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+                return string.IsNullOrEmpty(folder) ? null : Path.Combine(folder, "Bedrock Server Panel (phone).lnk");
+            }
+            catch { return null; }
+        }
+
+        static void CreateStartupShortcut()
+        {
+            if (startupShortcut == null) throw new InvalidOperationException(T("Başlangıç klasörü bulunamadı.", "The Startup folder was not found."));
+            Access.CreateShortcut(startupShortcut, PanelExe, "--no-browser", AppDir,
+                T("Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.", "Bedrock Server Panel: runs in the background for phone access."), PanelExe + ",0");
+        }
+
+        static void DeleteStartupShortcut()
+        {
+            if (startupShortcut != null && File.Exists(startupShortcut)) File.Delete(startupShortcut);
+        }
+
+        // ---------------------------------------------------------------- Versions
+
+        static bool IsNewer(string candidate, string current)
+        {
+            Version a, m;
+            return candidate != null && current != null && Version.TryParse(candidate, out a) && Version.TryParse(current, out m) && a > m;
+        }
+
+        static Dictionary<string, string> FetchVersions()
+        {
+            try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; }
+            catch { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
+            var request = (HttpWebRequest)WebRequest.Create(VersionsUrl);
+            request.Timeout = 15000;
+            request.ReadWriteTimeout = 15000;
+            request.UserAgent = "BedrockServerPanel/" + PanelVersion;
+            request.Accept = "application/json";
+            string text;
+            using (var response = (HttpWebResponse)request.GetResponse())
+            using (var sr = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                text = sr.ReadToEnd();
+            var rootDir = new JavaScriptSerializer().DeserializeObject(text) as Dictionary<string, object>;
+            object[] links = null;
+            if (rootDir != null)
+            {
+                object resultObject;
+                var result = rootDir.TryGetValue("result", out resultObject) ? resultObject as Dictionary<string, object> : rootDir;
+                links = ArrayOf(result, "links");
+            }
+            if (links == null) throw new Exception(T("Beklenmeyen yanıt biçimi.", "Unexpected response format."));
+            var r = new Dictionary<string, string>();
+            foreach (var o in links)
+            {
+                var l = o as Dictionary<string, object>;
+                var type = Str(l, "downloadType");
+                var url = Str(l, "downloadUrl");
+                if (url == null) continue;
+                var m = Regex.Match(url, @"bedrock-server-([0-9.]+)\.zip", RegexOptions.IgnoreCase);
+                if (!m.Success) continue;
+                if (type == "serverBedrockWindows") r["stable"] = m.Groups[1].Value;
+                else if (type == "serverBedrockPreviewWindows") r["preview"] = m.Groups[1].Value;
+            }
+            if (!r.ContainsKey("stable")) throw new Exception(T("Windows sunucu sürümü bulunamadı.", "The Windows server version was not found."));
+            return r;
+        }
+
+        static Dictionary<string, object> GetVersionStatus(bool refresh)
+        {
+            string error = null;
+            Dictionary<string, object> record;
+            lock (versionLock)
+            {
+                record = ReadJson(VersionsFile) as Dictionary<string, object> ?? new Dictionary<string, object>();
+                DateTime lastCheck;
+                bool required = refresh || !TryReadDate(Str(record, "lastCheck"), out lastCheck) || (DateTime.Now - lastCheck).TotalHours >= 6;
+                if (required)
+                {
+                    try
+                    {
+                        var s = FetchVersions();
+                        var now = DateTime.Now.ToString("s");
+                        record["lastCheck"] = now;
+                        record["stable"] = s.ContainsKey("stable") ? s["stable"] : null;
+                        record["preview"] = s.ContainsKey("preview") ? s["preview"] : null;
+                        var history = (ArrayOf(record, "history") ?? new object[0]).ToList();
+                        foreach (var kv in s)
+                        {
+                            bool alreadyListed = history.Any(x => Str(x as Dictionary<string, object>, "version") == kv.Value);
+                            if (alreadyListed) continue;
+                            var e = new Dictionary<string, object>();
+                            e["version"] = kv.Value;
+                            e["type"] = kv.Key;
+                            e["firstSeen"] = now;
+                            history.Add(e);
+                        }
+                        record["history"] = history;
+                        WriteJson(VersionsFile, record);
+                    }
+                    catch (Exception e)
+                    {
+                        error = T("En son sürüm öğrenilemedi (internet bağlantısını kontrol edin): ", "Could not check for the latest version (check your internet connection): ") + e.Message;
+                    }
+                }
+            }
+            var installed = InstalledVersion();
+            var r = new Dictionary<string, object>();
+            r["installed"] = installed;
+            r["stable"] = Str(record, "stable");
+            r["preview"] = Str(record, "preview");
+            r["lastCheck"] = Str(record, "lastCheck");
+            r["updateAvailable"] = IsNewer(Str(record, "stable"), installed);
+            r["history"] = (ArrayOf(record, "history") ?? new object[0])
+                .OfType<Dictionary<string, object>>()
+                .OrderByDescending(x => { Version v; return Version.TryParse(Str(x, "version"), out v) ? v : new Version(0, 0); })
+                .Cast<object>().ToList();
+            r["error"] = error;
+            r["update"] = GetUpdateStatus();
+            r["off"] = IsServerOff();
+            return r;
+        }
+
+        static Dictionary<string, object> GetUpdateStatus()
+        {
+            var d = ReadJson(UpdateFile) as Dictionary<string, object>;
+            if (d == null) return null;
+            d["running"] = IsUpdateRunning();
+            return d;
+        }
+
+        static Dictionary<string, object> StartUpdate()
+        {
+            lock (operationLock)
+            {
+                if (IsUpdateRunning()) return Result(true, T("Güncelleme zaten sürüyor.", "An update is already running."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince güncelleyebilirsiniz.", "A backup is being restored; you can update when it finishes."));
+                if (!IsServerOff()) return Result(false, T("Güncellemek için önce sunucuyu kapatın.", "Stop the server before updating."));
+                if (!File.Exists(UpdateScript)) return Result(false, T("Güncelleme betiği bulunamadı.", "The update script was not found."));
+                using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + UpdateScript + "\" -Panel")) { }
+                var end = DateTime.UtcNow.AddSeconds(10);
+                while (DateTime.UtcNow < end && !IsUpdateRunning()) Thread.Sleep(200);
+                return Result(true, T("Güncelleme başladı.", "Update started."));
+            }
+        }
+
+        // ---------------------------------------------------------------- Backups and folders
+
+        static Dictionary<string, object> GetBackups()
+        {
+            var list = new List<object>();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Directory.Exists(BackupsDir))
+                foreach (var f in new DirectoryInfo(BackupsDir).GetFiles("backup_*.zip").OrderByDescending(x => x.Name))
+                {
+                    var r = new Dictionary<string, object>();
+                    r["name"] = f.Name;
+                    r["sizeMB"] = Math.Round(f.Length / 1048576.0, 1);
+                    r["bytes"] = f.Length;
+                    r["date"] = f.LastWriteTime.ToString("s");
+                    // Manually named zips cannot be restored (the name must match backup_<date>.zip); they are not opened.
+                    var summary = BackupNamePattern.IsMatch(f.Name) ? GetBackupSummary(f) : null;
+                    r["worlds"] = summary != null ? summary.WorldsDir : new List<string>();
+                    r["activeWorld"] = summary != null ? summary.ActiveWorld : null;
+                    names.Add(f.Name);
+                    list.Add(r);
+                }
+            lock (backupLock)
+                foreach (var old in backupCache.Keys.Where(k => !names.Contains(k)).ToList()) backupCache.Remove(old);
+            var s = new Dictionary<string, object>();
+            s["backups"] = list;
+            s["maxCount"] = 10;
+            return s;
+        }
+
+        // A zip's contents come from the cache by file name, size and modification time (the list refreshes every 30 s).
+        static BackupSummary GetBackupSummary(FileInfo f)
+        {
+            long size = f.Length, time = f.LastWriteTimeUtc.Ticks;
+            BackupSummary summary;
+            lock (backupLock)
+                if (backupCache.TryGetValue(f.Name, out summary) && summary.Size == size && summary.Time == time) return summary;
+            summary = ReadBackupContents(f.FullName);
+            summary.Size = size;
+            summary.Time = time;
+            lock (backupLock) backupCache[f.Name] = summary;
+            return summary;
+        }
+
+        // Only the zip's table of contents is read: world folders that contain worlds/<folder>/level.dat and
+        // the level-name in the backup's server.properties (the world selected at the time).
+        static BackupSummary ReadBackupContents(string path)
+        {
+            var summary = new BackupSummary();
+            try
+            {
+                using (var zip = ZipFile.OpenRead(path))
+                {
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var e in zip.Entries)
+                    {
+                        var name = e.FullName.Replace('\\', '/');
+                        if (name.StartsWith("worlds/", StringComparison.Ordinal))
+                        {
+                            var part = name.Split('/');
+                            if (part.Length == 3 && string.Equals(part[2], "level.dat", StringComparison.OrdinalIgnoreCase)
+                                && IsRestorableWorldName(part[1]) && seen.Add(part[1]))
+                                summary.WorldsDir.Add(part[1]);
+                        }
+                        else if (name == "server.properties" && e.Length <= 1024 * 1024)
+                        {
+                            using (var sr = new StreamReader(e.Open(), Encoding.UTF8, true))
+                            {
+                                var v = PropertyValue(sr.ReadToEnd(), "level-name");
+                                summary.ActiveWorld = string.IsNullOrEmpty(v) ? null : v;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception error) { LogError(error); }
+            summary.WorldsDir.Sort(StringComparer.CurrentCultureIgnoreCase);
+            return summary;
+        }
+
+        // World folder name that can be restored (same rule as restore.ps1): a plain folder name; no "..",
+        // does not end with a dot or space, is not a device name (CON, NUL, COM1 ...), at most 200 characters.
+        static bool IsRestorableWorldName(string name)
+        {
+            if (!IsValidFolderName(name) || name.Length > 200 || name.Contains("..")) return false;
+            char last = name[name.Length - 1];
+            if (last == '.' || last == ' ') return false;
+            return !Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
+        static string ValueText(Dictionary<string, object> d, string k)
+        {
+            var o = ValueOf(d, k);
+            return o == null ? null : Convert.ToString(o, CultureInfo.InvariantCulture);
+        }
+
+        // Restores a single world from a backup with restore.ps1; the server must be fully stopped.
+        // The script first takes a safety backup of the current state and replaces the world; then, while holding the maintenance lock, it
+        // writes level-name to server.properties and (if switching to another world) that world's saved game mode and difficulty
+        // (-GameMode/-Difficulty) in one go. So the result does not depend on the panel's request or process staying alive.
+        // server.properties, allowlist.json and permissions.json are not restored from the backup.
+        // The operation lock is only held until the script takes the maintenance lock (Local\BedrockServerPanel.Restore); after that
+        // other operations see the maintenance lock and are rejected, so panel requests are not kept waiting for minutes. Until the script ends
+        // restoreRunning also stays set (IsMaintenanceRunning: the server cannot be started, worlds and settings cannot be changed). If the request
+        // gets no answer within 15 minutes, the wait continues in the background.
+        static Dictionary<string, object> Restore(string name, string world)
+        {
+            if (name == null || !BackupNamePattern.IsMatch(name)) return Result(false, T("Geçersiz yedek adı.", "Invalid backup name."));
+            if (!IsRestorableWorldName(world)) return Result(false, T("Geçersiz dünya adı.", "Invalid world name."));
+            Process p = null;
+            Task<string> output;
+            string selected;
+            lock (operationLock)
+            {
+                if (IsMaintenanceRunning()) return Result(false, T("Bir geri yükleme zaten sürüyor.", "A restore is already running."));
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince geri yükleyebilirsiniz.", "An update is running; you can restore when it finishes."));
+                if (!IsServerOff()) return Result(false, T("Geri yüklemek için önce sunucuyu kapatın.", "Stop the server before restoring."));
+                var file = new FileInfo(Path.Combine(BackupsDir, name));
+                if (!file.Exists || !IsUnder(file.FullName, BackupsDir)) return Result(false, T("Yedek bulunamadı.", "Backup not found."));
+                selected = GetBackupSummary(file).WorldsDir.FirstOrDefault(x => string.Equals(x, world, StringComparison.OrdinalIgnoreCase));
+                if (selected == null) return Result(false, T("Bu yedekte \"" + world + "\" adlı dünya yok.", "This backup has no world named \"" + world + "\"."));
+                if (!File.Exists(RestoreScript)) return Result(false, T("Geri yükleme betiği (restore.ps1) bulunamadı.", "The restore script (restore.ps1) was not found."));
+                // The script switches level-name to the restored world; the currently selected world's game mode and difficulty are saved first
+                // (as when switching worlds), so they are not lost when switching back. If switching to another world, that world's saved
+                // game mode and difficulty (if it has no record the values in server.properties stay) are passed to the script; the script writes them
+                // together with level-name while holding the maintenance lock. If the world settings cannot be read they are not saved (the file is not overwritten)
+                // and only the world name is passed to the script.
+                var previousWorld = ReadProperty("level-name");
+                var target = new Dictionary<string, string>();
+                try
+                {
+                    var settings = ReadWorldSettingsForUpdate();
+                    StoreActiveWorldSettings(settings);
+                    WriteJson(WorldSettingsFile, settings);
+                    if (!string.Equals(selected, previousWorld, StringComparison.OrdinalIgnoreCase)) AddStoredWorldSettings(settings, selected, target);
+                }
+                catch (Exception e) { LogError(e); }
+                // -EncodedCommand instead of -File: the path and world name are passed as single-quoted strings (a name starting with "-" is not
+                // taken for a parameter) and the output is switched to UTF-8 (otherwise Turkish characters get garbled). Mode and difficulty only
+                // come from the GameModes/Difficulties lists (lowercase; matches the script's case-sensitive check).
+                var script = "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n"
+                    + "& " + PsQuote(RestoreScript) + " -Backup " + PsQuote(file.FullName) + " -World " + PsQuote(selected)
+                    + (target.ContainsKey("gamemode") ? " -GameMode " + PsQuote(target["gamemode"]) : "")
+                    + (target.ContainsKey("difficulty") ? " -Difficulty " + PsQuote(target["difficulty"]) : "")
+                    + " -Panel\n"
+                    + "exit $LASTEXITCODE\n";
+                restoreRunning = true;
+                try
+                {
+                    p = StartHiddenPowerShell(EncodeCommand(script), true);
+                    output = p.StandardOutput.ReadToEndAsync();   // output is read continuously; the script does not block on a full buffer
+                }
+                catch
+                {
+                    if (p != null) p.Dispose();
+                    restoreRunning = false;
+                    throw;
+                }
+                var lockEnd = DateTime.UtcNow.AddSeconds(60);
+                while (DateTime.UtcNow < lockEnd && !MutexExists(MaintenanceMutexName) && !p.HasExited) Thread.Sleep(200);
+            }
+            bool handedOver = false;
+            try
+            {
+                var end = DateTime.UtcNow + RestoreTimeout;
+                while (!WaitForOutput(output, 1000))
+                {
+                    Interlocked.Exchange(ref lastRequestTicks, DateTime.UtcNow.Ticks);   // so the panel does not exit by itself while it runs
+                    if (DateTime.UtcNow > end)
+                    {
+                        var process = p;
+                        var t = new Thread(() => FinishRestoreInBackground(process, output));
+                        t.IsBackground = true;
+                        t.Start();
+                        handedOver = true;
+                        return Result(false, T("Geri yükleme 15 dakikada bitmedi; arka planda sürüyor olabilir. Bitince sunucuyu başlatabilirsiniz; ayrıntılar logs klasöründeki restore kaydında.",
+                            "The restore did not finish within 15 minutes; it may still be running in the background. You can start the server when it finishes; details are in the restore log in the logs folder."));
+                    }
+                }
+                return RestoreResult(p, OutputText(output));
+            }
+            finally
+            {
+                if (!handedOver)
+                {
+                    p.Dispose();
+                    restoreRunning = false;
+                }
+            }
+        }
+
+        // Has output arrived (did the script finish and close its output)? A read error also counts as finished.
+        static bool WaitForOutput(Task<string> output, int ms)
+        {
+            try { return output.Wait(ms); }
+            catch (AggregateException) { return true; }
+        }
+
+        static string OutputText(Task<string> output)
+        {
+            if (!output.IsCompleted) return null;
+            try { return output.Result; }
+            catch (AggregateException e) { LogError(e); return null; }
+        }
+
+        // Restore running over 15 minutes: wait until the script ends (the panel does not exit by itself meanwhile), then its result is
+        // logged. If the script has ended but its output does not close within 30 seconds, the result counts as unknown.
+        static void FinishRestoreInBackground(Process p, Task<string> output)
+        {
+            try
+            {
+                var exitDuration = new Stopwatch();
+                while (!WaitForOutput(output, 1000))
+                {
+                    Interlocked.Exchange(ref lastRequestTicks, DateTime.UtcNow.Ticks);
+                    bool done;
+                    try { done = p.HasExited; } catch { done = true; }
+                    if (!done) continue;
+                    if (!exitDuration.IsRunning) exitDuration.Start();
+                    else if (exitDuration.Elapsed > TimeSpan.FromSeconds(30)) break;
+                }
+                var r = RestoreResult(p, OutputText(output));
+                LogError(T("Süresi aşan geri yükleme bitti: ", "The restore that ran over time has finished: ") + Str(r, "message"));
+            }
+            catch (Exception e) { LogError(e); }
+            finally
+            {
+                try { p.Dispose(); } catch { }
+                restoreRunning = false;
+            }
+        }
+
+        // Reads the result ({ Ok, Message, SafetyBackup }) from the script's last output line. The script wrote the restored world's saved game
+        // mode and difficulty together with level-name while holding the maintenance lock (see Restore); no setting is written here.
+        // Called while restoreRunning is still set.
+        static Dictionary<string, object> RestoreResult(Process p, string text)
+        {
+            Interlocked.Exchange(ref lastRequestTicks, DateTime.UtcNow.Ticks);
+            int code = -1;
+            try { if (p.WaitForExit(10000)) code = p.ExitCode; } catch { }
+            Dictionary<string, object> result = null;
+            var lines = (text ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            if (lines.Count > 0)
+            {
+                try { result = new JavaScriptSerializer().DeserializeObject(lines[lines.Count - 1]) as Dictionary<string, object>; }
+                catch { }
+            }
+            var done = ValueOf(result, "Ok") as bool?;
+            if (!done.HasValue)
+                return Result(false, T("Geri yükleme betiği sonuç bildirmedi (çıkış kodu " + code + "). Ayrıntılar logs klasöründeki restore kaydında.",
+                    "The restore script did not report a result (exit code " + code + "). Details are in the restore log in the logs folder."));
+            var message = ValueText(result, "Message");
+            if (string.IsNullOrWhiteSpace(message)) message = done.Value ? T("Dünya yedekten geri yüklendi.", "The world was restored from the backup.") : T("Geri yükleme yapılamadı.", "The restore failed.");
+            var r = Result(done.Value, message);
+            r["safetyBackup"] = ValueText(result, "SafetyBackup");
+            return r;
+        }
+
+        static Dictionary<string, object> OpenFolder(string which)
+        {
+            string path = null;
+            switch (which)
+            {
+                case "backups": path = BackupsDir; break;
+                case "worlds": path = WorldsDir; break;
+                case "logs": path = LogsDir; break;
+                case "server": path = RootDir; break;
+            }
+            if (path == null || !Directory.Exists(path)) return Result(false, T("Klasör bulunamadı.", "Folder not found."));
+
+            Process.Start("explorer.exe", "\"" + path + "\"");
+            return Result(true, "");
+        }
+
+        // ---------------------------------------------------------------- Window
+
+        // If the default browser is Chrome or Edge, the panel opens in a separate window without an address bar.
+        static void OpenWindow()
+        {
+            var browser = AppModeBrowser();
+            if (browser != null)
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo(browser, "--app=" + Address + " --window-size=1320,900");
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
+                    return;
+                }
+                catch (Exception e) { LogError(e); }
+            }
+            try { Process.Start(Address); } catch (Exception e) { LogError(e); }
+        }
+
+        static string AppModeBrowser()
+        {
+            string progId = null;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice"))
+                    if (k != null) progId = k.GetValue("ProgId") as string;
+            }
+            catch { }
+            string exe = null;
+            if (progId == null || progId.StartsWith("MSEdgeHTM", StringComparison.OrdinalIgnoreCase)) exe = "msedge.exe";
+            else if (progId.StartsWith("ChromeHTML", StringComparison.OrdinalIgnoreCase)) exe = "chrome.exe";
+            if (exe == null) return null;
+            foreach (var rootDir in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                try
+                {
+                    using (var k = rootDir.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe))
+                    {
+                        var path = k == null ? null : k.GetValue(null) as string;
+                        if (!string.IsNullOrEmpty(path))
+                        {
+                            path = path.Trim('"');
+                            if (File.Exists(path)) return path;
+                        }
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+    }
+}

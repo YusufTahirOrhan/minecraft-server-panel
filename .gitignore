@@ -1,24 +1,24 @@
-# Bu depoda yalnızca uygulama bulunur. Kurulum klasöründe oluşan çalışma verileri (dünyalar, yedekler,
-# ayarlar, kayıtlar, oyuncu bilgileri) ve Minecraft sunucusunun kendi dosyaları depoya girmemelidir;
-# canlı bir kurulum bu klasöre kopyalansa bile.
+# This repository holds only the app. Runtime data created in the install folder (worlds, backups,
+# settings, logs, player data) and the Minecraft server's own files must never enter the repository,
+# even if a live installation is copied into this folder.
 
-# --- Yönetim uygulamasının çalışma verileri ---
-_yonetim/*.json
-_yonetim/*.exe
-_yonetim/*.log
-_yonetim/*.txt
-_yonetim/*.tmp
-_yonetim/loglar/
-_yonetim/komutlar/
-_yonetim/guncelleme/
-_yonetim/geri-yukleme/
-_yonetim/playit/
-_yonetim/panel/ikon-*.png
-_yonetim/kaynak/panel.ico
-_yonetim/kaynak/*.exe
-_yonetim/kaynak/*.pdb
+# --- Runtime data of the management app ---
+app/*.json
+app/*.exe
+app/*.log
+app/*.txt
+app/*.tmp
+app/logs/
+app/commands/
+app/update/
+app/restore/
+app/playit/
+app/panel/icon-*.png
+app/src/panel.ico
+app/src/*.exe
+app/src/*.pdb
 
-# --- Minecraft Bedrock Dedicated Server (kurulumda minecraft.net'ten indirilir) ---
+# --- Minecraft Bedrock Dedicated Server (downloaded from minecraft.net during setup) ---
 /bedrock_server.exe
 /bedrock_server_how_to.html
 /release-notes.txt
@@ -31,7 +31,7 @@ _yonetim/kaynak/*.pdb
 /packet-statistics.txt
 /valid_known_packs.json
 /worlds/
-/yedekler/
+/backups/
 /behavior_packs/
 /resource_packs/
 /development_behavior_packs/
@@ -44,7 +44,7 @@ _yonetim/kaynak/*.pdb
 /premium_cache/
 /treatments/
 /minecraftpe/
-# Sunucunun ileride ekleyebileceği diğer kök dosyaları
+# Other root files the server may add in the future
 /*.exe
 /*.dll
 /*.pdb
@@ -56,8 +56,12 @@ _yonetim/kaynak/*.pdb
 /*.log
 /*.zip
 
-# --- Genel ---
-# playit (internet paylaşımı) gizli anahtarı ve aracı hiçbir zaman depoya girmez
+# --- 2.x folder names (in case a 2.x installation is copied here) ---
+/_yonetim/
+/yedekler/
+
+# --- General ---
+# The playit (internet sharing) secret key and agent never enter the repository
 playit.toml
 playitd*.exe
 *.tmp

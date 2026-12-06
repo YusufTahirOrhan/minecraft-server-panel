@@ -45,7 +45,7 @@ Başka bir program kurmanız gerekmez: panel, Windows'ta zaten bulunan .NET Fram
 1. Projenin GitHub sayfasında (`https://github.com/<kullanıcı-adı>/bedrock-server-panel` biçiminde bir adres)
    **Code > Download ZIP** ile indirin, ZIP dosyasına sağ tıklayıp **Tümünü ayıkla** deyin.
    Git kullanıyorsanız: `git clone https://github.com/<kullanıcı-adı>/bedrock-server-panel.git`
-2. Çıkan klasördeki **`Kurulum.cmd`** dosyasına çift tıklayın.
+2. Çıkan klasördeki **`Setup.cmd`** dosyasına çift tıklayın.
    Windows bir güvenlik uyarısı gösterirse (*Windows bilgisayarınızı korudu* ya da *Yayımcı doğrulanamadı*),
    **Ek bilgi > Yine de çalıştır** ya da **Çalıştır** deyin.
 3. Dili seçin: **1** Türkçe, **2** English. Önerilen, Windows'un dilidir (Enter ile kabul edilir). Kurulum bu dille
@@ -67,17 +67,20 @@ Kurulumu yönetici olarak çalıştırmanız gerekmez; yalnızca güvenlik duvar
 <details>
 <summary>Komut satırı seçenekleri</summary>
 
+Seçenek adları iki dilde de aynıdır. 2.x sürümlerinin Türkçe seçenek adları (`-Dil`, `-Klasor`, `-Sessiz`,
+`-EulaKabul`, `-SunucuIndirme`, `-GuvenlikDuvariAtla`, `-KisayolAtla`) şimdilik kabul edilmeye devam eder.
+
 | Seçenek | Ne yapar |
 |---|---|
-| `-Dil tr` ya da `-Dil en` | Kurulumun ve panelin dili; dil sorusunu atlar. Verilmezse sorulur (`-Sessiz` ile sorulmaz, Windows'un dili kullanılır) |
-| `-Klasor <yol>` | Klasör seçme penceresini atlar, bu klasöre kurar |
-| `-Sessiz` | Soru sormaz, varsayılanları kullanır (sunucu indirilecekse `-EulaKabul` de gerekir) |
-| `-EulaKabul` | Minecraft lisansını ve Microsoft Gizlilik Bildirimi'ni kabul ettiğinizi belirtir |
-| `-SunucuIndirme` | Minecraft sunucusunu indirmez (deneme ya da çevrimdışı kurulum) |
-| `-GuvenlikDuvariAtla` | Güvenlik duvarı adımını atlar |
-| `-KisayolAtla` | Masaüstü kısayollarını oluşturmaz |
+| `-Language tr` ya da `-Language en` | Kurulumun ve panelin dili; dil sorusunu atlar. Verilmezse sorulur (`-Silent` ile sorulmaz, Windows'un dili kullanılır) |
+| `-Folder <yol>` | Klasör seçme penceresini atlar, bu klasöre kurar |
+| `-Silent` | Soru sormaz, varsayılanları kullanır (sunucu indirilecekse `-AcceptEula` de gerekir) |
+| `-AcceptEula` | Minecraft lisansını ve Microsoft Gizlilik Bildirimi'ni kabul ettiğinizi belirtir |
+| `-SkipServerDownload` | Minecraft sunucusunu indirmez (deneme ya da çevrimdışı kurulum) |
+| `-SkipFirewall` | Güvenlik duvarı adımını atlar |
+| `-SkipShortcuts` | Masaüstü kısayollarını oluşturmaz |
 
-Örnek: `Kurulum.cmd -Klasor D:\Oyunlar\mcserver -Dil tr`
+Örnek: `Setup.cmd -Folder D:\Oyunlar\mcserver -Language tr`
 
 </details>
 
@@ -157,7 +160,7 @@ sonraki açılışlarda aynı kalır.
 - Anahtar kapalıyken playit hiç çalışmaz; sunucu internetten görünmez.
 - Bağlantıyı tamamen kaldırmak için kartta **Bağlantıyı kaldır**'a basın. Bilgisayarın kaydını hesabınızdan da
   silmek için: playit.gg > Account > Agents.
-- Gizli bağlantı anahtarı yalnızca bu bilgisayarda, kullanıcı klasörünüzde (`%LOCALAPPDATA%\MCSunucuPaneli`)
+- Gizli bağlantı anahtarı yalnızca bu bilgisayarda, kullanıcı klasörünüzde (`%LOCALAPPDATA%\BedrockServerPanel`)
   durur; depoya, kurulum klasörüne ya da yedeklere girmez. Her kullanıcı kendi playit.gg hesabını bağlar.
 - Bu özellik playit'in yeni "Bedrock Dedicated Server" tünel türünü kullanır. İlk kez kullanırken bir
   arkadaşınızla mobil veriden deneyin.
@@ -165,7 +168,7 @@ sonraki açılışlarda aynı kalır.
 ## Uygulamayı güncelleme
 
 1. Yeni sürümü alın: `git pull` ya da yeni ZIP'i indirip çıkarın.
-2. Sunucuyu kapatın, sonra **`Kurulum.cmd`**'yi yeniden çalıştırıp **aynı klasörü** seçin.
+2. Sunucuyu kapatın, sonra **`Setup.cmd`**'yi yeniden çalıştırıp **aynı klasörü** seçin.
 
 Kurulum, klasördeki mevcut kurulumu tanır ve yalnızca uygulama dosyalarını yeniler. Dünyalar, yedekler,
 ayarlar ve kayıtlar olduğu gibi kalır.
@@ -188,7 +191,7 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
 
 - Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. İstisna: Windows sunucu açıkken
   kapatılırsa dünya kaydedilir ama yedek alınmaz; sunucu hiç hazır olmadan kapanırsa da yedek alınmaz (eski
-  yedekler korunur). Yedekler kurulum klasöründeki `yedekler` klasöründedir; en yeni 10 yedek saklanır.
+  yedekler korunur). Yedekler kurulum klasöründeki `backups` klasöründedir; en yeni 10 yedek saklanır.
 - Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
@@ -198,23 +201,23 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
 1. Sunucuyu kapatın. Panelde **Telefondan erişim** ya da **İnternetten katılım** açıksa kapatın
    (internetten katılımda **Bağlantıyı kaldır**), sonra panel penceresini kapatın. Panel arka planda yaklaşık
    10 dakika daha çalışır, sonra kendiliğinden kapanır. Beklemek istemezseniz Görev Yöneticisi'ni
-   (Ctrl+Shift+Esc) açın, **Ayrıntılar** sekmesinde `SunucuPaneli.exe`'yi seçip **Görevi sonlandır** deyin.
+   (Ctrl+Shift+Esc) açın, **Ayrıntılar** sekmesinde `ServerPanel.exe`'yi seçip **Görevi sonlandır** deyin.
 2. Kurulum klasörünü silin (örneğin `C:\mcserver`). **Dikkat:** dünyalar ve yedekler de bu klasördedir;
-   saklamak istiyorsanız önce `yedekler` klasörünü başka bir yere kopyalayın. Windows klasörün ya da
-   `SunucuPaneli.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz bekleyin ya da
+   saklamak istiyorsanız önce `backups` klasörünü başka bir yere kopyalayın. Windows klasörün ya da
+   `ServerPanel.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz bekleyin ya da
    Görev Yöneticisi'nden sonlandırın.
 3. Masaüstündeki üç kısayolu silin (**Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**; İngilizce
    kurulumda **Server Panel**, **Start Server**, **Stop Server**).
-4. İnternetten katılımı kullandıysanız `%LOCALAPPDATA%\MCSunucuPaneli` klasörünü de silin. Telefondan erişimi
-   kapatmadan klasörü sildiyseniz Başlangıç klasöründe paneli açan (`SunucuPaneli.exe`'yi gösteren) kısayolu da
+4. İnternetten katılımı kullandıysanız `%LOCALAPPDATA%\BedrockServerPanel` klasörünü de silin. Telefondan erişimi
+   kapatmadan klasörü sildiyseniz Başlangıç klasöründe paneli açan (`ServerPanel.exe`'yi gösteren) kısayolu da
    silin (Windows+R ile `shell:startup` yazıp açılan klasörde).
 5. Güvenlik duvarı kurallarını kaldırın: Başlat düğmesine sağ tıklayın, **Terminal (Yönetici)** ya da
    **Windows PowerShell (Yönetici)** açın ve şunu yazın:
    ```powershell
-   Remove-NetFirewallRule -Group 'Minecraft Sunucu Paneli'
+   Remove-NetFirewallRule -Group 'Bedrock Server Panel'
    ```
    Ya da: *Windows Defender Güvenlik Duvarı > Gelişmiş ayarlar > Gelen Kuralları* içinde
-   "Minecraft Sunucu Paneli" grubundaki kuralları silin (grup adı iki dilde de aynıdır).
+   "Bedrock Server Panel" grubundaki kuralları silin (grup adı iki dilde de aynıdır).
 
 ## Sorun giderme
 
@@ -252,8 +255,8 @@ Bağlantı noktası her zaman `19132`'dir. Kart bir sorun gösteriyorsa yazan y�
 (örneğin playit.gg e-posta doğrulaması); sonra **Yeniden dene**'ye basın.
 
 **Kurulum hata verdi**
-Ekrandaki mesaj nedenini söyler. Çoğu durumda sorunu giderip `Kurulum.cmd`'yi aynı klasörle yeniden
-çalıştırmak yeterlidir. Sunucu kayıtları kurulum klasöründe `_yonetim\loglar` altındadır.
+Ekrandaki mesaj nedenini söyler. Çoğu durumda sorunu giderip `Setup.cmd`'yi aynı klasörle yeniden
+çalıştırmak yeterlidir. Sunucu kayıtları kurulum klasöründe `app\logs` altındadır.
 
 ## Lisans notu
 

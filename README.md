@@ -46,7 +46,7 @@ already comes with Windows.
 1. On the project's GitHub page (an address like `https://github.com/<user-name>/bedrock-server-panel`),
    choose **Code > Download ZIP**, then right-click the ZIP file and choose **Extract All**.
    If you use Git: `git clone https://github.com/<user-name>/bedrock-server-panel.git`
-2. Double-click **`Kurulum.cmd`** in the extracted folder (*kurulum* means *setup*).
+2. Double-click **`Setup.cmd`** in the extracted folder.
    If Windows shows a security warning (*Windows protected your PC* or *Unknown publisher*), choose
    **More info > Run anyway** or **Run**.
 3. Choose the language: **1** Türkçe, **2** English. The suggestion is your Windows display language (press Enter
@@ -69,19 +69,20 @@ You do not need to run setup as administrator; only the firewall step asks for p
 <details>
 <summary>Command-line options</summary>
 
-The option names are Turkish; they work the same in both languages.
+The option names work the same in both languages. The Turkish option names of version 2.x (`-Dil`, `-Klasor`,
+`-Sessiz`, `-EulaKabul`, `-SunucuIndirme`, `-GuvenlikDuvariAtla`, `-KisayolAtla`) are still accepted for now.
 
 | Option | What it does |
 |---|---|
-| `-Dil en` or `-Dil tr` | Language of setup and the panel (`en` English, `tr` Turkish); skips the language question. Without it, setup asks (with `-Sessiz` it does not ask and uses the Windows display language) |
-| `-Klasor <path>` | Skips the folder picker and installs into this folder |
-| `-Sessiz` | Silent: asks no questions and uses the defaults (`-EulaKabul` is also needed if the server must be downloaded) |
-| `-EulaKabul` | States that you accept the Minecraft license and the Microsoft Privacy Statement |
-| `-SunucuIndirme` | Does not download the Minecraft server (for testing or an offline install) |
-| `-GuvenlikDuvariAtla` | Skips the firewall step |
-| `-KisayolAtla` | Does not create desktop shortcuts |
+| `-Language en` or `-Language tr` | Language of setup and the panel (`en` English, `tr` Turkish); skips the language question. Without it, setup asks (with `-Silent` it does not ask and uses the Windows display language) |
+| `-Folder <path>` | Skips the folder picker and installs into this folder |
+| `-Silent` | Silent: asks no questions and uses the defaults (`-AcceptEula` is also needed if the server must be downloaded) |
+| `-AcceptEula` | States that you accept the Minecraft license and the Microsoft Privacy Statement |
+| `-SkipServerDownload` | Does not download the Minecraft server (for testing or an offline install) |
+| `-SkipFirewall` | Skips the firewall step |
+| `-SkipShortcuts` | Does not create desktop shortcuts |
 
-Example: `Kurulum.cmd -Klasor D:\Games\mcserver -Dil en`
+Example: `Setup.cmd -Folder D:\Games\mcserver -Language en`
 
 </details>
 
@@ -166,7 +167,7 @@ the same the next times.
 - To remove the connection completely, press **Unlink** on the card. To also remove the computer
   from your account: playit.gg > Account > Agents.
 - The secret connection key is stored only on this computer, in your user folder
-  (`%LOCALAPPDATA%\MCSunucuPaneli`); it never goes into the repository, the install folder or backups. Each
+  (`%LOCALAPPDATA%\BedrockServerPanel`); it never goes into the repository, the install folder or backups. Each
   user links their own playit.gg account.
 - This feature uses playit's new "Bedrock Dedicated Server" tunnel type. The first time, try it with a friend
   on mobile data.
@@ -174,7 +175,7 @@ the same the next times.
 ## Updating the app
 
 1. Get the new version: `git pull`, or download and extract the new ZIP.
-2. Stop the server, then run **`Kurulum.cmd`** again and choose **the same folder**.
+2. Stop the server, then run **`Setup.cmd`** again and choose **the same folder**.
 
 Setup recognizes the existing installation in the folder and replaces only the app files. Worlds, backups,
 settings and logs stay as they are.
@@ -198,8 +199,8 @@ worlds and settings are kept.
 
 - The server is backed up automatically every time it stops and before every update. Exceptions: if Windows
   shuts down while the server is running, the world is saved but no backup is made; no backup is made either
-  if the server stops before it was ever ready (older backups are kept). Backups are in the `yedekler`
-  (*backups*) folder inside the install folder; the 10 newest backups are kept.
+  if the server stops before it was ever ready (older backups are kept). Backups are in the `backups`
+  folder inside the install folder; the 10 newest backups are kept.
 - In the panel's **Backups** card, **Restore** next to a backup brings a world back to its state in that
   backup (while the server is stopped). The current state of the world is backed up separately first; the
   restored world is selected for the next start. Server settings and the allowlist are not
@@ -210,22 +211,22 @@ worlds and settings are kept.
 1. Stop the server. If **Phone access** or **Online play** is on in the panel, turn it off (for online play,
    also press **Unlink**), then close the panel window. The panel keeps running in the
    background for about 10 more minutes and then exits by itself. If you do not want to wait, open Task Manager
-   (Ctrl+Shift+Esc), select `SunucuPaneli.exe` on the **Details** tab and choose **End task**.
+   (Ctrl+Shift+Esc), select `ServerPanel.exe` on the **Details** tab and choose **End task**.
 2. Delete the install folder (for example `C:\mcserver`). **Careful:** worlds and backups are in this folder
-   too; to keep them, first copy the `yedekler` folder somewhere else. If Windows says the folder or
-   `SunucuPaneli.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager.
+   too; to keep them, first copy the `backups` folder somewhere else. If Windows says the folder or
+   `ServerPanel.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager.
 3. Delete the three desktop shortcuts (**Server Panel**, **Start Server**, **Stop Server**; in a Turkish
    installation **Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**).
-4. If you used online play, also delete the `%LOCALAPPDATA%\MCSunucuPaneli` folder. If you deleted the
+4. If you used online play, also delete the `%LOCALAPPDATA%\BedrockServerPanel` folder. If you deleted the
    install folder without turning off phone access first, also delete the shortcut that opens the panel
-   (it points to `SunucuPaneli.exe`) in the Startup folder (press Windows+R, type `shell:startup` and press Enter).
+   (it points to `ServerPanel.exe`) in the Startup folder (press Windows+R, type `shell:startup` and press Enter).
 5. Remove the firewall rules: right-click the Start button, open **Terminal (Admin)** or
    **Windows PowerShell (Admin)** and type:
    ```powershell
-   Remove-NetFirewallRule -Group 'Minecraft Sunucu Paneli'
+   Remove-NetFirewallRule -Group 'Bedrock Server Panel'
    ```
    Or: in *Windows Defender Firewall > Advanced settings > Inbound Rules*, delete the rules in the
-   "Minecraft Sunucu Paneli" group (the group has this name in both languages).
+   "Bedrock Server Panel" group (the group has this name in both languages).
 
 ## Troubleshooting
 
@@ -267,7 +268,7 @@ verification), then press **Try again**.
 
 **Setup showed an error**
 The message on the screen gives the reason. In most cases it is enough to fix the problem and run
-`Kurulum.cmd` again with the same folder. Server logs are in the install folder under `_yonetim\loglar`.
+`Setup.cmd` again with the same folder. Server logs are in the install folder under `app\logs`.
 
 ## License note
 

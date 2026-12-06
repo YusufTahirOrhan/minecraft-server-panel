@@ -1,5 +1,5 @@
-# Metin dosyaları depoda LF, çalışma klasöründe CRLF olarak tutulur (Windows betikleri CRLF ister).
-# Git UTF-8 BOM baytlarına dokunmaz; .ps1 dosyalarındaki BOM korunur.
+# Text files are stored as LF in the repository and as CRLF in the working folder (Windows scripts need CRLF).
+# Git does not touch UTF-8 BOM bytes; the BOM in .ps1 files is kept.
 * text=auto
 
 *.ps1  text eol=crlf

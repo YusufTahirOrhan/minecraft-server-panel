@@ -1,0 +1,1330 @@
+﻿# Management process that runs the Minecraft Bedrock server in the background (without a window).
+# Started by the "Start Server" shortcut; you do not need to run it by hand.
+#  - Keeps the computer from going to sleep while the server is running (always).
+#  - If ChangePowerPlan is on in the management settings, switches the power plan to High performance and keeps the
+#    computer awake when the lid is closed while plugged in; if it is off (default) the power plan and lid setting are not touched. A half-
+#    finished change from an earlier session (status.json PreviousPlan / PreviousLidAc) is undone even if the setting is off.
+#  - Texts shown to the user / written to the log follow the language in the management settings (Language: tr / en).
+#  - Writes the server output to the logs\ folder; forwards commands dropped in the commands\ folder to the server.
+#  - Following the management settings (management-settings.json): stops the server itself when nobody has been online for the
+#    set time, and sends a welcome message to players who join.
+#  - If online play is on (InternetEnabled), starts and watches the playit agent (playitd) when the server is ready;
+#    stops it before the server stops.
+#  - On shutdown, backs up the world (last 10 backups) and restores the power (if changed) and sleep settings.
+#  - When Windows shuts down or the user signs out (notified through a hidden window), restores the changed power settings at once and
+#    sends 'stop' to the server (the world is saved).
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, $HostMutexName, [ref]$created)
+if (-not $created) { $mutex.Dispose(); exit 3 }
+
+# Online play (playit) helpers. If they cannot be loaded the server still runs; only online play does not work.
+$script:internetLoaded = $false
+$script:internetLoadError = $null
+try { . (Join-Path $PSScriptRoot 'internet.ps1'); $script:internetLoaded = $true } catch { $script:internetLoadError = $_.Exception.Message }
+
+$script:writer = $null
+function Write-Log([string]$m) {
+  # Prefix: "[Manager <time>]" (the panel and Write-ColoredLine also recognize the old Turkish "[Yönetim <time>]").
+  if ($script:writer) { try { $script:writer.WriteLine('[Manager ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $m) } catch { } }
+}
+
+$p = $null
+$status = $null
+$shutdown = $null
+$serverStarted = $false
+$errors = New-Object System.Collections.Generic.List[string]
+$playerDetails = [ordered]@{}          # connected players: name -> { Name, Xuid, Joined }
+$script:history = [ordered]@{}         # players who connected before: xuid -> record (players.json)
+$script:listResult = $null
+$script:positionQueue = New-Object 'System.Collections.Generic.Queue[object]'
+$script:positionResults = New-Object 'System.Collections.Generic.List[object]'
+$script:positionBuffer = $null
+$script:positionDepth = 0
+$script:settings = Get-ManagementSettings     # management settings; re-read at most every 5 seconds in the loop
+$script:settingTime = Get-Date
+$script:idleSince = $null           # since nobody has been online (for automatic shutdown); $null while someone is connected
+$script:matched = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+# Online play (playit) state
+$script:playit = $null                  # playitd process (only while the server is ready and InternetEnabled is on)
+$script:playitStderr = $null            # playitd's error output (StreamReader)
+$script:playitError = $null              # pending line-read task on the error output
+$script:playitStart = $null
+$script:playitLastIpc = $null            # time of the last successful IPC response
+$script:playitAgainCount = 0         # restarts after an unexpected exit in this session (at most 3)
+$script:playitAgainTime = $null     # 30 s after an unexpected exit
+$script:internetLastPoll = [datetime]::MinValue
+$script:internetAgentId = $null         # from get_state
+$script:lastAddress = $null                # last address written to the log (each address is logged once)
+$script:tunnelProcess = $null              # internet.ps1 -Operation Tunnel subprocess (at most one at a time)
+$script:tunnelStart = $null
+$script:tunnelLastAttempt = $null          # at most one attempt per minute
+$script:tunnelForce = $false             # __INTERNET_RETRY__: the 30-minute rejection wait is skipped once
+$script:toVerifyTunnel = $null       # id of a tunnel found only by its target, whose type is verified by the tunnel subprocess
+$script:rejectedTunnels = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)   # ones that could not be verified
+$script:jobObject = $null               # Job Object playitd is tied to (Windows stops playitd when this process dies)
+$script:sessionEnd = $false             # is the Windows shutdown notification (BedrockServerPanel.SessionEnd) set up
+
+function Send-ServerInputRaw([string]$command) {
+  $b = $utf8.GetBytes($command + "`n")
+  $p.StandardInput.BaseStream.Write($b, 0, $b.Length)
+  $p.StandardInput.BaseStream.Flush()
+}
+
+function Send-ServerInput([string]$command) {
+  Send-ServerInputRaw $command
+  Write-Log ('> ' + $command)
+}
+
+# Writes to a temp file (flushed to disk) and puts it in place of the target; the target is never missing (common.ps1).
+function Write-FileAtomic([string]$path, [string]$text) {
+  $temp = $path + '.tmp'
+  Write-FileDurable $temp $text
+  try { Move-FileReplace $temp $path } catch { }
+}
+
+# --- Player history (players.json) ---
+function Read-PlayerHistory {
+  if (-not (Test-Path -LiteralPath $PlayersFile)) { return }
+  try {
+    $data = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($PlayersFile, [Text.Encoding]::UTF8))
+    foreach ($o in $data) {
+      if ($o -and $o.Xuid) {
+        $script:history[[string]$o.Xuid] = [ordered]@{
+          Name = [string]$o.Name; Xuid = [string]$o.Xuid; FirstJoin = $o.FirstJoin; LastJoin = $o.LastJoin
+          LastLeave = $o.LastLeave; TotalMinutes = [double]$o.TotalMinutes; SessionCount = [int]$o.SessionCount
+        }
+      }
+    }
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: oyuncu geçmişi okunamadı: ' 'WARNING: could not read the player history: ') + $_.Exception.Message) }
+}
+
+# Note: in PowerShell 5.1, ConvertTo-Json can fail with "Argument types do not match" on lists wrapped
+# in @(...); so lists are turned into arrays with List[object].ToArray().
+function ConvertTo-ObjectList($items) {
+  $l = New-Object 'System.Collections.Generic.List[object]'
+  foreach ($o in $items) { $l.Add($o) }
+  , $l
+}
+
+function Write-PlayerHistory {
+  try { Write-FileAtomic $PlayersFile (ConvertTo-Json -InputObject (ConvertTo-ObjectList $script:history.Values).ToArray() -Depth 3) } catch { }
+}
+
+# --- Automatic shutdown when nobody is online ---
+function Get-AutoShutdownDescription([int]$minutes) {
+  if ($minutes -le 0) { return (Get-LocalizedText 'Kimse yokken otomatik kapanma kapalı.' 'Automatic shutdown when nobody is online is off.') }
+  return ((Get-LocalizedText 'Kimse bağlı değilken {0} dakika sonra sunucu otomatik kapanır.' 'The server shuts down automatically after {0} minutes with nobody online.') -f $minutes)
+}
+
+# Is it time for the automatic shutdown? (no side effects)
+function Test-AutoShutdownDue([int]$minutes, $idleSince, [int]$playerCount, [string]$statusName, [datetime]$now) {
+  if ($minutes -le 0 -or $null -eq $idleSince -or $playerCount -gt 0 -or $statusName -ne 'running') { return $false }
+  return (($now - [datetime]$idleSince).TotalMinutes -ge $minutes)
+}
+
+# Updates the AutoShutdownMinutes / IdleSince fields in status.json; returns $true if a value changed (does not write the file).
+function Update-AutoShutdownFields {
+  $autoMinutes = [int]$script:settings.AutoShutdownMinutes
+  $idleText = $null
+  if ($null -ne $script:idleSince) { $idleText = $script:idleSince.ToString('s') }
+  if ($status.AutoShutdownMinutes -eq $autoMinutes -and [string]$status.IdleSince -eq [string]$idleText) { return $false }
+  $status.AutoShutdownMinutes = $autoMinutes
+  $status.IdleSince = $idleText
+  return $true
+}
+
+function Update-ManagementSettings {
+  $script:settingTime = Get-Date
+  $new = Get-ManagementSettings -Strict
+  if ($null -eq $new) { return }   # the file could not be read right now (the panel is writing it): keep the old settings, retry in 5 s
+  if ($new.AutoShutdownMinutes -ne $script:settings.AutoShutdownMinutes) { Write-Log ((Get-LocalizedText 'Otomatik kapanma ayarı değişti. ' 'Automatic shutdown setting changed. ') + (Get-AutoShutdownDescription $new.AutoShutdownMinutes)) }
+  if ($new.WelcomeEnabled -ne $script:settings.WelcomeEnabled) {
+    if ($new.WelcomeEnabled) { Write-Log (Get-LocalizedText 'Hoş geldin mesajı açıldı.' 'Welcome message turned on.') } else { Write-Log (Get-LocalizedText 'Hoş geldin mesajı kapatıldı.' 'Welcome message turned off.') }
+  }
+  # The power plan setting is applied at startup; if it changes during the session it takes effect at the next start (any
+  # change made is still undone at shutdown).
+  if ([bool]$new.ChangePowerPlan -ne [bool]$script:settings.ChangePowerPlan) {
+    Write-Log (Get-LocalizedText 'Güç planı ayarı değişti; sunucu bir sonraki açılışında geçerli olacak.' 'Power plan setting changed; it takes effect the next time the server starts.')
+  }
+  $oldInternet = [bool]$script:settings.InternetEnabled
+  $script:settings = $new
+  # The periodic refresh cannot stop the server: if status.json cannot be written, only a warning (it is written again on the next change).
+  if ($status -and (Update-AutoShutdownFields)) { try { Write-Status $status } catch { Write-Log ((Get-LocalizedText 'WARNING: status.json yazılamadı: ' 'WARNING: could not write status.json: ') + $_.Exception.Message) } }
+  if ([bool]$new.InternetEnabled -ne $oldInternet) { Sync-InternetSetting }
+}
+
+function Write-StatusPlayers {
+  $status.Players = (ConvertTo-ObjectList $playerDetails.Keys).ToArray()
+  $status.PlayerDetails = (ConvertTo-ObjectList $playerDetails.Values).ToArray()
+  [void](Update-AutoShutdownFields)
+  Write-Status $status
+}
+
+function Set-PlayerJoined([string]$name, [string]$xuid) {
+  $now = (Get-Date).ToString('s')
+  $script:idleSince = $null
+  $playerDetails[$name] = [ordered]@{ Name = $name; Xuid = $xuid; Joined = $now }
+  if ($xuid) {
+    $k = $script:history[$xuid]
+    if (-not $k) {
+      $k = [ordered]@{ Name = $name; Xuid = $xuid; FirstJoin = $now; LastJoin = $now; LastLeave = $null; TotalMinutes = 0.0; SessionCount = 0 }
+      $script:history[$xuid] = $k
+    }
+    $k.Name = $name; $k.LastJoin = $now; $k.SessionCount = [int]$k.SessionCount + 1
+    Write-PlayerHistory
+  }
+  Write-StatusPlayers
+}
+
+function Set-PlayerLeft([string]$name) {
+  $d = $playerDetails[$name]
+  if ($d -and $d.Xuid -and $script:history[$d.Xuid]) {
+    $k = $script:history[$d.Xuid]
+    $now = Get-Date
+    $k.TotalMinutes = [math]::Round([double]$k.TotalMinutes + ($now - [datetime]$d.Joined).TotalMinutes, 1)
+    $k.LastLeave = $now.ToString('s')
+    Write-PlayerHistory
+  }
+  $existed = $playerDetails.Contains($name)
+  $playerDetails.Remove($name)
+  [void]$script:matched.Remove($name)
+  # The number of connected players dropped to 0: the automatic shutdown time counts from here.
+  if ($playerDetails.Count -eq 0 -and ($existed -or $null -eq $script:idleSince)) { $script:idleSince = Get-Date }
+  Write-StatusPlayers
+}
+
+# --- Player positions (positions.json; the panel asks with "__POSITION__") ---
+# A "querytarget" is sent quietly for each connected player; the answers are caught without being logged.
+function Write-Positions($list) {
+  try { Write-FileAtomic $PositionsFile (ConvertTo-Json -InputObject ([ordered]@{ Time = (Get-Date).ToString('s'); Players = (ConvertTo-ObjectList $list).ToArray() }) -Depth 4) } catch { }
+}
+
+function Request-Positions {
+  $now = Get-Date
+  if ($script:positionQueue.Count -gt 0 -and ($now - $script:positionQueue.Peek().Time).TotalSeconds -gt 5) {
+    $script:positionQueue.Clear(); $script:positionBuffer = $null
+  }
+  if ($script:positionQueue.Count -gt 0) { return }
+  if ($playerDetails.Count -eq 0) { Write-Positions @(); return }
+  $script:positionResults.Clear()
+  foreach ($name in @($playerDetails.Keys)) {
+    $script:positionQueue.Enqueue(@{ Name = $name; Time = $now })
+    Send-ServerInputRaw ('querytarget @a[name="' + $name + '"]')
+  }
+}
+
+function Get-BracketBalance([string]$s) { ($s.Split('[').Count - 1) - ($s.Split(']').Count - 1) }
+
+function Complete-Positions {
+  $text = $script:positionBuffer.ToString()
+  $script:positionBuffer = $null
+  $request = $null
+  if ($script:positionQueue.Count -gt 0) { $request = $script:positionQueue.Dequeue() }
+  try {
+    $data = ConvertFrom-Json -InputObject $text
+    foreach ($v in $data) {
+      if ($request -and $v.position) {
+        $script:positionResults.Add([ordered]@{
+          Name = $request.Name; Dimension = [int]$v.dimension
+          X = [math]::Round([double]$v.position.x, 1); Y = [math]::Round([double]$v.position.y, 1); Z = [math]::Round([double]$v.position.z, 1)
+          Yaw = [math]::Round([double]$v.yRot)
+        })
+      }
+      break
+    }
+  } catch { }
+  if ($script:positionQueue.Count -eq 0) { Write-Positions $script:positionResults }
+}
+
+# If a server output line is a position answer, catches it and returns $true (these lines are not logged).
+function Receive-PositionLine([string]$s) {
+  if ($null -ne $script:positionBuffer) {
+    [void]$script:positionBuffer.AppendLine($s)
+    $script:positionDepth += Get-BracketBalance $s
+    if ($script:positionDepth -le 0) { Complete-Positions }
+    return $true
+  }
+  if ($script:positionQueue.Count -eq 0) { return $false }
+  $i = $s.IndexOf('Target data:')
+  if ($i -ge 0) {
+    $body = $s.Substring($i + 12)
+    $script:positionBuffer = New-Object System.Text.StringBuilder
+    [void]$script:positionBuffer.AppendLine($body)
+    $script:positionDepth = Get-BracketBalance $body
+    if ($script:positionDepth -le 0) { Complete-Positions }
+    return $true
+  }
+  if ($s -match 'No targets matched selector') {
+    [void]$script:positionQueue.Dequeue()
+    if ($script:positionQueue.Count -eq 0) { Write-Positions $script:positionResults }
+    return $true
+  }
+  return $false
+}
+
+# Texts sent to the game are inside JSON: ConvertTo-JsonEscaped (common.ps1) escapes non-ASCII characters as \uXXXX.
+function Send-Announcement([string]$text) { Send-ServerInput ('tellraw @a {"rawtext":[{"text":"' + (ConvertTo-JsonEscaped $text) + '"}]}') }
+
+# --- Welcome message ---
+# Gets the player name from a "Player Spawned: <name> xuid: ..." line (the name can contain spaces); $null if not such a line.
+function Get-SpawnedPlayer([string]$s) {
+  if ($s -match 'Player Spawned:\s*(.+?),?\s+xuid:') { return $Matches[1].Trim() }
+  return $null
+}
+
+# tellraw command for that player only; $null if the message is off or the name cannot be used in the command.
+function Get-WelcomeCommand([string]$name, [int]$count, $settings) {
+  if (-not $settings -or -not $settings.WelcomeEnabled) { return $null }
+  if ([string]::IsNullOrWhiteSpace($name) -or $name.IndexOfAny([char[]]@([char]34, [char]92, [char]13, [char]10)) -ge 0) { return $null }
+  $template = [string]$settings.WelcomeText
+  # The default text (either language) is sent in the current language; the user's own text as is.
+  if (-not $template -or $template -ceq $DefaultWelcome -or $template -ceq $DefaultWelcomeEn) { $template = Get-DefaultWelcome }
+  $text = $template.Replace('{ad}', $name).Replace('{sayi}', [string]$count)
+  return ('tellraw "' + $name + '" {"rawtext":[{"text":"' + (ConvertTo-JsonEscaped ('§e' + $text)) + '"}]}')
+}
+
+function Send-Welcome([string]$name) {
+  if (-not $name -or $script:matched.Contains($name)) { return }   # once per session
+  $count = $playerDetails.Count
+  if (-not $playerDetails.Contains($name)) { $count++ }
+  $command = Get-WelcomeCommand $name $count $script:settings
+  if (-not $command) { return }
+  try {
+    Send-ServerInputRaw $command   # the JSON is not logged
+    [void]$script:matched.Add($name)
+    Write-Log ((Get-LocalizedText 'Hoş geldin mesajı gönderildi: ' 'Welcome message sent: ') + $name)
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: hoş geldin mesajı gönderilemedi: ' 'WARNING: could not send the welcome message: ') + $_.Exception.Message) }
+}
+
+# --- Phone access ---
+# While on, the panel must keep running (phones connect to it). If the panel is not running (e.g. closed by hand) it is started in the background.
+function Start-Panel {
+  try {
+    if (Test-PanelRunning) { return }
+    if (-not (Test-Path -LiteralPath $PanelExe)) { Write-Log (Get-LocalizedText 'WARNING: telefondan erişim açık ama panel programı bulunamadı.' 'WARNING: phone access is on but the panel program was not found.'); return }
+    # Start-Process -WorkingDirectory treats the path as a wildcard (fails if the folder name has [ ]); ProcessStartInfo takes
+    # the path as is. UseShellExecute: starts separately like Start-Process and inherits none of this process's handles.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo($PanelExe)
+    $psi.Arguments = '--no-browser'
+    $psi.WorkingDirectory = $AppDir
+    $psi.UseShellExecute = $true
+    $panel = [System.Diagnostics.Process]::Start($psi)
+    if ($panel) { $panel.Dispose() }
+    Write-Log (Get-LocalizedText 'Telefondan erişim açık: panel arka planda başlatıldı.' 'Phone access is on: the panel was started in the background.')
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: panel başlatılamadı: ' 'WARNING: could not start the panel: ') + $_.Exception.Message) }
+}
+
+# --- Online play (playit.gg) ---
+# playitd runs only while the server is ready ("Server started.") and InternetEnabled is on; it is stopped before 'stop'
+# is sent to the server. Everything here is error-isolated: a problem on the internet side becomes Internet.Status 'error' and a log
+# line; it never affects the server, the shutdown, the backup or the restoring of the power settings.
+# The server never reads the secret key: playitd only gets the path of the file. HTTPS work is done only in the
+# internet.ps1 -Operation Tunnel subprocess; the main loop only does time-limited IPC (at most ~4 s).
+
+function New-InternetStatus { [ordered]@{ Status = 'off'; Address = $null; Port = $InternetPort; Message = $null; WebsiteLink = $null } }
+
+# Updates the Internet record in status.json; writes the file only if a value changed.
+function Set-InternetStatus([string]$statusName, $address = $null, $message = $null, $website = $null) {
+  try {
+    if (-not $status) { return }
+    $i = $status.Internet
+    if ($null -eq $i) { $i = New-InternetStatus; $status.Internet = $i }
+    if ([string]$i.Status -ceq $statusName -and [string]$i.Address -ceq [string]$address -and [string]$i.Message -ceq [string]$message -and [string]$i.WebsiteLink -ceq [string]$website) { return }
+    $i.Status = $statusName
+    $i.Address = $address
+    $i.Message = $message
+    $i.WebsiteLink = $website
+    Write-Status $status
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: status.json yazılamadı: ' 'WARNING: could not write status.json: ') + $_.Exception.Message) }
+}
+
+# Can playitd be started? $null if so, otherwise the reason to show the user.
+function Get-InternetBlocker {
+  if (-not $script:internetLoaded) { return (Get-LocalizedText 'İnternetten katılım bileşeni (internet.ps1) yüklenemedi; uygulamayı yeniden kurun.' 'The online play component (internet.ps1) could not be loaded; reinstall the app.') }
+  if (-not (Test-Path -LiteralPath $PlayitExe) -or -not (Test-Path -LiteralPath $PlayitToml)) { return (Get-InternetText 'setup') }
+  # The panel checks too; server.properties is checked again here (in case it changed since): the server is not opened to
+  # the internet while the allowlist is off.
+  if ((Read-ServerProperty 'allow-list') -cne 'true') { return (Get-LocalizedText "İnternetten katılım için önce 'İzinli oyuncular' listesini açın ve en az bir oyuncu ekleyin." "To use online play, first turn on the allowlist and add at least one player.") }
+  return (Test-Transport)
+}
+
+# Windows helpers needed only in this process (C# 5, compiled once):
+#  - BedrockServerPanel.JobObject: Job Object that ties playitd to this process's lifetime (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+#  - BedrockServerPanel.SessionEnd: hidden window that is notified when Windows shuts down / the user signs out (on its own thread).
+#    A process with a hidden console and user32 loaded does not get shutdown events through SetConsoleCtrlHandler; it gets the window
+#    messages (WM_QUERYENDSESSION / WM_ENDSESSION). Then the power settings are restored first (milliseconds), and 'stop' is
+#    sent to the server and it is given at most 8 s to stop. Does not touch PowerShell code (runs on another thread).
+function Initialize-HelperTypes {
+  if ('BedrockServerPanel.SessionEnd' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+namespace BedrockServerPanel {
+  public static class JobObject {
+    [StructLayout(LayoutKind.Sequential)]
+    struct BasicLimits {
+      public long PerProcessUserTimeLimit; public long PerJobUserTimeLimit; public uint LimitFlags;
+      public UIntPtr MinimumWorkingSetSize; public UIntPtr MaximumWorkingSetSize; public uint ActiveProcessLimit;
+      public UIntPtr Affinity; public uint PriorityClass; public uint SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct IoCounters { public ulong A, B, C, D, E, F; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ExtendedLimits {
+      public BasicLimits Basic; public IoCounters Io; public UIntPtr ProcessMemoryLimit; public UIntPtr JobMemoryLimit;
+      public UIntPtr PeakProcessMemoryUsed; public UIntPtr PeakJobMemoryUsed;
+    }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr j, int infoClass, ref ExtendedLimits info, uint size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr process);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+    // Attributes NULL: the handle is not inheritable; the server and tunnel subprocesses cannot inherit it and keep the job open. The handle
+    // is deliberately never closed: when this process ends, Windows closes it and ends the processes in the job.
+    public static IntPtr Create() {
+      IntPtr j = CreateJobObject(IntPtr.Zero, null);
+      if (j == IntPtr.Zero) throw new Win32Exception();
+      ExtendedLimits g = new ExtendedLimits();
+      g.Basic.LimitFlags = 0x2000;   // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+      if (!SetInformationJobObject(j, 9, ref g, (uint)Marshal.SizeOf(typeof(ExtendedLimits)))) {
+        int e = Marshal.GetLastWin32Error();
+        CloseHandle(j);
+        throw new Win32Exception(e);
+      }
+      return j;
+    }
+    public static void Assign(IntPtr j, IntPtr process) {
+      if (!AssignProcessToJobObject(j, process)) throw new Win32Exception();
+    }
+  }
+
+  public static class SessionEnd {
+    delegate IntPtr WindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WNDCLASS {
+      public uint style; public WindowProc lpfnWndProc; public int cbClsExtra; public int cbWndExtra;
+      public IntPtr hInstance; public IntPtr hIcon; public IntPtr hCursor; public IntPtr hbrBackground;
+      public string lpszMenuName; public string lpszClassName;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int x; public int y; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern ushort RegisterClassW(ref WNDCLASS wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowExW(uint exStyle, string className, string name, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] static extern IntPtr DefWindowProcW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMessageW(out MSG m, IntPtr h, uint first, uint last);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref MSG m);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool ShutdownBlockReasonCreate(IntPtr h, string reason);
+    [DllImport("user32.dll")] static extern bool ShutdownBlockReasonDestroy(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandleW(IntPtr name);
+    [DllImport("kernel32.dll")] static extern bool SetProcessShutdownParameters(uint level, uint flags);
+    [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid plan);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, ref Guid plan, ref Guid subgroup, ref Guid setting, uint value);
+
+    static WindowProc wndProc;   // called from native code: the delegate must not be collected
+    static readonly object sync = new object();
+    static readonly List<string> events = new List<string>();
+    static bool hasLid, hasPlan;
+    static Guid lidPlan, lidSubgroup, lidSetting, previousPlan;
+    static uint previousLidAc;
+    static Process server;
+    static Stream serverInput;
+    static volatile bool ending;
+    public static IntPtr Window;
+    public static int WaitMs = 8000;
+    public static string Reason = "Minecraft sunucusu kapatılıyor; dünya kaydediliyor.";
+
+    public static bool Ending { get { return ending; } }
+    public static string[] Events { get { lock (sync) { return events.ToArray(); } } }
+    static void Event(string s) { lock (sync) { events.Add(s); } }
+
+    // Creates the window on its own thread and handles its messages. At shutdown this process is notified before the
+    // processes at the default level (the server included).
+    public static bool Start(string className) {
+      if (Window != IntPtr.Zero) return true;
+      try { SetProcessShutdownParameters(0x3FF, 0); } catch { }
+      ManualResetEvent ready = new ManualResetEvent(false);
+      Thread t = new Thread(delegate() {
+        try {
+          wndProc = new WindowProc(HandleMessage);
+          WNDCLASS wc = new WNDCLASS();
+          wc.lpfnWndProc = wndProc;
+          wc.hInstance = GetModuleHandleW(IntPtr.Zero);
+          wc.lpszClassName = className;
+          RegisterClassW(ref wc);
+          Window = CreateWindowExW(0, className, "Bedrock Server Panel", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+        } catch { Window = IntPtr.Zero; }
+        ready.Set();
+        if (Window == IntPtr.Zero) return;
+        MSG m;
+        while (GetMessageW(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessageW(ref m); }
+      });
+      t.IsBackground = true;
+      t.SetApartmentState(ApartmentState.STA);
+      t.Start();
+      ready.WaitOne(5000);
+      return Window != IntPtr.Zero;
+    }
+
+    // Power settings to restore at shutdown: the lid action (none if lidAc < 0) and the previous plan (none if empty).
+    public static void SavePowerState(Guid plan, Guid subgroup, Guid setting, long lidAc, string previous) {
+      lock (sync) {
+        lidPlan = plan; lidSubgroup = subgroup; lidSetting = setting;
+        hasLid = lidAc >= 0 && lidAc <= uint.MaxValue;
+        previousLidAc = hasLid ? (uint)lidAc : 0;
+        Guid g;
+        hasPlan = Guid.TryParse(previous, out g);
+        previousPlan = g;
+      }
+    }
+
+    public static void SetServer(Process p) {
+      lock (sync) { server = p; serverInput = p.StandardInput.BaseStream; }
+    }
+
+    static IntPtr HandleMessage(IntPtr h, uint m, IntPtr w, IntPtr l) {
+      try {
+        if (m == 0x0011) {   // WM_QUERYENDSESSION: shutdown is not blocked; if it takes long, the reason is shown
+          Event("query");
+          try { ShutdownBlockReasonCreate(h, Reason); } catch { }
+          return new IntPtr(1);
+        }
+        if (m == 0x0016) {   // WM_ENDSESSION
+          if (w != IntPtr.Zero) StopServer(); else Event("cancel");
+          try { ShutdownBlockReasonDestroy(h); } catch { }
+          return IntPtr.Zero;
+        }
+      } catch { }
+      return DefWindowProcW(h, m, w, l);
+    }
+
+    static void StopServer() {
+      ending = true;
+      Event("end");
+      bool useLid, usePlan; Guid p, a, s, o; uint k; Process serverProcess; Stream g;
+      lock (sync) { useLid = hasLid; usePlan = hasPlan; p = lidPlan; a = lidSubgroup; s = lidSetting; o = previousPlan; k = previousLidAc; serverProcess = server; g = serverInput; }
+      if (useLid) { try { uint r = PowerWriteACValueIndex(IntPtr.Zero, ref p, ref a, ref s, k); Event(r == 0 ? "lid" : "lid-error " + r); } catch (Exception e) { Event("lid-error " + e.Message); } }
+      if (usePlan) { try { uint r = PowerSetActiveScheme(IntPtr.Zero, ref o); Event(r == 0 ? "plan" : "plan-error " + r); } catch (Exception e) { Event("plan-error " + e.Message); } }
+      if (!useLid && !usePlan) Event("power-none");
+      if (serverProcess == null || g == null) { Event("server-none"); return; }
+      try {
+        if (serverProcess.HasExited) { Event("server-off"); return; }
+        byte[] b = Encoding.UTF8.GetBytes("stop\n");
+        g.Write(b, 0, b.Length);
+        g.Flush();
+        Event("stop");
+        Event(serverProcess.WaitForExit(WaitMs) ? "server-stopped" : "server-not-stopped");
+      } catch (Exception e) { Event("server-error " + e.Message); }
+    }
+  }
+}
+'@
+}
+
+# Is Windows shutting down / the user signing out (did the hidden window get WM_ENDSESSION)?
+function Test-SessionEnding {
+  if (-not $script:sessionEnd) { return $false }
+  try { return [bool][BedrockServerPanel.SessionEnd]::Ending } catch { return $false }
+}
+
+function Get-PlayitStartInfo {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo($PlayitExe)
+  # The secret key is in the file, not on the command line. The paths are file paths (they do not end with a backslash).
+  $psi.Arguments = '--secret-path "' + $PlayitToml + '" --socket-path \\.\pipe\' + $PlayitPipeName + ' --log-path "' + $PlayitLogFile + '"'
+  $psi.WorkingDirectory = $InternetDataDir
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardError = $true
+  $psi.StandardErrorEncoding = $utf8
+  $psi.EnvironmentVariables['API_BASE'] = 'https://api.playit.gg'   # so that a .env in the working folder cannot change the address
+  return $psi
+}
+
+function Start-PlayitProcess {
+  $s = [System.Diagnostics.Process]::Start((Get-PlayitStartInfo))
+  try { $s.StandardInput.Close() } catch { }
+  # Tied to this process: if the management process ends unexpectedly (Task Manager, crash), Windows also stops playitd,
+  # so the tunnel is not left open without an owner. Best effort: if it fails, playitd still runs (the next start cleans up the leftover).
+  try {
+    Initialize-HelperTypes
+    if ($null -eq $script:jobObject) { $script:jobObject = [BedrockServerPanel.JobObject]::Create() }
+    [BedrockServerPanel.JobObject]::Assign($script:jobObject, $s.Handle)
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: playit aracı yönetim sürecine bağlanamadı: ' 'WARNING: could not tie the playit agent to the management process: ') + $_.Exception.Message) }
+  return $s
+}
+
+function Start-TunnelProcess {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo((Join-Path $PSHOME 'powershell.exe'))
+  $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $InternetScript + '" -Operation Tunnel'
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $AppDir
+  return [System.Diagnostics.Process]::Start($psi)
+}
+
+# Writes the lines of playitd's error output to the server log with the "[playit] " prefix (without waiting; waits briefly if asked).
+function Read-PlayitStderr([int]$waitMs = 0) {
+  try {
+    $end = (Get-Date).AddMilliseconds($waitMs)
+    while ($script:playitError) {
+      $g = $script:playitError
+      if (-not $g.IsCompleted) {
+        $remaining = [int]($end - (Get-Date)).TotalMilliseconds
+        if ($remaining -le 0 -or -not $g.Wait($remaining)) { return }
+      }
+      $s = $g.Result
+      if ($null -eq $s) { $script:playitError = $null; return }
+      if ($script:writer) { $script:writer.WriteLine('[playit] ' + $s) }
+      $script:playitError = $script:playitStderr.ReadLineAsync()
+    }
+  } catch { $script:playitError = $null }
+}
+
+function Test-TunnelProcessRunning { return [bool]($script:tunnelProcess -and -not $script:tunnelProcess.HasExited) }
+
+function Stop-TunnelProcess {
+  $t = $script:tunnelProcess
+  $script:tunnelProcess = $null
+  $script:toVerifyTunnel = $null
+  if (-not $t) { return }
+  try { if (-not $t.HasExited) { $t.Kill(); [void]$t.WaitForExit(3000) } } catch { }
+  try { $t.Dispose() } catch { }
+}
+
+# Stops playitd processes left over from this installation (e.g. from a crashed session); found by path.
+function Clear-PlayitLeftovers {
+  try {
+    $n = 0
+    if ($script:internetLoaded) { $n = Stop-PlayitLeftovers 5000 }
+    else {
+      $list = @(Get-PlayitProcesses)
+      foreach ($s in $list) { try { $s.Kill(); [void]$s.WaitForExit(3000) } catch { } }
+      $n = $list.Count
+    }
+    if ($n -gt 0) { Write-Log ((Get-LocalizedText 'Önceden kalan playit aracı kapatıldı ({0} süreç).' 'Closed a leftover playit agent ({0} process(es)).') -f $n) }
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: kalan playit aracı kapatılamadı: ' 'WARNING: could not close the leftover playit agent: ') + $_.Exception.Message) }
+}
+
+function ConvertTo-IsoTime($s) {
+  if ([string]::IsNullOrEmpty([string]$s)) { return $null }
+  $z = [datetime]::MinValue
+  if ([datetime]::TryParseExact([string]$s, 's', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$z)) { return $z }
+  return $null
+}
+
+function Get-TunnelSiteLink($inner, [bool]$always = $false) {
+  if (-not $inner.WebsiteRequired -and -not $always) { return $null }
+  $id = [string]$script:internetAgentId
+  if (-not $id) { $id = [string]$inner.AgentId }
+  $address = 'https://playit.gg/account/setup/new-tunnel'
+  if ($id -match '^[0-9A-Fa-f-]{1,64}$') { $address += '?agent_id=' + $id }
+  return $address
+}
+
+function Start-Internet {
+  try {
+    if ($script:playit) { return }
+    $block = Get-InternetBlocker
+    if ($block) {
+      if ($status -and $status.Internet -and [string]$status.Internet.Message -cne $block) { Write-Log ((Get-LocalizedText 'İnternetten katılım başlatılamadı: ' 'Could not start online play: ') + $block) }
+      Set-InternetStatus 'error' $null $block
+      return
+    }
+    Clear-PlayitLeftovers
+    if (Test-PlayitPipe) {
+      # The pipe (per-user name) is still held by another playitd: a new one would exit with "Another instance is already running".
+      $block = Get-LocalizedText "Başka bir kurulumdan kalan playit aracı çalışıyor; bilgisayarı yeniden başlatın ya da Görev Yöneticisi'nden playitd'yi kapatın." 'A playit agent left over from another installation is running; restart the computer or end playitd in Task Manager.'
+      if ($status -and $status.Internet -and [string]$status.Internet.Message -cne $block) { Write-Log ((Get-LocalizedText 'İnternetten katılım başlatılamadı: ' 'Could not start online play: ') + $block) }
+      Set-InternetStatus 'error' $null $block
+      return
+    }
+    if (-not (Test-Path -LiteralPath $InternetLogsDir)) { New-Item -ItemType Directory -Path $InternetLogsDir -Force | Out-Null }
+    Write-Log (Get-LocalizedText 'İnternetten katılım başlatılıyor (playit).' 'Starting online play (playit).')
+    $s = Start-PlayitProcess
+    $script:playit = $s
+    $script:playitStart = Get-Date
+    $script:playitLastIpc = $null
+    $script:playitAgainTime = $null
+    $script:internetLastPoll = Get-Date
+    $script:playitStderr = $null
+    $script:playitError = $null
+    try { $script:playitStderr = $s.StandardError; $script:playitError = $script:playitStderr.ReadLineAsync() } catch { $script:playitStderr = $null; $script:playitError = $null }
+    Set-InternetStatus 'connecting' $null (Get-LocalizedText "playit.gg'ye bağlanılıyor…" 'Connecting to playit.gg…')
+  } catch {
+    Write-Log ((Get-LocalizedText 'ERROR: internetten katılım başlatılamadı: ' 'ERROR: could not start online play: ') + $_.Exception.Message)
+    Set-InternetStatus 'error' $null (Get-LocalizedText 'İnternetten katılım başlatılamadı. Ayrıntı sunucu logunda.' 'Could not start online play. See the server log for details.')
+  }
+}
+
+# Stops playitd (IPC 'stop', wait at most 10 s, then kill) and stops the tunnel subprocess.
+# Can be called more than once; never throws; at the end Internet.Status is 'off'.
+function Stop-Internet {
+  try { Stop-TunnelProcess } catch { }
+  $s = $script:playit
+  $script:playit = $null
+  $script:playitAgainTime = $null
+  if ($s) {
+    try {
+      if (-not $s.HasExited) {
+        if ($script:internetLoaded) { [void](Invoke-PlayitIpc 'stop') }
+        if (-not $s.WaitForExit(10000)) { try { $s.Kill() } catch { }; [void]$s.WaitForExit(5000) }
+        Write-Log (Get-LocalizedText 'playit aracı kapatıldı.' 'playit agent stopped.')
+      }
+      Read-PlayitStderr 500
+    } catch { Write-Log ((Get-LocalizedText 'WARNING: playit aracı kapatılırken sorun: ' 'WARNING: problem while stopping the playit agent: ') + $_.Exception.Message) }
+    finally {
+      $script:playitError = $null
+      $script:playitStderr = $null
+      try { $s.Dispose() } catch { }
+    }
+  }
+  Clear-PlayitLeftovers   # a playitd that did not stop or was left over is found by path and stopped
+  $script:lastAddress = $null
+  Set-InternetStatus 'off'
+}
+
+# InternetEnabled changed (5-second settings refresh): start if turned on and the server is ready, stop if turned off.
+function Sync-InternetSetting {
+  try {
+    if ($script:settings.InternetEnabled) {
+      Write-Log (Get-LocalizedText 'İnternetten katılım açıldı.' 'Online play turned on.')
+      $script:playitAgainCount = 0
+      if ($status -and $status.Status -eq 'running' -and -not $shutdown) { Start-Internet }
+    } else {
+      Stop-Internet
+      Write-Log (Get-LocalizedText 'İnternetten katılım kapatıldı.' 'Online play turned off.')
+    }
+  } catch { Write-Log ((Get-LocalizedText 'ERROR (internetten katılım): ' 'ERROR (online play): ') + $_.Exception.Message) }
+}
+
+# Handles a finished or too-long-running tunnel subprocess.
+function Update-TunnelProcess([datetime]$now) {
+  $t = $script:tunnelProcess
+  if (-not $t) { return }
+  if (-not $t.HasExited) {
+    if ($script:tunnelStart -and ($now - $script:tunnelStart).TotalMinutes -ge 5) {
+      Write-Log (Get-LocalizedText 'WARNING: tünel denetimi 5 dakikada bitmedi; durduruldu.' 'WARNING: the tunnel check did not finish within 5 minutes; it was stopped.')
+      Stop-TunnelProcess
+      Set-InternetStatus 'error' $null (Get-InternetText 'network')
+    }
+    return
+  }
+  $code = $null
+  try { $code = $t.ExitCode } catch { }
+  $script:tunnelProcess = $null
+  try { $t.Dispose() } catch { }
+  # If a tunnel found only by its target was checked: if the subprocess (which looks for a nethernet tunnel) did not save the same
+  # id, that tunnel is not ours (e.g. created on the website with another type); it is not used again.
+  $checked = $script:toVerifyTunnel
+  $script:toVerifyTunnel = $null
+  if ($checked) {
+    $verified = $false
+    if ($code -eq 0) { try { $verified = [string](Read-InternetState).TunnelId -ieq $checked } catch { } }
+    if ($verified) { Write-Log (Get-LocalizedText 'Tünel doğrulandı.' 'Tunnel verified.') }
+    else { [void]$script:rejectedTunnels.Add($checked); Write-Log (Get-LocalizedText 'WARNING: playit.gg hesabındaki tünel bu sunucuya uygun değil ya da doğrulanamadı; kullanılmayacak.' 'WARNING: the tunnel in the playit.gg account does not fit this server or could not be verified; it will not be used.') }
+  }
+  if ($code -eq 0) { Write-Log (Get-LocalizedText 'Tünel hazır; adres bekleniyor.' 'Tunnel ready; waiting for the address.'); return }
+  # The subprocess writes its result to internet.json; an old record does not count as the result of this attempt.
+  $inner = Read-InternetState
+  $lastAttempt = ConvertTo-IsoTime $inner.LastAttempt
+  $message = Get-LocalizedText 'Tünel hazırlanamadı; biraz sonra yeniden denenecek.' 'Could not set up the tunnel; will try again shortly.'
+  if ($inner.RejectionMessage -and $lastAttempt -and $script:tunnelStart -and $lastAttempt -ge $script:tunnelStart.AddSeconds(-2)) { $message = [string]$inner.RejectionMessage }
+  if ($code -eq 2) {
+    Write-Log ((Get-LocalizedText 'Tünel oluşturulamadı: ' 'Could not create the tunnel: ') + $message)
+    Set-InternetStatus 'error' $null $message (Get-TunnelSiteLink $inner)
+  } else {
+    Write-Log (((Get-LocalizedText 'WARNING: tünel hazırlanamadı (çıkış kodu {0}): ' 'WARNING: could not set up the tunnel (exit code {0}): ') -f $code) + $message)
+    Set-InternetStatus 'error' $null $message
+  }
+}
+
+# No tunnel: it is found or created by the internet.ps1 -Operation Tunnel subprocess (one at a time; at most once a
+# minute; if playit.gg rejected, not retried for 30 minutes unless "Try again" is pressed).
+function Test-TunnelNeeded($inner, [datetime]$now) {
+  if (Test-TunnelProcessRunning) { Set-InternetStatus 'connecting' $null (Get-LocalizedText 'Tünel oluşturuluyor…' 'Creating the tunnel…'); return }
+  $rejectedAt = ConvertTo-IsoTime $inner.Rejected
+  if (-not $script:tunnelForce -and $rejectedAt -and $rejectedAt -le $now -and ($now - $rejectedAt).TotalMinutes -lt 30) {
+    $message = Get-LocalizedText 'Tünel hazırlanamadı; biraz sonra yeniden denenecek.' 'Could not set up the tunnel; will try again shortly.'
+    if ($inner.RejectionMessage) { $message = [string]$inner.RejectionMessage }
+    Set-InternetStatus 'error' $null $message (Get-TunnelSiteLink $inner)
+    return
+  }
+  if ($script:tunnelLastAttempt -and ($now - $script:tunnelLastAttempt).TotalSeconds -lt 60) {
+    if ([string]$status.Internet.Status -ne 'error') { Set-InternetStatus 'connecting' $null (Get-LocalizedText 'Tünel hazırlanıyor…' 'Preparing the tunnel…') }
+    return
+  }
+  $script:tunnelLastAttempt = $now
+  $script:tunnelForce = $false
+  $script:tunnelStart = $now
+  $script:tunnelProcess = Start-TunnelProcess
+  Write-Log (Get-LocalizedText 'Tünel denetleniyor (playit.gg).' 'Checking the tunnel (playit.gg).')
+  Set-InternetStatus 'connecting' $null (Get-LocalizedText 'Tünel oluşturuluyor…' 'Creating the tunnel…')
+}
+
+# While playitd is 'running', reflects the tunnel state into status.json.
+function Update-TunnelStatus($playitState, [datetime]$now) {
+  # Safety: if any tunnel in the account points to the management panel, the panel would be open to the internet; playit is stopped.
+  foreach ($x in @($playitState.Tunnels | Where-Object { $_ -and $_ -isnot [string] })) {
+    if ([string]$x.destination -match ('(^|[^0-9])' + $PanelPort + '([^0-9]|$)')) {
+      Write-Log (Get-LocalizedText 'WARNING: playit.gg hesabındaki bir tünel yönetim paneline yönlendiriyor; playit aracı durduruldu.' 'WARNING: a tunnel in the playit.gg account points to the management panel; the playit agent was stopped.')
+      Stop-Internet
+      Set-InternetStatus 'error' $null ((Get-LocalizedText "playit.gg hesabınızdaki bir tünel bu bilgisayarın yönetim paneline (bağlantı noktası {0}) yönlendiriyor; bu, paneli internete açar. Güvenlik için internetten katılım durduruldu. O tüneli playit.gg/account/tunnels sayfasından silin ya da düzeltin, sonra 'Yeniden dene'ye basın." "A tunnel in your playit.gg account points to this computer's management panel (port {0}), which would expose the panel to the internet. Online play was stopped for safety. Delete or fix that tunnel at playit.gg/account/tunnels, then press 'Try again'.") -f $PanelPort)
+      return
+    }
+  }
+  $port = Get-ServerPort
+  $inner = Read-InternetState
+  $t = Select-Tunnel $playitState.Tunnels $inner.TunnelId $port
+  if ($t -and (-not $inner.TunnelId -or [string]$t.id -ine [string]$inner.TunnelId)) {
+    # Found only by its target: its type (Bedrock Dedicated Server) is not verified yet; the tunnel subprocess checks it.
+    $identity = [string]$t.id
+    $b = Select-PendingTunnel $playitState.Pending $inner.TunnelId
+    if ($b) { Set-InternetStatus 'connecting' $null ((Get-LocalizedText 'Tünel hazırlanıyor: ' 'Preparing the tunnel: ') + [string]$b.status_msg); return }
+    if (-not $identity -or $script:rejectedTunnels.Contains($identity)) {
+      Set-InternetStatus 'error' $null ((Get-LocalizedText "playit.gg'deki tünel bu sunucuya uygun değil ya da doğrulanamadı. " 'The tunnel on playit.gg does not fit this server or could not be verified. ') + (Get-InternetText 'site')) (Get-TunnelSiteLink $inner $true)
+      return
+    }
+    if (-not (Test-TunnelProcessRunning) -and -not ($script:tunnelLastAttempt -and ($now - $script:tunnelLastAttempt).TotalSeconds -lt 60)) {
+      # The 30-minute rejection wait does not apply here: a tunnel created correctly on the website should show up within seconds.
+      $script:tunnelLastAttempt = $now
+      $script:tunnelForce = $false
+      $script:tunnelStart = $now
+      $script:tunnelProcess = Start-TunnelProcess
+      $script:toVerifyTunnel = $identity
+      Write-Log (Get-LocalizedText 'Tünel türü denetleniyor (playit.gg).' 'Checking the tunnel type (playit.gg).')
+    }
+    Set-InternetStatus 'connecting' $null (Get-LocalizedText 'Tünel denetleniyor…' 'Checking the tunnel…')
+    return
+  }
+  if ($t) {
+    if ($t.is_disabled -eq $true) {
+      $reason = [string]$t.disabled_reason
+      if (-not $reason) { $reason = Get-LocalizedText 'neden bildirilmedi' 'no reason given' }
+      Set-InternetStatus 'error' $null ((Get-LocalizedText 'playit.gg tüneli devre dışı: ' 'The playit.gg tunnel is disabled: ') + $reason)
+      return
+    }
+    $address = Get-PlayerAddress $t.display_address
+    if (-not $address) { Set-InternetStatus 'connecting' $null (Get-LocalizedText 'Tünel hazırlanıyor…' 'Preparing the tunnel…'); return }
+    $script:tunnelForce = $false
+    $message = Select-PlayitNotice $playitState.Warnings
+    $target = [string]$t.destination
+    if ($target -match ':(\d+)$' -and [int]$Matches[1] -ne $port) {
+      $message = (Get-LocalizedText 'Tünelin yerel bağlantı noktası ({0}) sunucununkiyle ({1}) aynı değil; playit.gg''de tüneli düzenleyin.' 'The tunnel''s local port ({0}) does not match the server''s ({1}); edit the tunnel on playit.gg.') -f $Matches[1], $port
+    }
+    Set-InternetStatus 'on' $address $message
+    if ($script:lastAddress -cne $address) {
+      $script:lastAddress = $address
+      Write-Log ((Get-LocalizedText 'İnternetten katılım açık: {0} (bağlantı noktası {1}).' 'Online play is on: {0} (port {1}).') -f $address, $InternetPort)
+    }
+    # Last address (the panel shows it while the server is off); not written while the tunnel subprocess writes internet.json.
+    if ([string]$inner.LastAddress -cne $address -and -not (Test-TunnelProcessRunning)) {
+      $inner.LastAddress = $address
+      $inner.LastAddressTime = $now.ToString('s')
+      try { Write-InternetState $inner } catch { Write-Log ((Get-LocalizedText 'WARNING: internet.json yazılamadı: ' 'WARNING: could not write internet.json: ') + $_.Exception.Message) }
+    }
+    return
+  }
+  $b = Select-PendingTunnel $playitState.Pending $inner.TunnelId
+  if ($b) { Set-InternetStatus 'connecting' $null ((Get-LocalizedText 'Tünel hazırlanıyor: ' 'Preparing the tunnel: ') + [string]$b.status_msg); return }
+  Test-TunnelNeeded $inner $now
+}
+
+# Called from the main loop on every pass; does the real work at most every 5 seconds.
+function Invoke-InternetPoll([bool]$force = $false) {
+  try {
+    Read-PlayitStderr
+    $now = Get-Date
+    if (-not $force -and ($now - $script:internetLastPoll).TotalSeconds -lt 5) { return }
+    $script:internetLastPoll = $now
+    if (-not $script:settings.InternetEnabled -or -not $status -or $status.Status -ne 'running' -or $shutdown) { return }
+    if (-not $script:playit) {
+      if ($script:playitAgainTime) {
+        if ($now -ge $script:playitAgainTime) {
+          $script:playitAgainTime = $null
+          $script:playitAgainCount++
+          Write-Log ((Get-LocalizedText 'playit aracı yeniden başlatılıyor ({0}/3).' 'Restarting the playit agent ({0}/3).') -f $script:playitAgainCount)
+          Start-Internet
+        }
+      } elseif ([string]$status.Internet.Status -eq 'off') {
+        Start-Internet
+      }
+      return
+    }
+    $s = $script:playit
+    if ($s.HasExited) {
+      # 'Unlink' first turns InternetEnabled off, then stops playitd: then this is an expected exit.
+      Update-ManagementSettings
+      if (-not $script:settings.InternetEnabled -or -not $script:playit) { return }
+      Read-PlayitStderr 500
+      $code = $null
+      try { $code = $s.ExitCode } catch { }
+      $script:playit = $null
+      $script:playitError = $null
+      $script:playitStderr = $null
+      try { $s.Dispose() } catch { }
+      Stop-TunnelProcess
+      $message = (Get-LocalizedText 'playit aracı beklenmedik şekilde kapandı (çıkış kodu {0}).' 'The playit agent stopped unexpectedly (exit code {0}).') -f $code
+      Write-Log ('WARNING: ' + $message)
+      if ($script:playitAgainCount -lt 3) {
+        $script:playitAgainTime = $now.AddSeconds(30)
+        Write-Log (Get-LocalizedText 'playit aracı 30 saniye sonra yeniden başlatılacak.' 'The playit agent will be restarted in 30 seconds.')
+      }
+      $script:lastAddress = $null
+      Set-InternetStatus 'error' $null $message
+      return
+    }
+    Update-TunnelProcess $now
+    $playitState = Get-PlayitState
+    if ($null -eq $playitState) {
+      $ref = $script:playitLastIpc
+      if (-not $ref) { $ref = $script:playitStart }
+      if ($ref -and ($now - $ref).TotalSeconds -ge 60) { Set-InternetStatus 'error' $null (Get-LocalizedText 'playit aracına bağlanılamadı.' 'Could not connect to the playit agent.') }
+      return
+    }
+    $script:playitLastIpc = $now
+    if ($playitState.AgentId) { $script:internetAgentId = [string]$playitState.AgentId }
+    switch ([string]$playitState.Status) {
+      'running' { Update-TunnelStatus $playitState $now }
+      'disabled_over_limit' { Set-InternetStatus 'error' $null (Get-InternetText 'limit') }
+      'error' { Set-InternetStatus 'error' $null (Get-LocalizedText "playit.gg'ye bağlanılamadı; playit aracı kendiliğinden yeniden deniyor. İnternet bağlantısını denetleyin." 'Could not connect to playit.gg; the playit agent keeps retrying on its own. Check your internet connection.') }
+      'ipc_error' { Set-InternetStatus 'error' $null (Get-LocalizedText 'playit aracı beklenmedik bir yanıt verdi.' 'The playit agent gave an unexpected response.') }
+      { $_ -eq 'has_invalid_secret' -or $_ -eq 'waiting_for_secret' } {
+        # The key file exists but a key is awaited: the key was rejected or the agent was removed from the playit.gg account.
+        $m = Get-InternetText 'invalid'
+        Write-Log ('WARNING: ' + $m)
+        Stop-Internet
+        Set-InternetStatus 'error' $null $m
+      }
+      default { Set-InternetStatus 'connecting' $null (Get-LocalizedText "playit.gg'ye bağlanılıyor…" 'Connecting to playit.gg…') }
+    }
+  } catch {
+    Write-Log ((Get-LocalizedText 'ERROR (internetten katılım): ' 'ERROR (online play): ') + $_.Exception.Message)
+    Set-InternetStatus 'error' $null (Get-LocalizedText 'İnternetten katılımda beklenmedik bir sorun oluştu. Ayrıntı sunucu logunda.' 'Something unexpected went wrong with online play. See the server log for details.')
+  }
+}
+
+# The panel's "Try again" request (__INTERNET_RETRY__): clears the waits and re-evaluates at once.
+function Reset-InternetRetry {
+  try {
+    if (-not $script:settings.InternetEnabled -or -not $status -or $status.Status -ne 'running' -or $shutdown) { return }
+    Write-Log (Get-LocalizedText 'İnternetten katılım yeniden deneniyor.' 'Retrying online play.')
+    $script:tunnelForce = $true
+    $script:tunnelLastAttempt = $null
+    $script:rejectedTunnels.Clear()
+    # The 30-minute rejection wait is cleared (so a temporary error does not start it again); not touched while the subprocess writes.
+    if ($script:internetLoaded -and -not (Test-TunnelProcessRunning)) {
+      $inner = Read-InternetState
+      if ($inner.Rejected) {
+        $inner.Rejected = $null
+        try { Write-InternetState $inner } catch { Write-Log ((Get-LocalizedText 'WARNING: internet.json yazılamadı: ' 'WARNING: could not write internet.json: ') + $_.Exception.Message) }
+      }
+    }
+    if (-not $script:playit) {
+      $script:playitAgainCount = 0
+      $script:playitAgainTime = $null
+      Start-Internet
+      return
+    }
+    Invoke-InternetPoll $true
+  } catch { Write-Log ((Get-LocalizedText 'ERROR (internetten katılım): ' 'ERROR (online play): ') + $_.Exception.Message) }
+}
+
+function Receive-ServerLine([string]$s) {
+  if ($s -match 'Server started\.') {
+    # If a shutdown was requested while loading: the status stays 'stopping', online play is not started.
+    if ($shutdown) { Write-Log (Get-LocalizedText 'Sunucu hazır oldu ama kapanış sürüyor; internetten katılım başlatılmadı.' 'The server became ready, but it is shutting down; online play was not started.'); return }
+    $status.Status = 'running'
+    $status.Ready = (Get-Date).ToString('s')
+    $script:idleSince = Get-Date
+    [void](Update-AutoShutdownFields)
+    Write-Status $status
+    $ip = (Get-LocalIPs) -join ', '
+    Write-Log ((Get-LocalizedText 'Sunucu hazır. Telefonlardan: Oyna > Arkadaşlar > LAN Oyunları; ya da Sunucular > Sunucu Ekle: ' 'Server ready. On phones: Play > Friends > LAN Games; or Servers > Add Server: ') + $ip + (Get-LocalizedText ', bağlantı noktası 19132.' ', port 19132.'))
+    if ($script:settings.InternetEnabled) { Start-Internet }
+  } elseif ($s -match 'Player connected:\s*(.+?),\s*xuid:\s*(\d*)') {
+    Set-PlayerJoined $Matches[1] $Matches[2]
+  } elseif ($s -match 'Player disconnected:\s*(.+?),\s*xuid') {
+    Set-PlayerLeft $Matches[1]
+  } elseif ($s -match 'Player Spawned:') {
+    Send-Welcome (Get-SpawnedPlayer $s)
+  } elseif ($s -match 'There are (\d+)/(\d+) players online') {
+    $script:listResult = [int]$Matches[1]
+  }
+}
+
+# Automatic = started because nobody was online for the set time. An automatic shutdown is cancelled if someone joins at the last moment;
+# if a manual shutdown is requested meanwhile (ManualRequest), it is no longer cancelled.
+function Start-ServerShutdown([bool]$forceCountdown, [bool]$automatic = $false) {
+  $status.Status = 'stopping'
+  Write-Status $status
+  if (-not $automatic) { Write-Log (Get-LocalizedText 'Kapatma isteği alındı.' 'Shutdown requested.') }
+  $script:listResult = $null
+  Send-ServerInput 'list'
+  @{ Stage = 'list'; Time = Get-Date; ForceCountdown = $forceCountdown; Automatic = $automatic; ManualRequest = $false; Announced = New-Object 'System.Collections.Generic.HashSet[int]'; Forced = $false; End = $null; StopTime = $null; InternetStopped = $false }
+}
+
+function Stop-AutoShutdownCountdown($k) {
+  Write-Log (Get-LocalizedText 'Otomatik kapanış iptal edildi: oyuncu bağlandı.' 'Automatic shutdown cancelled: a player joined.')
+  $k.Stage = 'cancel'   # the main loop drops the shutdown
+  $status.Status = 'running'
+  $script:idleSince = $null
+  [void](Update-AutoShutdownFields)
+  Write-Status $status
+}
+
+function Step-ServerShutdown($k) {
+  $now = Get-Date
+  $cancellable = $k.Automatic -and -not $k.ManualRequest
+  switch ($k.Stage) {
+    'list' {
+      if ($null -ne $script:listResult -or ($now - $k.Time).TotalSeconds -ge 5) {
+        $n = $playerDetails.Count
+        if ($null -ne $script:listResult) { $n = $script:listResult }
+        Write-Log ((Get-LocalizedText 'Çevrimiçi oyuncu: ' 'Players online: ') + $n)
+        if ($cancellable -and ($n -gt 0 -or $playerDetails.Count -gt 0)) {
+          Stop-AutoShutdownCountdown $k
+        } elseif ($n -gt 0 -or $k.ForceCountdown) {
+          $k.Stage = 'countdown'
+          $k.End = $now.AddSeconds(30)
+          Write-Log (Get-LocalizedText '30 saniyelik geri sayım başladı; oyuncular uyarılıyor.' '30-second countdown started; warning the players.')
+        } else { $k.Stage = 'stop' }
+      }
+    }
+    'countdown' {
+      $remaining = [int][math]::Ceiling(($k.End - $now).TotalSeconds)
+      $new = @(30, 20, 10, 5, 4, 3, 2, 1 | Where-Object { $remaining -le $_ -and -not $k.Announced.Contains($_) })
+      if ($new.Count -gt 0) {
+        foreach ($t in $new) { [void]$k.Announced.Add($t) }
+        $t = ($new | Measure-Object -Minimum).Minimum
+        if ($t -ge 10) { Send-Announcement ((Get-LocalizedText '§e[Sunucu]§f {0} saniye sonra kapanacak. Dünya kaydedilecek.' '§e[Server]§f Shutting down in {0} seconds. The world will be saved.') -f $t) }
+        else { Send-Announcement ((Get-LocalizedText '§c[Sunucu]§f ' '§c[Server]§f ') + $t + '...') }
+      }
+      if ($remaining -le 0) {
+        Send-Announcement (Get-LocalizedText '§c[Sunucu]§f Kapanıyor, dünya kaydediliyor. Görüşmek üzere!' '§c[Server]§f Shutting down and saving the world. See you soon!')
+        $k.Stage = 'stop'
+      }
+    }
+    'stop' {
+      if ($cancellable -and $playerDetails.Count -gt 0) {
+        Stop-AutoShutdownCountdown $k   # someone joined after the 'list' answer (on cancel, Invoke-InternetPoll restarts playit)
+      } elseif (-not $k.InternetStopped) {
+        # playit stops before 'stop' is sent to the server (can take a few seconds); the server output is read one more
+        # time and a player who joins meanwhile is checked again above.
+        try { Stop-Internet } catch { }
+        $k.InternetStopped = $true
+      } else {
+        Send-ServerInput 'stop'
+        Write-Log (Get-LocalizedText "'stop' gönderildi; dünya kaydediliyor." "'stop' sent; saving the world.")
+        $k.Stage = 'wait'
+        $k.StopTime = Get-Date   # the time playit takes to stop is not taken from the 120-second save time
+      }
+    }
+    'wait' {
+      if (-not $p.HasExited -and ($now - $k.StopTime).TotalSeconds -ge 120) {
+        Write-Log (Get-LocalizedText 'WARNING: Sunucu 120 saniyede kapanmadı; zorla sonlandırılıyor.' 'WARNING: the server did not stop within 120 seconds; forcing it to close.')
+        try { $p.Kill() } catch { }
+        $k.Forced = $true
+        $k.Stage = 'forced'
+      }
+    }
+  }
+}
+
+try {
+  Initialize-Folders
+  Remove-Item -LiteralPath $HostErrorFile -Force -ErrorAction SilentlyContinue
+  Get-ChildItem -LiteralPath $CommandsDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+  $logPath = Join-Path $LogsDir ('server_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.log')
+  $fs = New-Object System.IO.FileStream($logPath, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]'ReadWrite, Delete')
+  $script:writer = New-Object System.IO.StreamWriter($fs, $utf8)
+  $script:writer.AutoFlush = $true
+  if (-not (Test-Path -LiteralPath $ServerExe)) { throw ((Get-LocalizedText 'Sunucu programı bulunamadı: {0}. Sunucu kurulu değil; Setup.cmd ile kurun.' 'Server program not found: {0}. The server is not installed; install it with Setup.cmd.') -f $ServerExe) }
+  Write-Log ((Get-LocalizedText 'Sunucu başlatılıyor (bedrock_server {0}).' 'Starting the server (bedrock_server {0}).') -f (Get-Item -LiteralPath $ServerExe).VersionInfo.FileVersion)
+
+  if ((Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Yönetim süreci olmadan çalışan bir bedrock_server.exe var. Önce "Sunucuyu Kapat"ı çalıştırın.' 'A bedrock_server.exe is running without the server manager. Run "Stop Server" first.') }
+  if (Test-UpdateRunning) { throw (Get-LocalizedText 'Sunucu şu anda güncelleniyor. Güncelleme bitince yeniden başlatın.' 'The server is being updated right now. Start it again when the update finishes.') }
+  if (Test-MaintenanceRunning) { throw (Get-LocalizedText 'Yedekten geri yükleme sürüyor; sunucu başlatılmadı. Geri yükleme bitince yeniden başlatın.' 'A backup is being restored; the server was not started. Start it again when the restore finishes.') }
+  # An unfinished restore may have left the selected world in app\restore\previous-<name>-<time>:
+  # the server must not create a new, empty world with that name.
+  $selectedWorld = Read-ServerProperty 'level-name'
+  $worldNone = $false
+  if ($selectedWorld) { try { $worldNone = -not (Test-Path -LiteralPath (Join-Path (Join-Path $RootDir 'worlds') $selectedWorld)) } catch { } }
+  if ($worldNone) {
+    $pattern = '^previous-' + [regex]::Escape($selectedWorld) + '-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$'
+    $remaining = @(Get-ChildItem -LiteralPath (Join-Path $AppDir 'restore') -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern } | Sort-Object Name -Descending)
+    if ($remaining.Count -gt 0) {
+      throw ((Get-LocalizedText "Seçili dünya ('{0}') worlds klasöründe yok; yarım kalan bir geri yüklemeden kalan eski hali şurada: {1}. Yeni boş bir dünya oluşmasın diye sunucu başlatılmadı. Klasörü worlds\{0} olarak geri taşıyın ya da Yedekler kartından güvenlik yedeğini geri yükleyin." "The selected world ('{0}') is not in the worlds folder; its previous copy, left by an unfinished restore, is here: {1}. The server was not started so that it does not create a new, empty world. Move the folder back to worlds\{0} or restore the safety backup from the Backups card.") -f $selectedWorld, $remaining[0].FullName)
+    }
+  }
+  if (-not $script:internetLoaded) { Write-Log ((Get-LocalizedText 'WARNING: internet.ps1 yüklenemedi; internetten katılım kullanılamaz: ' 'WARNING: internet.ps1 could not be loaded; online play is unavailable: ') + $script:internetLoadError) }
+  Clear-PlayitLeftovers   # playit agent left over from a crashed session
+
+  Initialize-PowerApi
+  Read-PlayerHistory
+  Remove-Item -LiteralPath $PositionsFile -Force -ErrorAction SilentlyContinue
+  $old = Read-Status
+  $status = [ordered]@{
+    HostPid          = $PID
+    ServerPid        = $null
+    Status            = 'starting'
+    Log              = $logPath
+    Start        = (Get-Date).ToString('s')
+    Ready            = $null
+    Version            = (Get-Item -LiteralPath $ServerExe).VersionInfo.FileVersion
+    World            = (Read-ServerProperty 'level-name')
+    Players        = @()
+    PlayerDetails      = @()
+    AutoShutdownMinutes = [int]$script:settings.AutoShutdownMinutes
+    IdleSince     = $null
+    Internet         = (New-InternetStatus)
+    PreviousPlan       = $null
+    PreviousLidAc    = $null
+    LidPlan       = $null   # id of the plan if the lid setting was changed on a plan other than High performance
+  }
+  Write-Log (Get-AutoShutdownDescription $script:settings.AutoShutdownMinutes)
+  # ChangePowerPlan (management setting; off if missing) is read once at startup: while off, the power plan and lid setting are
+  # never read or changed. Blocking sleep does not depend on this setting (always).
+  $changePower = [bool]$script:settings.ChangePowerPlan
+  if ($old -and $old.PreviousPlan) {
+    # The previous session did not shut down properly (e.g. the computer was turned off): the original settings are in that record.
+    $status.PreviousPlan = [string]$old.PreviousPlan
+    $status.PreviousLidAc = $old.PreviousLidAc
+    if ($old.LidPlan) { $status.LidPlan = [string]$old.LidPlan }
+    if ($changePower) {
+      Write-Log (Get-LocalizedText 'Önceki oturum düzgün kapanmamış; ilk güç ayarları korunuyor.' 'The previous session did not shut down properly; keeping the original power settings.')
+    } else {
+      # The setting is off now: the previous session's change is undone right away. If some of it cannot be undone, the record
+      # stays in status.json; it is retried at shutdown (and when Windows shuts down).
+      Write-Log (Get-LocalizedText 'Önceki oturum düzgün kapanmamış; o oturumun değiştirdiği güç ayarları geri yükleniyor.' 'The previous session did not shut down properly; restoring the power settings it changed.')
+      $counter = @{ ErrorCount = 0 }
+      try { foreach ($m in (Restore-PowerSettings $status $counter)) { Write-Log $m } }
+      catch { $counter.ErrorCount = 1; Write-Log ((Get-LocalizedText 'WARNING: güç ayarları geri yüklenemedi: ' 'WARNING: could not restore the power settings: ') + $_.Exception.Message) }
+      if ($counter.ErrorCount -eq 0) { $status.PreviousPlan = $null; $status.PreviousLidAc = $null; $status.LidPlan = $null }
+    }
+  } elseif ($changePower) {
+    # Best effort: if the power settings cannot be read the server still starts (only the plan/lid are not changed).
+    try {
+      $status.PreviousPlan = [BedrockServerPanel.PowerApi]::ActivePlan().ToString()
+      try { $status.PreviousLidAc = [BedrockServerPanel.PowerApi]::ReadAcValue($PlanHighPerformance, $SubgroupButtons, $LidActionSetting) }
+      catch {
+        # The High performance plan does not exist on this computer or is not supported: the lid setting is changed on the active plan.
+        Write-Log ((Get-LocalizedText 'WARNING: Yüksek performans güç planı bu bilgisayarda kullanılamıyor; güç planı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' 'WARNING: the High performance power plan is not available on this computer; the power plan will not be changed (sleep is still blocked). Details: ') + $_.Exception.GetBaseException().Message)
+        $status.PreviousLidAc = [BedrockServerPanel.PowerApi]::ReadAcValue([Guid]$status.PreviousPlan, $SubgroupButtons, $LidActionSetting)
+        $status.LidPlan = $status.PreviousPlan
+      }
+    } catch {
+      Write-Log ((Get-LocalizedText 'WARNING: güç ayarları okunamadı; güç planı ve kapak ayarı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' 'WARNING: could not read the power settings; the power plan and lid setting will not be changed (sleep is still blocked). Details: ') + $_.Exception.GetBaseException().Message)
+      $status.PreviousPlan = $null
+      $status.PreviousLidAc = $null
+      $status.LidPlan = $null
+    }
+  } else {
+    Write-Log (Get-LocalizedText 'Güç planı ve kapak ayarı değiştirilmiyor (yönetim ayarlarında kapalı).' 'The power plan and lid setting are left unchanged (turned off in the management settings).')
+  }
+  Write-Status $status   # saved before the settings are changed
+
+  # If the old value could not be read nothing is changed (it could not be restored at shutdown). Never changed while the setting is off.
+  if ($changePower -and $status.PreviousPlan -and $null -ne $status.PreviousLidAc) {
+    $lidPlan = Get-LidPlan $status
+    try {
+      [BedrockServerPanel.PowerApi]::WriteAcValue($lidPlan, $SubgroupButtons, $LidActionSetting, 0)
+      [BedrockServerPanel.PowerApi]::SetActivePlan($lidPlan)   # a value written to the active plan only takes effect when the plan is selected again
+      if ($lidPlan -eq $PlanHighPerformance) { Write-Log ((Get-LocalizedText 'Güç planı: Yüksek performans (önceki: {0}). Prizdeyken kapak kapatılınca uyumayacak.' 'Power plan: High performance (previous: {0}). Closing the lid while plugged in will not put the computer to sleep.') -f (Get-PowerPlanName $status.PreviousPlan)) }
+      else { Write-Log ((Get-LocalizedText 'Güç planı değiştirilmedi ({0}). Prizdeyken kapak kapatılınca uyumayacak.' 'Power plan not changed ({0}). Closing the lid while plugged in will not put the computer to sleep.') -f (Get-PowerPlanName ([string]$lidPlan))) }
+    } catch { Write-Log ((Get-LocalizedText 'WARNING: güç ayarı değiştirilemedi: ' 'WARNING: could not change the power settings: ') + $_.Exception.Message) }
+  }
+  if ([BedrockServerPanel.PowerApi]::PreventSleep()) { Write-Log (Get-LocalizedText 'Sunucu açık kaldıkça bilgisayarın uykuya geçmesi engellendi.' 'The computer will not go to sleep while the server is running.') }
+  else { Write-Log (Get-LocalizedText 'WARNING: uyku engellenemedi.' 'WARNING: could not block sleep.') }
+  # Get notified when Windows shuts down / the user signs out: power settings are restored at once, 'stop' is sent to the server.
+  $script:sessionEnd = $false
+  try {
+    Initialize-HelperTypes
+    $lid = -1
+    if ($null -ne $status.PreviousLidAc) { $lid = [long]$status.PreviousLidAc }
+    [BedrockServerPanel.SessionEnd]::SavePowerState((Get-LidPlan $status), $SubgroupButtons, $LidActionSetting, $lid, [string]$status.PreviousPlan)
+    # Reason shown while Windows shuts down (by language).
+    try { [BedrockServerPanel.SessionEnd]::Reason = Get-LocalizedText 'Minecraft sunucusu kapatılıyor; dünya kaydediliyor.' 'Stopping the Minecraft server; saving the world.' } catch { }
+    $script:sessionEnd = [BedrockServerPanel.SessionEnd]::Start('BedrockServerPanelSessionEnd-' + $PID)
+    if (-not $script:sessionEnd) { Write-Log (Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı; bilgisayar kapatılmadan önce sunucuyu kapatın.' 'WARNING: could not set up the Windows shutdown notification; stop the server before shutting down the computer.') }
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
+
+  $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)
+  $psi.WorkingDirectory = $RootDir
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.StandardOutputEncoding = $utf8
+  $psi.StandardErrorEncoding = $utf8
+  # .NET Framework opens the input stream with the console's input encoding and flushes it at once. If the console code page is 65001
+  # (Windows' "Beta: UTF-8" setting or chcp 65001) this writes a UTF-8 BOM to the server's input and the first command
+  # (e.g. "stop") is not recognized. UTF-8 without BOM is used during the start, then the old encoding is put back.
+  $oldInputEncoding = $null
+  try { $oldInputEncoding = [Console]::InputEncoding; [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $oldInputEncoding = $null }
+  try {
+    $p = [System.Diagnostics.Process]::Start($psi)
+  } finally {
+    if ($null -ne $oldInputEncoding) { try { [Console]::InputEncoding = $oldInputEncoding } catch { } }
+  }
+  $serverStarted = $true
+  if ($script:sessionEnd) { try { [BedrockServerPanel.SessionEnd]::SetServer($p) } catch { } }
+  $status.ServerPid = $p.Id
+  Write-Status $status
+  Write-Log ((Get-LocalizedText 'bedrock_server.exe başlatıldı (PID {0}).' 'bedrock_server.exe started (PID {0}).') -f $p.Id)
+  if ($script:settings.PhoneAccess) { Start-Panel }
+
+  $outputTask = $p.StandardOutput.ReadLineAsync()
+  $errorTask = $p.StandardError.ReadLineAsync()
+  $exitTime = $null
+
+  while ($true) {
+    $jobExists = $false
+    while ($outputTask -and $outputTask.IsCompleted) {
+      $s = $outputTask.Result
+      if ($null -eq $s) { $outputTask = $null; break }
+      $jobExists = $true
+      if (-not (Receive-PositionLine $s)) {
+        $script:writer.WriteLine($s)
+        Receive-ServerLine $s
+      }
+      $outputTask = $p.StandardOutput.ReadLineAsync()
+    }
+    while ($errorTask -and $errorTask.IsCompleted) {
+      $s = $errorTask.Result
+      if ($null -eq $s) { $errorTask = $null; break }
+      $script:writer.WriteLine($s)
+      $jobExists = $true
+      $errorTask = $p.StandardError.ReadLineAsync()
+    }
+
+    if (-not $p.HasExited) {
+      if (((Get-Date) - $script:settingTime).TotalSeconds -ge 5) { Update-ManagementSettings }
+      foreach ($f in @(Get-ChildItem -LiteralPath $CommandsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*.cmd.txt' } | Sort-Object Name)) {
+        $content = $null
+        try { $content = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8) } catch { continue }
+        Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+        $jobExists = $true
+        foreach ($line in ($content -split "`r?`n")) {
+          $line = $line.Trim()
+          if (-not $line) { continue }
+          if ($line -like '__STOP__*') {
+            if (-not $shutdown) { $shutdown = Start-ServerShutdown ($line -eq '__STOP__:countdown') }
+            elseif ($shutdown.Automatic -and -not $shutdown.ManualRequest) {
+              # A manual shutdown was requested while an automatic one is running: it is no longer cancelled even if a player joins.
+              $shutdown.ManualRequest = $true
+              if ($line -eq '__STOP__:countdown') { $shutdown.ForceCountdown = $true }
+              Write-Log (Get-LocalizedText 'Kapatma isteği alındı (otomatik kapanış zaten sürüyordu).' 'Shutdown requested (an automatic shutdown was already in progress).')
+            }
+          } elseif ($line -eq '__POSITION__') {
+            if (-not $shutdown -and $status.Status -eq 'running') { Request-Positions }
+          } elseif ($line -eq '__INTERNET_RETRY__') {
+            Reset-InternetRetry   # not forwarded to the server
+          } elseif ($shutdown) {
+            Write-Log ((Get-LocalizedText 'Kapanış sürüyor; komut gönderilmedi: ' 'Shutting down; command not sent: ') + $line)
+          } else {
+            Send-ServerInput $line
+          }
+        }
+      }
+      if (-not $shutdown -and (Test-AutoShutdownDue ([int]$script:settings.AutoShutdownMinutes) $script:idleSince $playerDetails.Count ([string]$status.Status) (Get-Date))) {
+        Write-Log ((Get-LocalizedText '{0} dakikadır kimse bağlı değil; sunucu otomatik kapatılıyor.' 'Nobody has been online for {0} minutes; shutting the server down automatically.') -f [int]$script:settings.AutoShutdownMinutes)
+        $shutdown = Start-ServerShutdown $false $true
+      }
+      if ($shutdown) {
+        Step-ServerShutdown $shutdown
+        if ($shutdown.Stage -eq 'cancel') { $shutdown = $null }
+      }
+      if (-not $shutdown -and -not (Test-SessionEnding)) { Invoke-InternetPoll }
+    } else {
+      if (-not $exitTime) { $exitTime = Get-Date }
+      if ((-not $outputTask -and -not $errorTask) -or ((Get-Date) - $exitTime).TotalSeconds -ge 10) { break }
+    }
+    if (-not $jobExists) { Start-Sleep -Milliseconds 200 }
+  }
+  if (Test-SessionEnding) { Write-Log (Get-LocalizedText 'Windows kapandığı için sunucu kapatıldı.' 'The server was stopped because Windows is shutting down.') }
+  elseif (-not $shutdown) { Write-Log (Get-LocalizedText 'WARNING: Sunucu kapatma isteği olmadan kapandı.' 'WARNING: the server stopped without a shutdown request.') }
+} catch {
+  $errors.Add($_.Exception.Message)
+  if ($script:writer) { Write-Log ('ERROR: ' + $_.Exception.Message) }
+  else { try { [IO.File]::WriteAllText($HostErrorFile, ($_ | Out-String), $utf8) } catch { } }
+  if ($p -and -not $p.HasExited) {
+    try { Stop-Internet } catch { }   # playit stops first
+    try { Send-ServerInput 'stop'; [void]$p.WaitForExit(60000) } catch { }
+    if (-not $p.HasExited) { try { $p.Kill() } catch { } }
+  }
+} finally {
+  $windowsStopping = Test-SessionEnding
+  $summary = [ordered]@{
+    Time           = (Get-Date).ToString('s')
+    ExitCode       = $null
+    Forced           = $false
+    Automatic        = $false   # stopped automatically because nobody was online
+    Backup           = $null
+    BackupMB         = $null
+    BackupCount     = $null
+    DeletedBackups = @()
+    Power             = @()
+    Errors         = @()
+  }
+  # Power settings are restored first: the backup can take long; if the computer shuts down meanwhile the settings must not stay changed.
+  if ($status) {
+    try {
+      $g = Restore-PowerSettings $status
+      $summary.Power = @($g)
+      foreach ($m in $g) { Write-Log $m }
+    } catch { Write-Log ((Get-LocalizedText 'WARNING: güç ayarları geri yüklenemedi: ' 'WARNING: could not restore the power settings: ') + $_.Exception.Message) }
+  }
+  if ($script:sessionEnd) { try { $o = @([BedrockServerPanel.SessionEnd]::Events); if ($o.Count -gt 0) { Write-Log ((Get-LocalizedText 'Windows kapanış bildirimi: ' 'Windows shutdown notification: ') + ($o -join ', ') + '.') } } catch { } }
+  # If playit is still running it is stopped (can be called more than once; the backup continues even on a problem).
+  if ($serverStarted) { try { Stop-Internet } catch { } }
+  if ($p) {
+    try { [void]$p.WaitForExit(5000); $summary.ExitCode = $p.ExitCode } catch { }
+    if ($shutdown) { $summary.Forced = [bool]$shutdown.Forced; $summary.Automatic = [bool]$shutdown.Automatic }
+    Write-Log ((Get-LocalizedText 'Sunucu kapandı (çıkış kodu {0}).' 'Server stopped (exit code {0}).') -f $summary.ExitCode)
+  }
+  if ($status) {
+    # Sessions of players still shown as connected at shutdown are written to the history.
+    foreach ($name in @($playerDetails.Keys)) { try { Set-PlayerLeft $name } catch { } }
+  }
+  Remove-Item -LiteralPath $PositionsFile -Force -ErrorAction SilentlyContinue
+  $readyBecame = [bool]($status -and $status.Ready)
+  if ($serverStarted -and $windowsStopping) {
+    # No time for a backup while Windows shuts down (the process can be ended at any moment); the world was saved with 'stop'.
+    Write-Log (Get-LocalizedText 'Windows kapanıyor; yedek alınmadı.' 'Windows is shutting down; no backup was made.')
+  } elseif ($serverStarted -and -not $readyBecame -and -not $shutdown) {
+    # The world never opened: an empty/broken backup must not cause one of the good backups to be deleted.
+    $errors.Add(((Get-LocalizedText 'Sunucu hazır olmadan kapandı (çıkış kodu {0}); dünya açılmadığı için yedek alınmadı, eski yedekler korundu. Ayrıntılar sunucu logunda.' 'The server stopped before it was ready (exit code {0}); no backup was made because the world never opened, and the existing backups were kept. See the server log for details.') -f $summary.ExitCode))
+    Write-Log (Get-LocalizedText 'Sunucu hazır olmadan kapandı; eski yedekler silinmesin diye yedek alınmadı.' 'The server stopped before it was ready; no backup was made so that the existing backups are not deleted.')
+  } elseif ($serverStarted) {
+    if ($status) { $status.Status = 'backingUp'; try { Write-Status $status } catch { } }
+    try {
+      $y = New-Backup
+      $summary.Backup = $y.Path; $summary.BackupMB = $y.MB; $summary.BackupCount = $y.Total; $summary.DeletedBackups = @($y.Deleted)
+      Write-Log ((Get-LocalizedText 'Yedek alındı: {0} ({1} MB, {2} dosya). Klasörde {3} yedek var (en fazla {4}).' 'Backup saved: {0} ({1} MB, {2} files). The folder holds {3} backups (at most {4}).') -f $y.Path, $y.MB, $y.File, $y.Total, $BackupCount)
+      foreach ($s in $y.Deleted) { Write-Log ((Get-LocalizedText 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) }
+    } catch { $errors.Add((Get-LocalizedText 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Write-Log ((Get-LocalizedText 'ERROR: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
+  }
+  try { [BedrockServerPanel.PowerApi]::AllowSleep(); Write-Log (Get-LocalizedText 'Uyku engeli kaldırıldı.' 'Sleep is allowed again.') } catch { }
+  try { Remove-OldLogs } catch { }
+  $summary.Errors = @($errors)
+  # Written to a temp file and put in place: if the write stops half-way, the previous summary is not corrupted.
+  try { Write-FileAtomic $LastShutdownFile ($summary | ConvertTo-Json -Depth 4) } catch { }
+  if ($status) { Remove-Item -LiteralPath $StatusFile -Force -ErrorAction SilentlyContinue }
+  Write-Log (Get-LocalizedText 'Bitti.' 'Done.')
+  if ($script:writer) { try { $script:writer.Dispose() } catch { } }
+  try { $mutex.ReleaseMutex() } catch { }
+  $mutex.Dispose()
+}

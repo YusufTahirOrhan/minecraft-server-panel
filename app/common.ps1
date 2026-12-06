@@ -1,0 +1,639 @@
+﻿# Minecraft Bedrock server - shared settings and helper functions.
+# Loaded by start.ps1, stop.ps1, server-host.ps1, update.ps1, restore.ps1, internet.ps1 and the setup program.
+# The install folder is not fixed: this file lives in <install folder>\app, and the root is its parent folder.
+
+$RootDir         = Split-Path -Parent $PSScriptRoot
+$AppDir     = Join-Path $RootDir 'app'
+$CommandsDir    = Join-Path $AppDir 'commands'
+$LogsDir      = Join-Path $AppDir 'logs'
+$BackupsDir    = Join-Path $RootDir 'backups'
+$StatusFile  = Join-Path $AppDir 'status.json'
+$LastShutdownFile  = Join-Path $AppDir 'last-shutdown.json'
+$HostErrorFile    = Join-Path $AppDir 'host-error.txt'
+$HostScript   = Join-Path $AppDir 'server-host.ps1'
+$ServerExe   = Join-Path $RootDir 'bedrock_server.exe'
+$PropertiesFile     = Join-Path $RootDir 'server.properties'
+$PlayersFile = Join-Path $AppDir 'players.json'   # history of players who have connected before
+$PositionsFile  = Join-Path $AppDir 'positions.json'    # last positions of connected players (for the panel)
+$HostMutexName    = 'Local\BedrockServerPanel.Host'
+$UpdateMutexName = 'Local\BedrockServerPanel.Update'   # held while update.ps1 runs
+$MaintenanceMutexName      = 'Local\BedrockServerPanel.Restore'        # held while restore.ps1 restores from a backup
+$PanelMutexName      = 'Local\BedrockServerPanel.Panel'       # held while ServerPanel.exe is open
+$PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
+$PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
+$ManagementSettingsFile   = Join-Path $AppDir 'management-settings.json'   # management settings written by the panel
+$AutoShutdownOptions = @(0, 30, 60, 90, 120, 180, 240)          # minutes; 0 = automatic shutdown off
+$DefaultWelcome   = 'Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.'   # Turkish default (the panel uses the same text)
+$DefaultWelcomeEn = 'Welcome, {ad}! Players online: {sayi}.'            # English default
+$BackupCount = 10
+$LogCount   = 20
+
+# --- Language: management-settings.json "Language" = "tr" or "en" ("tr" if missing or any other value) ---
+# Every text the scripts show to the user or write to the log is chosen with Get-LocalizedText 'Turkish' 'English'. The
+# settings file is checked at most once a second; if it has not changed (same write time and size) it is not read
+# again. When the language is changed in the panel, running scripts switch to it within a second.
+$script:LanguageCache = $null   # @{ Language; Stamp; Time }
+
+function Get-LanguageStamp {
+  try {
+    $f = New-Object IO.FileInfo($ManagementSettingsFile)
+    if ($f.Exists) { return ([string]$f.LastWriteTimeUtc.Ticks + '|' + [string]$f.Length) }
+  } catch { }
+  return ''
+}
+
+# Language in the file: 'en' or 'tr'. $null if the file could not be read (the panel is writing it).
+function Read-Language {
+  try {
+    if (-not [IO.File]::Exists($ManagementSettingsFile)) { return 'tr' }
+    $text = [IO.File]::ReadAllText($ManagementSettingsFile, [Text.Encoding]::UTF8)
+    if ([string]::IsNullOrWhiteSpace($text)) { return 'tr' }
+    $j = ConvertFrom-Json -InputObject $text
+    if ($j -is [Management.Automation.PSCustomObject]) {
+      $p = $j.PSObject.Properties['Language']
+      if ($p -and $p.Value -is [string] -and [string]$p.Value -ceq 'en') { return 'en' }
+    }
+    return 'tr'
+  } catch { return $null }
+}
+
+# Current language ('tr' or 'en'); never throws.
+function Get-CurrentLanguage {
+  try {
+    $now = [DateTime]::UtcNow
+    $o = $script:LanguageCache
+    if ($o -and $now -ge $o.Time -and ($now - $o.Time).TotalMilliseconds -lt 1000) { return $o.Language }
+    $stamp = Get-LanguageStamp
+    # While the panel replaces the file, the name can briefly look missing (only waited for if the file existed a moment ago).
+    for ($i = 0; $i -lt 3 -and $stamp -eq '' -and $o -and $o.Stamp -ne ''; $i++) { Start-Sleep -Milliseconds 50; $stamp = Get-LanguageStamp }
+    if ($o -and $o.Stamp -ceq $stamp) { $o.Time = $now; return $o.Language }
+    $language = 'tr'
+    if ($stamp -ne '') { $language = Read-Language }
+    if ($null -eq $language) {
+      # Could not read: keep the old value; it is retried shortly.
+      if ($o) { return $o.Language }
+      return 'tr'
+    }
+    $script:LanguageCache = @{ Language = $language; Stamp = $stamp; Time = $now }
+    return $language
+  } catch { return 'tr' }
+}
+
+# Returns the Turkish or the English text depending on the current language.
+function Get-LocalizedText([string]$tr, [string]$en) {
+  if ((Get-CurrentLanguage) -ceq 'en') { return $en }
+  return $tr
+}
+
+# Default welcome message in the current language.
+function Get-DefaultWelcome {
+  if ((Get-CurrentLanguage) -ceq 'en') { return $DefaultWelcomeEn }
+  return $DefaultWelcome
+}
+
+# --- Online play (playit.gg) - the panel (C#) uses the same names and paths ---
+# playitd.exe lives in the app folder; the secret key and the state files are in a per-user folder (never in the
+# shared app folder or in git). None of them is created on load; internet.ps1 creates them when needed.
+function Get-PlayitPipeName([string]$user) {
+  # Pipe name: every character (UTF-16 unit) of the user name outside [A-Za-z0-9] becomes '_'.
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in ([string]$user).ToCharArray()) {
+    $k = [int]$ch
+    if (($k -ge 48 -and $k -le 57) -or ($k -ge 65 -and $k -le 90) -or ($k -ge 97 -and $k -le 122)) { [void]$sb.Append($ch) } else { [void]$sb.Append('_') }
+  }
+  'bedrockserverpanel-playitd-' + $sb.ToString()
+}
+$LocalAppData  = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+if ([string]::IsNullOrEmpty($LocalAppData)) { $LocalAppData = $env:LOCALAPPDATA }
+if ([string]::IsNullOrEmpty($LocalAppData)) { $LocalAppData = $AppDir }
+$PlayitDir      = Join-Path $AppDir 'playit'                     # only playitd.exe (not in git)
+$PlayitExe         = Join-Path $PlayitDir 'playitd.exe'
+$InternetScript     = Join-Path $AppDir 'internet.ps1'
+$InternetDataDir      = [IO.Path]::Combine($LocalAppData, 'BedrockServerPanel', 'playit')   # %LOCALAPPDATA%\BedrockServerPanel\playit
+$PlayitToml        = Join-Path $InternetDataDir 'playit.toml'           # secret agent key: never logged, never put on a command line
+$InternetFile     = Join-Path $InternetDataDir 'internet.json'         # non-secret state (AgentId, TunnelId, LastAddress, rejection info)
+$SetupFile      = Join-Path $InternetDataDir 'setup.json'          # progress of the last setup operation (read by the panel)
+$InternetCancelFile     = Join-Path $InternetDataDir 'cancel'                 # cancel marker left by the panel
+$InternetLogsDir    = Join-Path $InternetDataDir 'logs'
+$PlayitLogFile         = Join-Path $InternetLogsDir 'playitd.log'         # playitd's own (rotating) log
+$InternetLogFile       = Join-Path $InternetLogsDir 'internet.log'        # internet.ps1's log (contains no secrets)
+$InternetMutexName  = 'Local\BedrockServerPanel.Internet'                 # held while an internet.ps1 setup operation (Download/Link/Reset) runs
+$PlayitPipeName     = Get-PlayitPipeName ([Environment]::UserName)       # \\.\pipe\<name>; NamedPipeClientStream takes only <name>
+$PlayitVersion       = '2.1.0'
+$PlayitUrl       = 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe'
+$PlayitSize       = 7868512
+$PlayitSha256      = '0D41B44091894FA9F4648264BF6A5DD3E11D17BA2EBCB9EBF7F5F5E0D7613FD6'
+$PlayitSigner      = 'O=Developed Methods LLC'
+$PlayitProgramName  = 'Bedrock Server Panel 2.1'                      # shown as "Program" on playit.gg (ASCII, at most 30 chars: the API rejects longer ones)
+$PlayitTunnelName    = 'Minecraft Bedrock'                              # ASCII only
+$PlayitApi         = 'https://api.playit.gg'
+$InternetPort      = 19132                                            # port players type in (playit always uses 19132 for this type)
+
+$PlanHighPerformance = [Guid]'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+$SubgroupButtons      = [Guid]'4f971e89-eebd-4455-a8de-9e59040e7347'   # Power buttons and lid
+$LidActionSetting      = [Guid]'5ca83367-6e45-459f-a27b-476b1d01c936'   # Lid close action (0 = do nothing)
+
+function Initialize-PowerApi {
+  if ('BedrockServerPanel.PowerApi' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+namespace BedrockServerPanel {
+  public static class PowerApi {
+    [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr guid);
+    [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);
+    [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+
+    public static Guid ActivePlan() {
+      IntPtr p;
+      uint r = PowerGetActiveScheme(IntPtr.Zero, out p);
+      if (r != 0) throw new Win32Exception((int)r);
+      try { return (Guid)Marshal.PtrToStructure(p, typeof(Guid)); } finally { LocalFree(p); }
+    }
+    public static void SetActivePlan(Guid plan) {
+      uint r = PowerSetActiveScheme(IntPtr.Zero, ref plan);
+      if (r != 0) throw new Win32Exception((int)r);
+    }
+    public static uint ReadAcValue(Guid plan, Guid subgroup, Guid setting) {
+      uint v;
+      uint r = PowerReadACValueIndex(IntPtr.Zero, ref plan, ref subgroup, ref setting, out v);
+      if (r != 0) throw new Win32Exception((int)r);
+      return v;
+    }
+    public static void WriteAcValue(Guid plan, Guid subgroup, Guid setting, uint value) {
+      uint r = PowerWriteACValueIndex(IntPtr.Zero, ref plan, ref subgroup, ref setting, value);
+      if (r != 0) throw new Win32Exception((int)r);
+    }
+    // ES_CONTINUOUS | ES_SYSTEM_REQUIRED: while this thread lives the system does not idle-sleep.
+    public static bool PreventSleep() { return SetThreadExecutionState(0x80000001u) != 0; }
+    public static void AllowSleep() { SetThreadExecutionState(0x80000000u); }
+  }
+}
+'@
+}
+
+function Get-PowerPlanName([string]$guid) {
+  switch ($guid) {
+    '381b4222-f694-41f0-9685-ff5bb260df2e' { Get-LocalizedText 'Dengeli' 'Balanced' }
+    '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' { Get-LocalizedText 'Yüksek performans' 'High performance' }
+    'a1841308-3541-4fab-bc81-f71556f20b4a' { Get-LocalizedText 'Güç tasarrufu' 'Power saver' }
+    'e9a42b02-d5df-448d-aa00-03f14749eb61' { Get-LocalizedText 'Nihai performans' 'Ultimate Performance' }
+    default { $guid }
+  }
+}
+
+function Initialize-Folders {
+  foreach ($k in $CommandsDir, $LogsDir, $BackupsDir) {
+    if (-not (Test-Path -LiteralPath $k)) { New-Item -ItemType Directory -Path $k -Force | Out-Null }
+  }
+}
+
+function Read-Status {
+  if (-not (Test-Path -LiteralPath $StatusFile)) { return $null }
+  for ($i = 0; $i -lt 10; $i++) {
+    try { return ([IO.File]::ReadAllText($StatusFile, [Text.Encoding]::UTF8) | ConvertFrom-Json) } catch { Start-Sleep -Milliseconds 100 }
+  }
+  return $null
+}
+
+# Writes the text as UTF-8 (no BOM) and flushes it to disk: even after a power cut the file is not empty or partial. Throws on error.
+function Write-FileDurable([string]$path, [string]$text) {
+  $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($text)
+  $fs = New-Object IO.FileStream($path, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+  try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
+}
+
+# Puts the temp file (in the same folder) in place of the target: MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH). The target
+# is never missing (Move-Item -Force and File.Replace delete it for a moment; a reader would see "file not found"). If the
+# target is being read, retries at short intervals; otherwise throws the last error.
+function Move-FileReplace([string]$temp, [string]$target) {
+  if (-not ('Microsoft.VisualBasic.FileIO.FileSystem' -as [type])) { Add-Type -AssemblyName Microsoft.VisualBasic }
+  for ($i = 0; ; $i++) {
+    try { [Microsoft.VisualBasic.FileIO.FileSystem]::MoveFile($temp, $target, $true); return }
+    catch { if ($i -ge 9) { throw }; Start-Sleep -Milliseconds 50 }
+  }
+}
+
+function Write-Status($status) {
+  $temp = $StatusFile + '.tmp'
+  Write-FileDurable $temp ($status | ConvertTo-Json -Depth 5)
+  # If the replace fails (the file is being read for a long time) this write is skipped; no throw, so the main loop keeps going.
+  try { Move-FileReplace $temp $StatusFile } catch { }
+}
+
+function Read-ServerProperty([string]$key) {
+  if (-not (Test-Path -LiteralPath $PropertiesFile)) { return $null }
+  foreach ($s in [IO.File]::ReadAllLines($PropertiesFile, [Text.Encoding]::UTF8)) {
+    if ($s -match ('^\s*' + [regex]::Escape($key) + '\s*=(.*)$')) { return $Matches[1].Trim() }
+  }
+  return $null
+}
+
+# Changes only the lines of the given keys in server.properties (like the panel's WriteProperty): other
+# lines, comments, line endings (CRLF/LF) and any BOM are kept byte for byte; a key missing from the file is appended.
+# The file is first written to a temp file, then put in place of the old one. Throws on error.
+# Usage: Write-ServerProperty 'level-name' 'MyWorld'   or   Write-ServerProperty @{ 'server-name' = 'MyServer'; 'max-players' = '10' }
+function Write-ServerProperty {
+  param($Key, [string]$Value)
+  $values = New-Object 'System.Collections.Generic.Dictionary[string,string]'   # keys are case-sensitive
+  if ($Key -is [Collections.IDictionary]) {
+    foreach ($k in $Key.Keys) { $values[[string]$k] = [string]$Key[$k] }
+  } else {
+    if (-not $PSBoundParameters.ContainsKey('Value')) { throw (Get-LocalizedText 'Write-ServerProperty: değer verilmedi.' 'Write-ServerProperty: no value given.') }
+    $values[[string]$Key] = $Value
+  }
+  foreach ($k in $values.Keys) {
+    if ($k -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw ((Get-LocalizedText 'Geçersiz ayar adı: ' 'Invalid setting name: ') + $k) }
+    if ($values[$k].IndexOfAny([char[]]@([char]13, [char]10)) -ge 0) { throw ((Get-LocalizedText 'Ayar değeri tek satır olmalı: ' 'Setting value must be a single line: ') + $k) }
+  }
+  if ($values.Count -eq 0) { return }
+
+  # Latin-1 maps every byte to one character: untouched lines (even if not UTF-8) are written back unchanged.
+  $latin1 = [Text.Encoding]::GetEncoding(28591)
+  $text = ''
+  if (Test-Path -LiteralPath $PropertiesFile) {
+    $bytes = $null
+    for ($i = 0; $null -eq $bytes; $i++) {
+      try { $bytes = [IO.File]::ReadAllBytes($PropertiesFile) } catch { if ($i -ge 9) { throw }; Start-Sleep -Milliseconds 100 }
+    }
+    $text = $latin1.GetString($bytes)
+  }
+  $bom = ''
+  $bomText = $latin1.GetString([byte[]]@(0xEF, 0xBB, 0xBF))
+  if ($text.StartsWith($bomText, [StringComparison]::Ordinal)) { $bom = $bomText; $text = $text.Substring(3) }
+
+  # Lines and each line's own ending ("`r`n", "`n", or empty on the last line).
+  $lines = New-Object 'System.Collections.Generic.List[string]'
+  $endings = New-Object 'System.Collections.Generic.List[string]'
+  $i = 0
+  while ($i -lt $text.Length) {
+    $j = $text.IndexOf([char]10, $i)
+    if ($j -lt 0) { $lines.Add($text.Substring($i)); $endings.Add(''); break }
+    if ($j -gt $i -and $text[$j - 1] -eq [char]13) { $lines.Add($text.Substring($i, $j - 1 - $i)); $endings.Add("`r`n") }
+    else { $lines.Add($text.Substring($i, $j - $i)); $endings.Add("`n") }
+    $i = $j + 1
+  }
+
+  $found = New-Object 'System.Collections.Generic.HashSet[string]'
+  $changed = $false
+  for ($n = 0; $n -lt $lines.Count; $n++) {
+    $s = $lines[$n]
+    if ($s.TrimStart().StartsWith('#', [StringComparison]::Ordinal)) { continue }
+    $e = $s.IndexOf([char]'=')
+    if ($e -le 0) { continue }
+    $k = $s.Substring(0, $e).Trim()
+    if (-not $values.ContainsKey($k)) { continue }
+    [void]$found.Add($k)
+    $new = $k + '=' + $latin1.GetString([Text.Encoding]::UTF8.GetBytes($values[$k]))
+    if ($new -cne $s) { $lines[$n] = $new; $changed = $true }
+  }
+  $missing = @($values.Keys | Where-Object { -not $found.Contains($_) })
+  if ($missing.Count -gt 0) {
+    $nl = "`r`n"
+    if (-not $endings.Contains("`r`n") -and $endings.Contains("`n")) { $nl = "`n" }
+    if ($endings.Count -gt 0 -and $endings[$endings.Count - 1] -eq '') { $endings[$endings.Count - 1] = $nl }
+    foreach ($k in $missing) {
+      $lines.Add($k + '=' + $latin1.GetString([Text.Encoding]::UTF8.GetBytes($values[$k])))
+      $endings.Add($nl)
+    }
+    $changed = $true
+  }
+  if (-not $changed) { return }
+
+  $sb = New-Object System.Text.StringBuilder
+  [void]$sb.Append($bom)
+  for ($n = 0; $n -lt $lines.Count; $n++) { [void]$sb.Append($lines[$n]).Append($endings[$n]) }
+  $temp = $PropertiesFile + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+  [IO.File]::WriteAllBytes($temp, $latin1.GetBytes($sb.ToString()))
+  try {
+    for ($i = 0; ; $i++) {
+      try {
+        # [NullString]::Value: PowerShell passes $null to a string parameter as ""; Replace needs a real null.
+        if ([IO.File]::Exists($PropertiesFile)) { [IO.File]::Replace($temp, $PropertiesFile, [NullString]::Value) } else { [IO.File]::Move($temp, $PropertiesFile) }
+        break
+      } catch { if ($i -ge 9) { throw }; Start-Sleep -Milliseconds 100 }
+    }
+  } finally {
+    if ([IO.File]::Exists($temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+  }
+}
+
+# Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
+# invalid, the default is used for that key; never throws. Returns a hashtable with 7 keys
+# (keys used only by the panel, such as PinHash, are not read here).
+# If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
+# text the user wrote stays as it is.
+# -Strict: if the file exists but could not be read (the panel is writing it), returns $null instead of the defaults; the
+# caller keeps its old settings and retries later (e.g. so online play is not turned off by a momentary read error).
+function Get-ManagementSettings([switch]$Strict) {
+  $a = @{
+    AutoShutdownMinutes = 60                     # 0 (off), 30, 60, 90, 120, 180, 240
+    WelcomeEnabled    = $true
+    WelcomeText   = $null                  # 1-200 characters, single line; {ad} and {sayi} placeholders
+    InternetEnabled     = $false                 # can only be turned on while allow-list=true (checked by the panel)
+    PhoneAccess   = $false                 # the panel can be opened from a phone (local network); only with a PIN set (checked by the panel)
+    Language              = 'tr'                   # 'tr' or 'en'; any other value means 'tr'
+    ChangePowerPlan = $false                 # High performance power plan and lid setting while the server runs (off if missing)
+  }
+  $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
+  if ($null -ne $a) {
+    $m = [string]$a.WelcomeText
+    if (-not $m -or $m -ceq $DefaultWelcome -or $m -ceq $DefaultWelcomeEn) {
+      if ($a.Language -ceq 'en') { $a.WelcomeText = $DefaultWelcomeEn } else { $a.WelcomeText = $DefaultWelcome }
+    }
+  }
+  return $a
+}
+
+function Read-ManagementSettingsFile($a, [bool]$Strict) {
+  try {
+    # While the panel replaces the file, the name can briefly look missing: check a few times before saying "missing".
+    $exists = Test-Path -LiteralPath $ManagementSettingsFile
+    for ($i = 0; $i -lt 3 -and -not $exists; $i++) { Start-Sleep -Milliseconds 50; $exists = Test-Path -LiteralPath $ManagementSettingsFile }
+    if (-not $exists) { return $a }
+    $text = $null
+    for ($i = 0; $i -lt 5 -and $null -eq $text; $i++) {
+      try { $text = [IO.File]::ReadAllText($ManagementSettingsFile, [Text.Encoding]::UTF8) } catch { Start-Sleep -Milliseconds 50 }
+    }
+    if ($null -eq $text -and $Strict) { return $null }
+    if ([string]::IsNullOrWhiteSpace($text)) { return $a }
+    $j = ConvertFrom-Json -InputObject $text
+    if ($j -isnot [Management.Automation.PSCustomObject]) { return $a }
+    $o = $j.PSObject.Properties
+
+    $p = $o['AutoShutdownMinutes']
+    if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
+      $d = [double]$p.Value
+      if ($d -ge 0 -and $d -le 100000 -and $d -eq [math]::Floor($d) -and $AutoShutdownOptions -contains [int]$d) { $a.AutoShutdownMinutes = [int]$d }
+    }
+    $p = $o['WelcomeEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.WelcomeEnabled = [bool]$p.Value }
+    $p = $o['WelcomeText']
+    if ($p -and $p.Value -is [string]) {
+      $m = [string]$p.Value
+      if ($m.Length -ge 1 -and $m.Length -le 200 -and $m.IndexOfAny([char[]]@([char]13, [char]10)) -lt 0 -and $m.Trim().Length -gt 0) { $a.WelcomeText = $m }
+    }
+    $p = $o['InternetEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.InternetEnabled = [bool]$p.Value }
+    $p = $o['PhoneAccess']
+    if ($p -and $p.Value -is [bool]) { $a.PhoneAccess = [bool]$p.Value }
+    $p = $o['Language']
+    if ($p -and $p.Value -is [string] -and [string]$p.Value -ceq 'en') { $a.Language = 'en' }
+    $p = $o['ChangePowerPlan']
+    if ($p -and $p.Value -is [bool]) { $a.ChangePowerPlan = [bool]$p.Value }
+  } catch { }
+  return $a
+}
+
+# Writes only the given keys to management-settings.json (read-modify-write): other keys (PinHash included) are
+# kept. Usage: Write-ManagementSetting @{ Language = 'en'; ChangePowerPlan = $false }
+# -OnlyIfMissing: keys already in the file are not touched (e.g. to add a missing setting during an update).
+# The text is written to a temp file, flushed to disk, then put in place of the old one (the file is never missing or
+# partial); non-ASCII characters are written as \uXXXX (as the panel writes them). If the file exists but cannot be read
+# or is not a JSON object, throws without writing anything (so its settings are not lost). Returns $true if the file changed, $false if not needed.
+function Write-ManagementSetting([Collections.IDictionary]$Values, [switch]$OnlyIfMissing) {
+  $j = $null
+  if ([IO.File]::Exists($ManagementSettingsFile)) {
+    $text = $null
+    for ($i = 0; $null -eq $text; $i++) {
+      try { $text = [IO.File]::ReadAllText($ManagementSettingsFile, [Text.Encoding]::UTF8) } catch { if ($i -ge 9) { throw }; Start-Sleep -Milliseconds 100 }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($text)) {
+      $j = ConvertFrom-Json -InputObject $text
+      if ($j -isnot [Management.Automation.PSCustomObject]) {
+        throw ((Get-LocalizedText 'Yönetim ayarları dosyası okunamadı (beklenmeyen biçim): ' 'Could not read the management settings file (unexpected format): ') + $ManagementSettingsFile)
+      }
+    }
+  }
+  if ($null -eq $j) { $j = New-Object PSObject }
+  $changed = $false
+  foreach ($k in @($Values.Keys)) {
+    $p = $j.PSObject.Properties[[string]$k]
+    if ($p) {
+      if ($OnlyIfMissing) { continue }
+      $p.Value = $Values[$k]
+    } else {
+      $j | Add-Member -NotePropertyName ([string]$k) -NotePropertyValue $Values[$k]
+    }
+    $changed = $true
+  }
+  if (-not $changed) { return $false }
+  $json = ConvertTo-Json -InputObject $j -Depth 10
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in $json.ToCharArray()) {
+    if ([int]$ch -gt 126) { [void]$sb.Append('\u' + ([int]$ch).ToString('x4')) } else { [void]$sb.Append($ch) }
+  }
+  $folder = Split-Path -Parent $ManagementSettingsFile
+  if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+  $temp = $ManagementSettingsFile + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+  try {
+    Write-FileDurable $temp $sb.ToString()
+    Move-FileReplace $temp $ManagementSettingsFile
+  } finally {
+    if ([IO.File]::Exists($temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+  }
+  $script:LanguageCache = $null   # apply a language change right away
+  return $true
+}
+
+function Test-PanelRunning {
+  $m = $null
+  try {
+    if ([Threading.Mutex]::TryOpenExisting($PanelMutexName, [ref]$m)) { $m.Dispose(); return $true }
+  } catch [System.UnauthorizedAccessException] { return $true }
+  return $false
+}
+
+function Test-HostRunning {
+  $m = $null
+  if ([Threading.Mutex]::TryOpenExisting($HostMutexName, [ref]$m)) { $m.Dispose(); return $true }
+  return $false
+}
+
+function Test-UpdateRunning {
+  $m = $null
+  if ([Threading.Mutex]::TryOpenExisting($UpdateMutexName, [ref]$m)) { $m.Dispose(); return $true }
+  return $false
+}
+
+# Is a restore from backup (restore.ps1) running? While it runs the server is not started and no update is done.
+function Test-MaintenanceRunning {
+  $m = $null
+  if ([Threading.Mutex]::TryOpenExisting($MaintenanceMutexName, [ref]$m)) { $m.Dispose(); return $true }
+  return $false
+}
+
+function Get-ServerProcesses {
+  @(Get-Process -Name 'bedrock_server' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq $ServerExe })
+}
+
+# This installation's playitd processes (full path equal to $PlayitExe; case-insensitive).
+function Get-PlayitProcesses {
+  @(Get-Process -Name 'playitd' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq $PlayitExe })
+}
+
+function Write-CommandFile([string]$command) {
+  Initialize-Folders
+  $name = (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)
+  $temp = Join-Path $CommandsDir ($name + '.tmp')
+  [IO.File]::WriteAllText($temp, $command, (New-Object Text.UTF8Encoding($false)))
+  Move-Item -LiteralPath $temp -Destination (Join-Path $CommandsDir ($name + '.cmd.txt'))
+}
+
+# Escapes text to go inside a JSON string (without the surrounding quotes). Non-ASCII characters become
+# \uXXXX, so tellraw texts sent to the game and restore.ps1's result line survive whatever code
+# page they are read with.
+function ConvertTo-JsonEscaped([string]$s) {
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in $s.ToCharArray()) {
+    $c = [int]$ch
+    if ($c -eq 34) { [void]$sb.Append('\"') }
+    elseif ($c -eq 92) { [void]$sb.Append('\\') }
+    elseif ($c -lt 32 -or $c -gt 126) { [void]$sb.Append('\u' + $c.ToString('x4')) }
+    else { [void]$sb.Append($ch) }
+  }
+  $sb.ToString()
+}
+
+# Plan whose lid action was changed: status.json LidPlan (if the High performance plan does not exist on this computer, the
+# active plan is used and written there); if missing or unreadable, High performance (older status.json files).
+function Get-LidPlan($status) {
+  $g = [Guid]::Empty
+  if ($status -and [Guid]::TryParse([string]$status.LidPlan, [ref]$g)) { return $g }
+  return $PlanHighPerformance
+}
+
+# Restores the previous power plan and lid setting (status.json PreviousPlan / PreviousLidAc / LidPlan). The ChangePowerPlan
+# setting is not checked: a change made earlier is always undone. Returns: lines to show to the user.
+# $counter (optional hashtable): $counter.ErrorCount = number of settings that could not be restored.
+function Restore-PowerSettings($status, $counter = $null) {
+  Initialize-PowerApi
+  $result = New-Object System.Collections.Generic.List[string]
+  $errorCount = 0
+  $lidPlan = Get-LidPlan $status
+  $planUnchanged = $false   # High performance did not exist: the plan was never changed, only that plan's lid setting
+  if ($lidPlan -ne $PlanHighPerformance -and $status.PreviousPlan) {
+    try { $planUnchanged = ([Guid][string]$status.PreviousPlan) -eq $lidPlan } catch { }
+  }
+  if ($null -ne $status.PreviousLidAc) {
+    try {
+      [BedrockServerPanel.PowerApi]::WriteAcValue($lidPlan, $SubgroupButtons, $LidActionSetting, [uint32]$status.PreviousLidAc)
+      # A value written to the active plan only takes effect when the plan is selected again.
+      if ($lidPlan -ne $PlanHighPerformance) {
+        try { if ([BedrockServerPanel.PowerApi]::ActivePlan() -eq $lidPlan) { [BedrockServerPanel.PowerApi]::SetActivePlan($lidPlan) } } catch { }
+      }
+      $result.Add((Get-LocalizedText 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).' 'Lid setting restored (closing the lid while plugged in will put the computer to sleep again).'))
+    } catch { $errorCount++; $result.Add((Get-LocalizedText 'WARNING: kapak ayarı geri alınamadı: ' 'WARNING: could not restore the lid setting: ') + $_.Exception.Message) }
+  }
+  if ($status.PreviousPlan -and -not $planUnchanged) {
+    try {
+      [BedrockServerPanel.PowerApi]::SetActivePlan([Guid]$status.PreviousPlan)
+      $result.Add((Get-LocalizedText 'Güç planı eski haline döndü: ' 'Power plan restored: ') + (Get-PowerPlanName $status.PreviousPlan) + '.')
+    } catch { $errorCount++; $result.Add((Get-LocalizedText 'WARNING: güç planı geri alınamadı: ' 'WARNING: could not restore the power plan: ') + $_.Exception.Message) }
+  }
+  if ($counter -is [hashtable]) { $counter.ErrorCount = $errorCount }
+  return , $result
+}
+
+# Backs up the worlds and the three settings files; the newest $BackupCount backups are kept. -Keep <zip name>: that backup
+# (e.g. the one being restored) is not deleted even if its turn comes; until the next backup one more than the limit may remain (Kept is set).
+function New-Backup([string]$Keep) {
+  Initialize-Folders
+  Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+  Get-ChildItem -LiteralPath $BackupsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'backup_*.zip.tmp' } | Remove-Item -Force -ErrorAction SilentlyContinue
+  $target = Join-Path $BackupsDir ('backup_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.zip')
+  $temp = $target + '.tmp'
+  $count = 0
+  $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
+  try {
+    $worlds = Join-Path $RootDir 'worlds'
+    if (Test-Path -LiteralPath $worlds) {
+      foreach ($f in @(Get-ChildItem -LiteralPath $worlds -Recurse -File -Force)) {
+        $inner = 'worlds/' + $f.FullName.Substring($worlds.Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $inner, [IO.Compression.CompressionLevel]::Optimal)
+        $count++
+      }
+    }
+    foreach ($n in 'server.properties', 'allowlist.json', 'permissions.json') {
+      $f = Join-Path $RootDir $n
+      if (Test-Path -LiteralPath $f) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n, [IO.Compression.CompressionLevel]::Optimal); $count++ }
+    }
+  } finally { $zip.Dispose() }
+  Move-Item -LiteralPath $temp -Destination $target
+  $all = @(Get-ChildItem -LiteralPath $BackupsDir -File | Where-Object { $_.Name -like 'backup_*.zip' } | Sort-Object Name -Descending)
+  $deleted = @()
+  $kept = $null
+  if ($all.Count -gt $BackupCount) {
+    foreach ($old in $all[$BackupCount..($all.Count - 1)]) {
+      if ($Keep -and $old.Name -ieq $Keep) { $kept = $old.Name; continue }
+      Remove-Item -LiteralPath $old.FullName -Force; $deleted += $old.Name
+    }
+  }
+  [pscustomobject]@{
+    Path     = $target
+    MB      = [math]::Round((Get-Item -LiteralPath $target).Length / 1MB, 1)
+    File   = $count
+    Deleted = $deleted
+    Kept = $kept
+    Total  = $all.Count - $deleted.Count
+  }
+}
+
+function Remove-OldLogs {
+  $all = @(Get-ChildItem -LiteralPath $LogsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'server_*.log' } | Sort-Object Name -Descending)
+  if ($all.Count -gt $LogCount) {
+    $all[$LogCount..($all.Count - 1)] | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+  }
+}
+
+function Get-LocalIPs {
+  # IPv4 addresses of up adapters that have a default network (an IPv4 gateway).
+  # Read with .NET; Get-NetIPConfiguration is not used because its first call takes ~8 s.
+  try {
+    @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+      Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' } |
+      ForEach-Object {
+        $property = $_.GetIPProperties()
+        $gateway = @($property.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and $_.Address.ToString() -ne '0.0.0.0' })
+        if ($gateway.Count -gt 0) {
+          $property.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } | ForEach-Object { $_.Address.ToString() }
+        }
+      })
+  } catch { @() }
+}
+
+function Write-ColoredLine([string]$s) {
+  $color = 'Gray'
+  if ($s -like '`[Yönetim*' -or $s -like '`[Manager *') { $color = 'Cyan' }   # lines of the management process (both languages)
+  elseif ($s -match '\bERROR\b|\bHATA\b') { $color = 'Red' }
+  elseif ($s -match '\bWARN') { $color = 'Yellow' }
+  elseif ($s -match 'Player connected|Server started') { $color = 'Green' }
+  elseif ($s -match 'Player disconnected') { $color = 'DarkYellow' }
+  Write-Host $s -ForegroundColor $color
+}
+
+function Open-Log([string]$path, [bool]$fromEnd) {
+  $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+  if ($fromEnd) { [void]$fs.Seek(0, [IO.SeekOrigin]::End) }
+  New-Object IO.StreamReader($fs, (New-Object Text.UTF8Encoding($false)))
+}
+
+function Show-NewLogLines($reader) {
+  if (-not $reader) { return }
+  $s = $reader.ReadLine()
+  while ($null -ne $s) { Write-ColoredLine $s; $s = $reader.ReadLine() }
+}
+
+function Wait-WindowClose([int]$seconds = 30) {
+  Write-Host ''
+  Write-Host ((Get-LocalizedText 'Bu pencere {0} saniye sonra kapanacak (hemen kapatmak için bir tuşa basın).' 'This window will close in {0} seconds (press any key to close it now).') -f $seconds) -ForegroundColor DarkGray
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) {
+    try { if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); break } } catch { }
+    Start-Sleep -Milliseconds 200
+  }
+}
