@@ -18,30 +18,31 @@ if (-not (Get-Command -Name 'Yonetim-Ayarlari' -CommandType Function -ErrorActio
 
 # ---------------------------------------------------------------- Metinler
 
+# Kullanıcıya gösterilen metinler geçerli dildedir (Dil-Metni, ortak.ps1); dosyalara yazılmış olanlar yazıldıkları dilde kalır.
 function Internet-Metni([string]$ad) {
   switch ($ad) {
-    'ag'         { return "playit.gg'ye ulaşılamadı; internet bağlantısını denetleyin." }
-    'site'       { return "Tüneli playit.gg sitesinden oluşturun: açılan sayfada Minecraft Bedrock > 'Bedrock Dedicated Server' seçip yerel bağlantı noktasını 19132 yapın. Oluşunca adres burada kendiliğinden görünür." }
-    'gecersiz'   { return "playit bağlantısı artık geçerli değil (bu bilgisayar playit.gg hesabından silinmiş olabilir). Panelde 'Bağlantıyı kaldır', ardından 'playit.gg hesabına bağla' ile yeniden bağlayın." }
-    'kurulum'    { return 'playit kurulumu tamamlanmamış; panelden tamamlayın.' }
-    'tasima'     { return 'Bu sunucu ayarıyla internetten katılım çalışmaz (server.properties: transport=nethernet olmalı).' }
-    'sunucuHata' { return 'playit.gg şu an isteği işleyemedi; biraz sonra yeniden denenecek.' }
-    'sinir'      { return 'playit.gg hesabınızdaki ajan sınırı dolu. playit.gg/account/agents sayfasından kullanmadığınız kayıtları silin.' }
+    'ag'         { return (Dil-Metni "playit.gg'ye ulaşılamadı; internet bağlantısını denetleyin." "Could not reach playit.gg; check your internet connection.") }
+    'site'       { return (Dil-Metni "Tüneli playit.gg sitesinden oluşturun: açılan sayfada Minecraft Bedrock > 'Bedrock Dedicated Server' seçip yerel bağlantı noktasını 19132 yapın. Oluşunca adres burada kendiliğinden görünür." "Create the tunnel on the playit.gg website: on the page that opens, choose Minecraft Bedrock > 'Bedrock Dedicated Server' and set the local port to 19132. Once it exists, the address shows up here automatically.") }
+    'gecersiz'   { return (Dil-Metni "playit bağlantısı artık geçerli değil (bu bilgisayar playit.gg hesabından silinmiş olabilir). Panelde 'Bağlantıyı kaldır', ardından 'playit.gg hesabına bağla' ile yeniden bağlayın." "The playit link is no longer valid (this computer may have been removed from the playit.gg account). In the panel, press 'Unlink', then 'Link' to link it again.") }
+    'kurulum'    { return (Dil-Metni 'playit kurulumu tamamlanmamış; panelden tamamlayın.' 'The playit setup is not finished; finish it in the panel.') }
+    'tasima'     { return (Dil-Metni 'Bu sunucu ayarıyla internetten katılım çalışmaz (server.properties: transport=nethernet olmalı).' 'Online play does not work with this server setting (server.properties: transport must be nethernet).') }
+    'sunucuHata' { return (Dil-Metni 'playit.gg şu an isteği işleyemedi; biraz sonra yeniden denenecek.' 'playit.gg could not handle the request right now; it will be retried shortly.') }
+    'sinir'      { return (Dil-Metni 'playit.gg hesabınızdaki ajan sınırı dolu. playit.gg/account/agents sayfasından kullanmadığınız kayıtları silin.' 'Your playit.gg account has reached its agent limit. Delete the ones you no longer use at playit.gg/account/agents.') }
   }
   return $null
 }
 
 # playit.gg'nin tünel retlerini (TunnelCreateErrorV1 adları ya da AuthError iletileri) kullanıcı metnine çevirir.
-# Dönen: @{ Mesaj = <Türkçe metin>; WebSitesiGerekli = <tünel playit.gg sitesinden oluşturulmalı mı> }
+# Dönen: @{ Mesaj = <geçerli dilde metin>; WebSitesiGerekli = <tünel playit.gg sitesinden oluşturulmalı mı> }
 function Red-Mesaji([string]$kod) {
   if ($kod -ceq 'RequiresVerifiedAccount') {
-    $m = "playit.gg hesabınızın e-posta adresi doğrulanmamış. playit.gg'nin gönderdiği e-postadaki bağlantıyla doğrulayıp 'Yeniden dene'ye basın."; $s = $false
+    $m = Dil-Metni "playit.gg hesabınızın e-posta adresi doğrulanmamış. playit.gg'nin gönderdiği e-postadaki bağlantıyla doğrulayıp 'Yeniden dene'ye basın." "Your playit.gg account's email address is not verified. Verify it with the link in the email playit.gg sent you, then press 'Try again'."; $s = $false
   } elseif (@('AccountTunnelLimitReached', 'AccountUnassignedTunnelLimitReached') -ccontains $kod) {
-    $m = "playit.gg hesabınızdaki tünel sınırı dolu. playit.gg/account/tunnels sayfasından kullanmadığınız tünelleri silip 'Yeniden dene'ye basın."; $s = $false
+    $m = Dil-Metni "playit.gg hesabınızdaki tünel sınırı dolu. playit.gg/account/tunnels sayfasından kullanmadığınız tünelleri silip 'Yeniden dene'ye basın." "Your playit.gg account has reached its tunnel limit. Delete the tunnels you no longer use at playit.gg/account/tunnels, then press 'Try again'."; $s = $false
   } elseif (@('RequiresPlayitPremium', 'RegionRequiresPlayitPremium', 'PublicPortRequiresPlayitPremium') -ccontains $kod) {
-    $m = 'playit.gg bu tünel için ücretli plan istiyor.'; $s = $true
+    $m = Dil-Metni 'playit.gg bu tünel için ücretli plan istiyor.' 'playit.gg requires a paid plan for this tunnel.'; $s = $true
   } elseif (@('AgentVersionTooOld', 'AgentVersionUnknown', 'InvalidTunnelConfig') -ccontains $kod) {
-    $m = "playit.gg bu araç sürümünü henüz kabul etmedi; birkaç dakika sonra 'Yeniden dene'ye basın. Sorun sürerse panelin yeni sürümü gerekir."; $s = $false
+    $m = Dil-Metni "playit.gg bu araç sürümünü henüz kabul etmedi; birkaç dakika sonra 'Yeniden dene'ye basın. Sorun sürerse panelin yeni sürümü gerekir." "playit.gg does not accept this agent version yet; press 'Try again' in a few minutes. If the problem continues, a newer version of the panel is needed."; $s = $false
   } elseif (@('InvalidAgentKey', 'NoLongerValid') -ccontains $kod) {
     $m = Internet-Metni 'gecersiz'; $s = $false
   } else {
@@ -174,7 +175,7 @@ function Kurulum-Yaz([string]$islem, [string]$asama, $adim, $baglanti, $mesaj) {
     Mesaj    = $(if ([string]::IsNullOrEmpty([string]$mesaj)) { $null } else { [string]$mesaj })
     Zaman    = (Get-Date).ToString('s')
   }
-  try { Internet-Json-Yaz $KurulumDosya $k } catch { Internet-Log ('UYARI: kurulum.json yazılamadı: ' + $_.Exception.Message) }
+  try { Internet-Json-Yaz $KurulumDosya $k } catch { Internet-Log ((Dil-Metni 'UYARI: kurulum.json yazılamadı: ' 'WARNING: could not write kurulum.json: ') + $_.Exception.Message) }
 }
 
 # ---------------------------------------------------------------- Gizli anahtar (playit.toml)
@@ -199,7 +200,7 @@ function Anahtar-Oku {
 
 # Tam olarak şu baytları yazar: secret_key = "<hex>" + LF (ASCII, BOM yok), geçici dosya + yer değiştirme ile.
 function Anahtar-Yaz([string]$hex) {
-  if (-not (Anahtar-Gecerli $hex)) { throw 'Geçersiz anahtar biçimi.' }
+  if (-not (Anahtar-Gecerli $hex)) { throw (Dil-Metni 'Geçersiz anahtar biçimi.' 'Invalid key format.') }
   if (-not (Test-Path -LiteralPath $InternetVeri)) { New-Item -ItemType Directory -Path $InternetVeri -Force | Out-Null }
   $gecici = $PlayitToml + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
   try {
@@ -357,7 +358,7 @@ function Playit-Api([string]$yol, $govde, [string]$anahtar) {
     $istek.Method = 'POST'
     $istek.ContentType = 'application/json'
     $istek.Accept = 'application/json'
-    $istek.UserAgent = 'MCSunucuPaneli/2.0'
+    $istek.UserAgent = 'BedrockServerPanel/2.1'
     $istek.Timeout = 20000
     $istek.ReadWriteTimeout = 20000
     $istek.AllowAutoRedirect = $false
@@ -531,7 +532,7 @@ function Parca-Temizle {
 function Internet-Indir([string]$adres, [string]$hedef, [long]$boyut) {
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
   $istek = [Net.HttpWebRequest]([Net.WebRequest]::Create($adres))
-  $istek.UserAgent = 'MCSunucuPaneli/2.0'
+  $istek.UserAgent = 'BedrockServerPanel/2.1'
   $istek.Timeout = 20000
   $istek.ReadWriteTimeout = 20000
   $yanit = $istek.GetResponse()
@@ -546,12 +547,12 @@ function Internet-Indir([string]$adres, [string]$hedef, [long]$boyut) {
       while (($n = $giris.Read($tampon, 0, $tampon.Length)) -gt 0) {
         $cikis.Write($tampon, 0, $n)
         $toplam += $n
-        if ($toplam -gt ($boyut + 1MB)) { throw 'İndirilen dosya beklenenden büyük.' }
+        if ($toplam -gt ($boyut + 1MB)) { throw (Dil-Metni 'İndirilen dosya beklenenden büyük.' 'The downloaded file is larger than expected.') }
         if (((Get-Date) - $sonDenetim).TotalMilliseconds -ge 500) {
           $sonDenetim = Get-Date
           if (Test-Path -LiteralPath $InternetIptal) { return 'iptal' }
           $yuzde = [int][math]::Min(100, [math]::Floor(100 * $toplam / [math]::Max(1, $boyut)))
-          if ($yuzde -ne $sonYuzde) { $sonYuzde = $yuzde; Kurulum-Yaz 'indir' 'calisiyor' ('İndiriliyor… %' + $yuzde) $null $null }
+          if ($yuzde -ne $sonYuzde) { $sonYuzde = $yuzde; Kurulum-Yaz 'indir' 'calisiyor' ((Dil-Metni 'İndiriliyor… %{0}' 'Downloading… {0}%') -f $yuzde) $null $null }
         }
       }
     } finally { $cikis.Dispose(); $giris.Dispose() }
@@ -562,37 +563,37 @@ function Internet-Indir([string]$adres, [string]$hedef, [long]$boyut) {
 # ---------------------------------------------------------------- İşlemler
 
 function Islem-Indir {
-  Kurulum-Yaz 'indir' 'calisiyor' 'playit aracı denetleniyor…' $null $null
+  Kurulum-Yaz 'indir' 'calisiyor' (Dil-Metni 'playit aracı denetleniyor…' 'Checking the playit agent…') $null $null
   if (Playit-Arac-Hazir) {
-    Internet-Log 'Araç zaten hazır.'
-    Kurulum-Yaz 'indir' 'tamam' $null $null 'playit aracı zaten hazır.'
+    Internet-Log (Dil-Metni 'Araç zaten hazır.' 'The agent is already in place.')
+    Kurulum-Yaz 'indir' 'tamam' $null $null (Dil-Metni 'playit aracı zaten hazır.' 'The playit agent is already in place.')
     return 0
   }
   if (@(Playit-Surecleri).Count -gt 0) {
-    Kurulum-Yaz 'indir' 'hata' $null $null 'İnternetten katılım açıkken araç değiştirilemez.'
+    Kurulum-Yaz 'indir' 'hata' $null $null (Dil-Metni 'İnternetten katılım açıkken araç değiştirilemez.' 'The agent cannot be replaced while online play is on.')
     return 1
   }
   $parca = $PlayitExe + '.part'
   try {
     if (-not (Test-Path -LiteralPath $PlayitKlasor)) { New-Item -ItemType Directory -Path $PlayitKlasor -Force | Out-Null }
     Parca-Temizle
-    Kurulum-Yaz 'indir' 'calisiyor' 'İndiriliyor…' $null $null
-    Internet-Log ('playitd ' + $PlayitSurum + ' indiriliyor.')
+    Kurulum-Yaz 'indir' 'calisiyor' (Dil-Metni 'İndiriliyor…' 'Downloading…') $null $null
+    Internet-Log ((Dil-Metni 'playitd {0} indiriliyor.' 'Downloading playitd {0}.') -f $PlayitSurum)
     $r = Internet-Indir $PlayitAdres $parca $PlayitBoyut
     if ($r -eq 'iptal') {
       Parca-Temizle
       Remove-Item -LiteralPath $InternetIptal -Force -ErrorAction SilentlyContinue
-      Internet-Log 'İndirme iptal edildi.'
-      Kurulum-Yaz 'indir' 'iptal' $null $null 'İptal edildi.'
+      Internet-Log (Dil-Metni 'İndirme iptal edildi.' 'Download cancelled.')
+      Kurulum-Yaz 'indir' 'iptal' $null $null (Dil-Metni 'İptal edildi.' 'Cancelled.')
       return 1
     }
-    Kurulum-Yaz 'indir' 'calisiyor' 'Dosya doğrulanıyor…' $null $null
+    Kurulum-Yaz 'indir' 'calisiyor' (Dil-Metni 'Dosya doğrulanıyor…' 'Verifying the file…') $null $null
     $boy = (Get-Item -LiteralPath $parca).Length
     $ozet = (Get-FileHash -LiteralPath $parca -Algorithm SHA256).Hash
     if ($boy -ne $PlayitBoyut -or $ozet -ne $PlayitSha256) {
       Parca-Temizle
-      Internet-Log ('Doğrulama başarısız (boyut ' + $boy + ', SHA-256 ' + $ozet + ').')
-      Kurulum-Yaz 'indir' 'hata' $null $null 'İndirilen dosya doğrulanamadı; güvenlik için kullanılmadı.'
+      Internet-Log ((Dil-Metni 'Doğrulama başarısız (boyut {0}, SHA-256 {1}).' 'Verification failed (size {0}, SHA-256 {1}).') -f $boy, $ozet)
+      Kurulum-Yaz 'indir' 'hata' $null $null (Dil-Metni 'İndirilen dosya doğrulanamadı; güvenlik için kullanılmadı.' 'The downloaded file could not be verified; it was not used, for safety.')
       return 1
     }
     $imza = $null
@@ -600,26 +601,26 @@ function Islem-Indir {
     $konu = ''
     if ($imza -and $imza.SignerCertificate) { $konu = [string]$imza.SignerCertificate.Subject }
     if ($imza -and [string]$imza.Status -eq 'Valid' -and $konu -match ('(^|,\s*)' + [regex]::Escape($PlayitImzaci) + '\s*(,|$)')) {
-      Internet-Log 'İmza geçerli (Developed Methods LLC).'
+      Internet-Log (Dil-Metni 'İmza geçerli (Developed Methods LLC).' 'Signature valid (Developed Methods LLC).')
     } else {
-      $d = 'bilinmiyor'
+      $d = Dil-Metni 'bilinmiyor' 'unknown'
       if ($imza) { $d = [string]$imza.Status }
       # SHA-256, incelenen sürümün sabitlenmiş özetiyle aynı: dosya o sürümün ta kendisi.
-      Internet-Log ('İmza denetimi geçmedi (durum: ' + $d + '); SHA-256 sabitlenmiş değerle aynı olduğu için kabul edildi.')
+      Internet-Log ((Dil-Metni 'İmza denetimi geçmedi (durum: {0}); SHA-256 sabitlenmiş değerle aynı olduğu için kabul edildi.' 'Signature check did not pass (status: {0}); accepted because the SHA-256 matches the pinned value.') -f $d)
     }
     if (@(Playit-Surecleri).Count -gt 0) {
       Parca-Temizle
-      Kurulum-Yaz 'indir' 'hata' $null $null 'İnternetten katılım açıkken araç değiştirilemez.'
+      Kurulum-Yaz 'indir' 'hata' $null $null (Dil-Metni 'İnternetten katılım açıkken araç değiştirilemez.' 'The agent cannot be replaced while online play is on.')
       return 1
     }
     Move-Item -LiteralPath $parca -Destination $PlayitExe -Force
-    Internet-Log 'Araç indirildi ve doğrulandı.'
-    Kurulum-Yaz 'indir' 'tamam' $null $null ('playit aracı indirildi ve doğrulandı (sürüm ' + $PlayitSurum + ').')
+    Internet-Log (Dil-Metni 'Araç indirildi ve doğrulandı.' 'Agent downloaded and verified.')
+    Kurulum-Yaz 'indir' 'tamam' $null $null ((Dil-Metni 'playit aracı indirildi ve doğrulandı (sürüm {0}).' 'The playit agent was downloaded and verified (version {0}).') -f $PlayitSurum)
     return 0
   } catch {
-    Internet-Log ('İndirme başarısız: ' + $_.Exception.Message)
+    Internet-Log ((Dil-Metni 'İndirme başarısız: ' 'Download failed: ') + $_.Exception.Message)
     Parca-Temizle
-    Kurulum-Yaz 'indir' 'hata' $null $null 'playit aracı indirilemedi; internet bağlantısını denetleyip yeniden deneyin.'
+    Kurulum-Yaz 'indir' 'hata' $null $null (Dil-Metni 'playit aracı indirilemedi; internet bağlantısını denetleyip yeniden deneyin.' 'Could not download the playit agent; check your internet connection and try again.')
     return 1
   }
 }
@@ -627,10 +628,10 @@ function Islem-Indir {
 # playit.gg hesabına bağlama: kullanıcı bağlantıyı kendi tarayıcısında açıp onaylar; program /claim/setup ve
 # /claim/exchange ile anahtarı alır. Kod, bağlantı ve anahtar loglanmaz.
 function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
-  if (-not (Test-Path -LiteralPath $PlayitExe)) { Kurulum-Yaz 'bagla' 'hata' $null $null 'Önce playit aracını indirin.'; return 1 }
-  if (Test-Path -LiteralPath $PlayitToml) { Kurulum-Yaz 'bagla' 'hata' $null $null 'Bu bilgisayar zaten bir playit.gg hesabına bağlı. Önce bağlantıyı kaldırın.'; return 1 }
-  $adimZiyaret = "Bağlantıyı açın; playit.gg'ye giriş yapın ya da ücretsiz hesap oluşturun."
-  $adimOnay = "playit.gg sayfasında 'Continue' ve ardından 'Add Agent' ile onaylayın."
+  if (-not (Test-Path -LiteralPath $PlayitExe)) { Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'Önce playit aracını indirin.' 'Download the playit agent first.'); return 1 }
+  if (Test-Path -LiteralPath $PlayitToml) { Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'Bu bilgisayar zaten bir playit.gg hesabına bağlı. Önce bağlantıyı kaldırın.' 'This computer is already linked to a playit.gg account. Remove the link first.'); return 1 }
+  $adimZiyaret = Dil-Metni "Bağlantıyı açın; playit.gg'ye giriş yapın ya da ücretsiz hesap oluşturun." 'Open the link; sign in to playit.gg or create a free account.'
+  $adimOnay = Dil-Metni "playit.gg sayfasında 'Continue' ve ardından 'Add Agent' ile onaylayın." "On the playit.gg page, confirm with 'Continue' and then 'Add Agent'."
   # playit.gg "version" metnini en çok 30 karakter kabul ediyor; daha uzunu "validation" hatasıyla reddediliyor.
   $surum = [string]$PlayitProgramAdi
   if ($surum.Length -gt 30) { $surum = $surum.Substring(0, 30).TrimEnd() }
@@ -638,7 +639,7 @@ function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
   $adim = $adimZiyaret
   Kurulum-Yaz 'bagla' 'calisiyor' $adim ('https://playit.gg/claim/' + $kod) $null
   $yazilanAdim = $adim
-  Internet-Log 'Hesap bağlama başladı; tarayıcıda onay bekleniyor.'
+  Internet-Log (Dil-Metni 'Hesap bağlama başladı; tarayıcıda onay bekleniyor.' 'Account linking started; waiting for approval in the browser.')
   $bitis = (Get-Date).AddMinutes($sureDakika)
   $asama = 'setup'
   $sonSorun = $null
@@ -649,14 +650,14 @@ function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
   while ($true) {
     if (Test-Path -LiteralPath $InternetIptal) {
       Remove-Item -LiteralPath $InternetIptal -Force -ErrorAction SilentlyContinue
-      Internet-Log 'Hesap bağlama iptal edildi.'
-      Kurulum-Yaz 'bagla' 'iptal' $null $null 'İptal edildi.'
+      Internet-Log (Dil-Metni 'Hesap bağlama iptal edildi.' 'Account linking cancelled.')
+      Kurulum-Yaz 'bagla' 'iptal' $null $null (Dil-Metni 'İptal edildi.' 'Cancelled.')
       return 1
     }
     if ((Get-Date) -ge $bitis) {
-      Internet-Log 'Hesap bağlama süresi doldu.'
-      if ($sonSorun -or -not $ulasildi) { Kurulum-Yaz 'bagla' 'hata' $null $null "playit.gg'ye ulaşılamadı; internet bağlantısını denetleyip yeniden deneyin." }
-      else { Kurulum-Yaz 'bagla' 'hata' $null $null 'Süre doldu; yeniden deneyin.' }
+      Internet-Log (Dil-Metni 'Hesap bağlama süresi doldu.' 'Account linking timed out.')
+      if ($sonSorun -or -not $ulasildi) { Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni "playit.gg'ye ulaşılamadı; internet bağlantısını denetleyip yeniden deneyin." 'Could not reach playit.gg; check your internet connection and try again.') }
+      else { Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'Süre doldu; yeniden deneyin.' 'Time ran out; try again.') }
       return 1
     }
     $sorun = $null
@@ -668,29 +669,29 @@ function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
         $ardisikGecersiz = 0
         if ($deger -eq 'WaitingForUserVisit') { if (-not $yenilendi) { $adim = $adimZiyaret } }
         elseif ($deger -eq 'WaitingForUser') { $adim = $adimOnay; $yenilendi = $false }
-        elseif ($deger -eq 'UserAccepted') { $asama = 'exchange'; $yenilendi = $false; Internet-Log 'Onay verildi; anahtar alınıyor.' }
+        elseif ($deger -eq 'UserAccepted') { $asama = 'exchange'; $yenilendi = $false; Internet-Log (Dil-Metni 'Onay verildi; anahtar alınıyor.' 'Approved; fetching the key.') }
         elseif ($deger -eq 'UserRejected') {
-          Internet-Log 'playit.gg sayfasında onay verilmedi.'
-          Kurulum-Yaz 'bagla' 'hata' $null $null "playit.gg'de onay verilmedi."
+          Internet-Log (Dil-Metni 'playit.gg sayfasında onay verilmedi.' 'Approval was declined on the playit.gg page.')
+          Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni "playit.gg'de onay verilmedi." 'Approval was declined on playit.gg.')
           return 1
         }
       } elseif ($r.Durum -eq 'fail' -and ($deger -eq 'InvalidCode' -or $deger -eq 'CodeExpired')) {
         if ($deger -eq 'InvalidCode') { $ardisikGecersiz++ } else { $ardisikGecersiz = 0 }
         if ($ardisikGecersiz -ge 3) {
-          Internet-Log 'playit.gg bağlama kodunu art arda kabul etmedi (InvalidCode).'
-          Kurulum-Yaz 'bagla' 'hata' $null $null 'playit.gg bağlama kodunu kabul etmedi; yeniden deneyin.'
+          Internet-Log (Dil-Metni 'playit.gg bağlama kodunu art arda kabul etmedi (InvalidCode).' 'playit.gg rejected the link code several times in a row (InvalidCode).')
+          Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'playit.gg bağlama kodunu kabul etmedi; yeniden deneyin.' 'playit.gg did not accept the link code; try again.')
           return 1
         }
         $kod = Talep-Kodu
         $yenilendi = $true
-        $adim = 'Bağlantı yenilendi; yeni bağlantıyı açın.'
+        $adim = Dil-Metni 'Bağlantı yenilendi; yeni bağlantıyı açın.' 'The link was renewed; open the new link.'
         Kurulum-Yaz 'bagla' 'calisiyor' $adim ('https://playit.gg/claim/' + $kod) $null
         $yazilanAdim = $adim
-        Internet-Log ('Bağlama kodu yenilendi (' + $deger + ').')
+        Internet-Log ((Dil-Metni 'Bağlama kodu yenilendi ({0}).' 'Link code renewed ({0}).') -f $deger)
       } elseif ($r.Durum -eq 'fail' -or ($r.Durum -eq 'error' -and [string]$r.Veri.type -cne 'internal')) {
         # Kalıcı ret (ör. doğrulama hatası): beklemek düzeltmez; bağlantı ekranda bekliyormuş gibi kalmasın.
-        Internet-Log ('playit.gg bağlama isteğini reddetti (' + (Api-Sorun-Ozeti $r) + ').')
-        Kurulum-Yaz 'bagla' 'hata' $null $null 'playit.gg bağlama isteğini kabul etmedi. Biraz sonra yeniden deneyin; düzelmezse uygulamanın güncel sürümünü kurun.'
+        Internet-Log ((Dil-Metni 'playit.gg bağlama isteğini reddetti ({0}).' 'playit.gg rejected the link request ({0}).') -f (Api-Sorun-Ozeti $r))
+        Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'playit.gg bağlama isteğini kabul etmedi. Biraz sonra yeniden deneyin; düzelmezse uygulamanın güncel sürümünü kurun.' 'playit.gg did not accept the link request. Try again a little later; if that does not help, install the latest version of the app.')
         return 1
       } else {
         $sorun = 'setup ' + (Api-Sorun-Ozeti $r)
@@ -705,8 +706,8 @@ function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
         $anahtar = $null
         if ($r.Veri -and $r.Veri -isnot [string]) { $anahtar = [string]$r.Veri.secret_key }
         if (-not (Anahtar-Gecerli $anahtar)) {
-          Internet-Log 'playit.gg geçersiz biçimde bir anahtar döndürdü.'
-          Kurulum-Yaz 'bagla' 'hata' $null $null 'Onay tamamlanamadı; yeniden deneyin.'
+          Internet-Log (Dil-Metni 'playit.gg geçersiz biçimde bir anahtar döndürdü.' 'playit.gg returned a key in an invalid format.')
+          Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'Onay tamamlanamadı; yeniden deneyin.' 'Approval could not be completed; try again.')
           return 1
         }
         Anahtar-Yaz $anahtar
@@ -718,30 +719,30 @@ function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
             if ($rd.Veri.agent_id) { $ic.AgentId = [string]$rd.Veri.agent_id }
             if ($rd.Veri.permissions -and $rd.Veri.permissions.is_self_managed -eq $false) {
               $ic.WebSitesiGerekli = $true
-              Internet-Log 'Bu ajan kendi tünelini oluşturamıyor; tünel playit.gg sitesinden oluşturulacak.'
+              Internet-Log (Dil-Metni 'Bu ajan kendi tünelini oluşturamıyor; tünel playit.gg sitesinden oluşturulacak.' 'This agent cannot create its own tunnel; the tunnel will be created on the playit.gg website.')
             }
           }
         } catch { }
-        try { Internet-Durumu-Yaz $ic } catch { Internet-Log ('UYARI: internet.json yazılamadı: ' + $_.Exception.Message) }
-        Internet-Log 'playit.gg hesabına bağlandı.'
-        Kurulum-Yaz 'bagla' 'tamam' $null $null "playit.gg hesabına bağlandı. Şimdi 'İnternetten katılım'ı açabilirsiniz; tünel, sunucu açıkken ilk seferde oluşturulur."
+        try { Internet-Durumu-Yaz $ic } catch { Internet-Log ((Dil-Metni 'UYARI: internet.json yazılamadı: ' 'WARNING: could not write internet.json: ') + $_.Exception.Message) }
+        Internet-Log (Dil-Metni 'playit.gg hesabına bağlandı.' 'Linked to the playit.gg account.')
+        Kurulum-Yaz 'bagla' 'tamam' $null $null (Dil-Metni "playit.gg hesabına bağlandı. Şimdi 'İnternetten katılım'ı açabilirsiniz; tünel, sunucu açıkken ilk seferde oluşturulur." "Linked to the playit.gg account. You can now turn on 'Online play'; the tunnel is created the first time the server is running.")
         return 0
       } elseif ($r.Durum -eq 'fail' -and ($deger -eq 'NotAccepted' -or $deger -eq 'NotSetup')) {
         # onay henüz işlenmedi: beklemeye devam
       } elseif ($r.Durum -eq 'fail' -or ($r.Durum -eq 'error' -and [string]$r.Veri.type -cne 'internal')) {
-        Internet-Log ('Anahtar alınamadı (' + (Api-Sorun-Ozeti $r) + ').')
-        Kurulum-Yaz 'bagla' 'hata' $null $null 'Onay tamamlanamadı; yeniden deneyin.'
+        Internet-Log ((Dil-Metni 'Anahtar alınamadı ({0}).' 'Could not get the key ({0}).') -f (Api-Sorun-Ozeti $r))
+        Kurulum-Yaz 'bagla' 'hata' $null $null (Dil-Metni 'Onay tamamlanamadı; yeniden deneyin.' 'Approval could not be completed; try again.')
         return 1
       } else {
         $sorun = 'exchange ' + (Api-Sorun-Ozeti $r)
       }
     }
-    if ($sorun -and $sorun -cne $sonSorun) { Internet-Log ('playit.gg yanıtı beklenmedik ya da ulaşılamadı (' + $sorun + '); yeniden deneniyor.') }
+    if ($sorun -and $sorun -cne $sonSorun) { Internet-Log ((Dil-Metni 'playit.gg yanıtı beklenmedik ya da ulaşılamadı ({0}); yeniden deneniyor.' 'Unexpected or no response from playit.gg ({0}); retrying.') -f $sorun) }
     $sonSorun = $sorun
     if ($sorun) { $ardisikSorun++ } else { $ardisikSorun = 0 }
     # Art arda üç sorunlu yanıtta (yaklaşık 6 sn) ekranda söylenir; bağlantı kalır, bir yanıt gelince adım geri gelir.
     $gosterilen = $adim
-    if ($ardisikSorun -ge 3) { $gosterilen = "playit.gg'ye ulaşılamıyor; yeniden deneniyor…" }
+    if ($ardisikSorun -ge 3) { $gosterilen = Dil-Metni "playit.gg'ye ulaşılamıyor; yeniden deneniyor…" 'Cannot reach playit.gg; retrying…' }
     if ($gosterilen -cne $yazilanAdim) {
       Kurulum-Yaz 'bagla' 'calisiyor' $gosterilen ('https://playit.gg/claim/' + $kod) $null
       $yazilanAdim = $gosterilen
@@ -751,11 +752,11 @@ function Islem-Bagla([int]$aralikMs = 2000, [double]$sureDakika = 15) {
 }
 
 function Islem-Sifirla {
-  Kurulum-Yaz 'sifirla' 'calisiyor' 'Bağlantı kaldırılıyor…' $null $null
+  Kurulum-Yaz 'sifirla' 'calisiyor' (Dil-Metni 'Bağlantı kaldırılıyor…' 'Removing the link…') $null $null
   $n = Playit-Artiklari-Durdur 5000
-  if ($n -gt 0) { Internet-Log ('Çalışan playit aracı durduruldu (' + $n + ').') }
+  if ($n -gt 0) { Internet-Log ((Dil-Metni 'Çalışan playit aracı durduruldu ({0}).' 'Stopped the running playit agent ({0}).') -f $n) }
   if (@(Playit-Surecleri).Count -gt 0) {
-    Kurulum-Yaz 'sifirla' 'hata' $null $null 'playit aracı kapatılamadı; biraz sonra yeniden deneyin.'
+    Kurulum-Yaz 'sifirla' 'hata' $null $null (Dil-Metni 'playit aracı kapatılamadı; biraz sonra yeniden deneyin.' 'Could not stop the playit agent; try again a little later.')
     return 1
   }
   try {
@@ -766,12 +767,12 @@ function Islem-Sifirla {
       Where-Object { $_.Name -like 'playit.toml.*' -or $_.Name -like 'playit.tmp-*' -or $_.Name -like 'internet.json.*.tmp' } |
       Remove-Item -Force -ErrorAction SilentlyContinue
   } catch {
-    Internet-Log ('Bağlantı dosyaları silinemedi: ' + $_.Exception.Message)
-    Kurulum-Yaz 'sifirla' 'hata' $null $null 'Bağlantı dosyaları silinemedi; biraz sonra yeniden deneyin.'
+    Internet-Log ((Dil-Metni 'Bağlantı dosyaları silinemedi: ' 'Could not delete the link files: ') + $_.Exception.Message)
+    Kurulum-Yaz 'sifirla' 'hata' $null $null (Dil-Metni 'Bağlantı dosyaları silinemedi; biraz sonra yeniden deneyin.' 'Could not delete the link files; try again a little later.')
     return 1
   }
-  Internet-Log 'Bağlantı kaldırıldı.'
-  Kurulum-Yaz 'sifirla' 'tamam' $null $null 'Bağlantı kaldırıldı. Bu bilgisayarı playit.gg hesabınızdan da silmek için: playit.gg/account/agents'
+  Internet-Log (Dil-Metni 'Bağlantı kaldırıldı.' 'Link removed.')
+  Kurulum-Yaz 'sifirla' 'tamam' $null $null (Dil-Metni 'Bağlantı kaldırıldı. Bu bilgisayarı playit.gg hesabınızdan da silmek için: playit.gg/account/agents' 'Link removed. To remove this computer from your playit.gg account as well, go to playit.gg/account/agents')
   return 0
 }
 
@@ -786,7 +787,7 @@ function Islem-Tunel {
   $anahtar = $null
   if (-not $sonuc) {
     $anahtar = Anahtar-Oku
-    if (-not $anahtar) { $sonuc = @{ Kod = 1; Mesaj = (Internet-Metni 'kurulum'); WebSitesiGerekli = $false; Neden = 'anahtar yok' } }
+    if (-not $anahtar) { $sonuc = @{ Kod = 1; Mesaj = (Internet-Metni 'kurulum'); WebSitesiGerekli = $false; Neden = (Dil-Metni 'anahtar yok' 'no key') } }
   }
   $agentId = $null
   if (-not $sonuc) {
@@ -801,12 +802,12 @@ function Islem-Tunel {
         $sonuc = Api-Sonucu-Yorumla $rd
       }
     }
-    if (-not $sonuc -and -not $agentId) { $sonuc = @{ Kod = 1; Mesaj = (Internet-Metni 'ag'); WebSitesiGerekli = $false; Neden = 'ajan kimliği yok' } }
+    if (-not $sonuc -and -not $agentId) { $sonuc = @{ Kod = 1; Mesaj = (Internet-Metni 'ag'); WebSitesiGerekli = $false; Neden = (Dil-Metni 'ajan kimliği yok' 'no agent id') } }
   }
   if (-not $sonuc) {
     $d.AgentId = $agentId
     $port = Sunucu-Portu
-    Internet-Log ('Tünel denetleniyor (yerel bağlantı noktası ' + $port + ').')
+    Internet-Log ((Dil-Metni 'Tünel denetleniyor (yerel bağlantı noktası {0}).' 'Checking the tunnel (local port {0}).') -f $port)
     $r = Playit-Api '/v1/tunnels/list' @{} $anahtar
     if ($r.Durum -ne 'success') { $sonuc = Api-Sonucu-Yorumla $r }
     else {
@@ -815,21 +816,21 @@ function Islem-Tunel {
       $t = Tunel-Bul $tunelVeri $agentId $port
       if ($t) {
         $d.TunelId = [string]$t.id
-        Internet-Log 'Mevcut tünel bulundu.'
+        Internet-Log (Dil-Metni 'Mevcut tünel bulundu.' 'Found the existing tunnel.')
         $sonuc = @{ Kod = 0 }
       } else {
-        Internet-Log 'Tünel yok; oluşturuluyor.'
+        Internet-Log (Dil-Metni 'Tünel yok; oluşturuluyor.' 'No tunnel yet; creating one.')
         $r = Playit-Api '/v1/tunnels/create' (Tunel-Govdesi $agentId $port $false) $anahtar
         if ($r.Durum -eq 'error' -and $r.Veri -and $r.Veri -isnot [string] -and [string]$r.Veri.type -eq 'validation') {
-          Internet-Log 'Tünel isteğinin biçimi kabul edilmedi; eski biçimle bir kez yeniden deneniyor.'
+          Internet-Log (Dil-Metni 'Tünel isteğinin biçimi kabul edilmedi; eski biçimle bir kez yeniden deneniyor.' 'The tunnel request format was not accepted; retrying once with the old format.')
           $r = Playit-Api '/v1/tunnels/create' (Tunel-Govdesi $agentId $port $true) $anahtar
         }
         if ($r.Durum -eq 'success' -and $r.Veri -and $r.Veri -isnot [string] -and $r.Veri.id) {
           $d.TunelId = [string]$r.Veri.id
-          Internet-Log 'Tünel oluşturuldu.'
+          Internet-Log (Dil-Metni 'Tünel oluşturuldu.' 'Tunnel created.')
           $sonuc = @{ Kod = 0 }
         } elseif ($r.Durum -eq 'success') {
-          $sonuc = @{ Kod = 1; Mesaj = (Internet-Metni 'sunucuHata'); WebSitesiGerekli = $false; Neden = 'kimliksiz yanıt' }
+          $sonuc = @{ Kod = 1; Mesaj = (Internet-Metni 'sunucuHata'); WebSitesiGerekli = $false; Neden = (Dil-Metni 'kimliksiz yanıt' 'response without an id') }
         } else {
           $sonuc = Api-Sonucu-Yorumla $r
         }
@@ -845,9 +846,9 @@ function Islem-Tunel {
       $d.Reddedildi = (Get-Date).ToString('s')
       $d.WebSitesiGerekli = [bool]$sonuc.WebSitesiGerekli
     }
-    Internet-Log ('Tünel hazırlanamadı (' + [string]$sonuc.Neden + ').')
+    Internet-Log ((Dil-Metni 'Tünel hazırlanamadı ({0}).' 'Could not set up the tunnel ({0}).') -f [string]$sonuc.Neden)
   }
-  try { Internet-Durumu-Yaz $d } catch { Internet-Log ('UYARI: internet.json yazılamadı: ' + $_.Exception.Message) }
+  try { Internet-Durumu-Yaz $d } catch { Internet-Log ((Dil-Metni 'UYARI: internet.json yazılamadı: ' 'WARNING: could not write internet.json: ') + $_.Exception.Message) }
   return [int]$sonuc.Kod
 }
 
@@ -859,7 +860,7 @@ $ProgressPreference = 'SilentlyContinue'
 $InternetEtiketi = $null
 foreach ($a in 'Indir', 'Bagla', 'Sifirla', 'Tunel') { if ($Islem -ieq $a) { $InternetEtiketi = $a } }
 if (-not $InternetEtiketi) {
-  [Console]::Error.WriteLine('Kullanım: internet.ps1 -Islem Indir|Bagla|Sifirla|Tunel')
+  [Console]::Error.WriteLine((Dil-Metni 'Kullanım: ' 'Usage: ') + 'internet.ps1 -Islem Indir|Bagla|Sifirla|Tunel')
   exit 1
 }
 
@@ -872,9 +873,9 @@ if ($InternetEtiketi -eq 'Tunel') {
   } catch [System.UnauthorizedAccessException] { $mesgul = $true } catch { }
   $cikis = 1
   if ($mesgul) {
-    Internet-Log 'Başka bir internet işlemi sürüyor; tünel denetimi ertelendi.'
+    Internet-Log (Dil-Metni 'Başka bir internet işlemi sürüyor; tünel denetimi ertelendi.' 'Another online-play operation is running; the tunnel check was postponed.')
   } else {
-    try { $cikis = Islem-Tunel } catch { Internet-Log ('Beklenmedik hata: ' + $_.Exception.Message); $cikis = 1 }
+    try { $cikis = Islem-Tunel } catch { Internet-Log ((Dil-Metni 'Beklenmedik hata: ' 'Unexpected error: ') + $_.Exception.Message); $cikis = 1 }
   }
   exit $cikis
 }
@@ -886,16 +887,16 @@ $islemAdi = $InternetEtiketi.ToLowerInvariant()
 $cikis = 1
 try {
   Remove-Item -LiteralPath $InternetIptal -Force -ErrorAction SilentlyContinue   # önceki işlemden kalmış iptal işareti
-  Internet-Log 'Başladı.'
+  Internet-Log (Dil-Metni 'Başladı.' 'Started.')
   switch ($InternetEtiketi) {
     'Indir'   { $cikis = Islem-Indir }
     'Bagla'   { $cikis = Islem-Bagla }
     'Sifirla' { $cikis = Islem-Sifirla }
   }
-  Internet-Log ('Bitti (çıkış kodu ' + $cikis + ').')
+  Internet-Log ((Dil-Metni 'Bitti (çıkış kodu {0}).' 'Finished (exit code {0}).') -f $cikis)
 } catch {
-  Internet-Log ('Beklenmedik hata: ' + $_.Exception.Message)
-  Kurulum-Yaz $islemAdi 'hata' $null $null 'Beklenmedik bir hata oluştu; yeniden deneyin.'
+  Internet-Log ((Dil-Metni 'Beklenmedik hata: ' 'Unexpected error: ') + $_.Exception.Message)
+  Kurulum-Yaz $islemAdi 'hata' $null $null (Dil-Metni 'Beklenmedik bir hata oluştu; yeniden deneyin.' 'An unexpected error occurred; try again.')
   $cikis = 1
 } finally {
   Remove-Item -LiteralPath $InternetIptal -Force -ErrorAction SilentlyContinue

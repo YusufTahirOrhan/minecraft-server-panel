@@ -1,14 +1,17 @@
 ﻿# Minecraft Bedrock sunucusunu arka planda (pencere olmadan) çalıştıran yönetim süreci.
 # "Sunucuyu Başlat" kısayolu başlatır; elle çalıştırmanız gerekmez.
-#  - Güç planını Yüksek performansa alır, prizdeyken kapak kapatılınca uyumamasını sağlar,
-#    sunucu açık kaldıkça bilgisayarın uykuya geçmesini engeller.
+#  - Sunucu açık kaldıkça bilgisayarın uykuya geçmesini engeller (her zaman).
+#  - Yönetim ayarlarında GucPlaniDegistir açıksa güç planını Yüksek performansa alır ve prizdeyken kapak kapatılınca
+#    uyumamasını sağlar; kapalıysa (varsayılan) güç planına ve kapak ayarına hiç dokunmaz. Önceki bir oturumun yarım
+#    kalan değişikliği (durum.json OncekiPlan / OncekiKapakAC) ayar kapalı olsa da geri alınır.
+#  - Kullanıcıya gösterilen / loga yazılan metinler yönetim ayarlarındaki dile (Dil: tr / en) göredir.
 #  - Sunucu çıktısını loglar\ klasörüne yazar; komutlar\ klasörüne bırakılan komutları sunucuya iletir.
 #  - Yönetim ayarlarına (yonetim-ayarlari.json) göre: kimse bağlı değilken süre dolunca sunucuyu kendisi kapatır,
 #    oyuna girenlere hoş geldin mesajı gönderir.
 #  - İnternetten katılım açıksa (InternetAcik) sunucu hazır olunca playit aracını (playitd) başlatır ve izler;
 #    sunucu kapanmadan önce onu kapatır.
-#  - Kapanışta dünyayı yedekler (son 10 yedek), güç ve uyku ayarlarını eski haline döndürür.
-#  - Windows kapanırken ya da oturum kapanırken (gizli bir pencereyle haber alır) güç ayarlarını hemen geri yükler ve
+#  - Kapanışta dünyayı yedekler (son 10 yedek), güç (değiştirildiyse) ve uyku ayarlarını eski haline döndürür.
+#  - Windows kapanırken ya da oturum kapanırken (gizli bir pencereyle haber alır) değiştirilen güç ayarlarını hemen geri yükler ve
 #    sunucuya 'stop' gönderir (dünya kaydedilir).
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ortak.ps1')
@@ -24,7 +27,8 @@ try { . (Join-Path $PSScriptRoot 'internet.ps1'); $script:internetYuklendi = $tr
 
 $script:yazici = $null
 function Log([string]$m) {
-  if ($script:yazici) { try { $script:yazici.WriteLine('[Yönetim ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $m) } catch { } }
+  # Önek: Türkçede "[Yönetim <zaman>]", İngilizcede "[Manager <zaman>]" (panel ve Satir-Yaz ikisini de tanır).
+  if ($script:yazici) { try { $script:yazici.WriteLine((Dil-Metni '[Yönetim ' '[Manager ') + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $m) } catch { } }
 }
 
 $p = $null
@@ -95,7 +99,7 @@ function Gecmis-Yukle {
         }
       }
     }
-  } catch { Log ('UYARI: oyuncu geçmişi okunamadı: ' + $_.Exception.Message) }
+  } catch { Log ((Dil-Metni 'UYARI: oyuncu geçmişi okunamadı: ' 'WARNING: could not read the player history: ') + $_.Exception.Message) }
 }
 
 # Not: PowerShell 5.1'de ConvertTo-Json, @(...) ile sarılmış listelerde "Argument types do not match"
@@ -112,8 +116,8 @@ function Gecmis-Yaz {
 
 # --- Kimse yokken otomatik kapanma ---
 function Oto-Aciklama([int]$dakika) {
-  if ($dakika -le 0) { return 'Kimse yokken otomatik kapanma kapalı.' }
-  return ('Kimse bağlı değilken ' + $dakika + ' dakika sonra sunucu otomatik kapanır.')
+  if ($dakika -le 0) { return (Dil-Metni 'Kimse yokken otomatik kapanma kapalı.' 'Automatic shutdown when nobody is online is off.') }
+  return ((Dil-Metni 'Kimse bağlı değilken {0} dakika sonra sunucu otomatik kapanır.' 'The server shuts down automatically after {0} minutes with nobody online.') -f $dakika)
 }
 
 # Otomatik kapanma zamanı geldi mi? (yan etkisi yok)
@@ -137,14 +141,19 @@ function Ayarlari-Yenile {
   $script:ayarZamani = Get-Date
   $yeni = Yonetim-Ayarlari -Kesin
   if ($null -eq $yeni) { return }   # dosya o an okunamadı (panel yazıyor): eski ayarlar kalır, 5 sn sonra yeniden denenir
-  if ($yeni.OtoKapanmaDakika -ne $script:ayarlar.OtoKapanmaDakika) { Log ('Otomatik kapanma ayarı değişti. ' + (Oto-Aciklama $yeni.OtoKapanmaDakika)) }
+  if ($yeni.OtoKapanmaDakika -ne $script:ayarlar.OtoKapanmaDakika) { Log ((Dil-Metni 'Otomatik kapanma ayarı değişti. ' 'Automatic shutdown setting changed. ') + (Oto-Aciklama $yeni.OtoKapanmaDakika)) }
   if ($yeni.HosgeldinAcik -ne $script:ayarlar.HosgeldinAcik) {
-    if ($yeni.HosgeldinAcik) { Log 'Hoş geldin mesajı açıldı.' } else { Log 'Hoş geldin mesajı kapatıldı.' }
+    if ($yeni.HosgeldinAcik) { Log (Dil-Metni 'Hoş geldin mesajı açıldı.' 'Welcome message turned on.') } else { Log (Dil-Metni 'Hoş geldin mesajı kapatıldı.' 'Welcome message turned off.') }
+  }
+  # Güç planı ayarı açılışta uygulanır; oturum sırasında değişirse bir sonraki açılışta geçerli olur (yapılan
+  # değişiklik, varsa, kapanışta yine geri alınır).
+  if ([bool]$yeni.GucPlaniDegistir -ne [bool]$script:ayarlar.GucPlaniDegistir) {
+    Log (Dil-Metni 'Güç planı ayarı değişti; sunucu bir sonraki açılışında geçerli olacak.' 'Power plan setting changed; it takes effect the next time the server starts.')
   }
   $eskiInternet = [bool]$script:ayarlar.InternetAcik
   $script:ayarlar = $yeni
   # Periyodik yenileme sunucuyu durduramaz: durum.json yazılamazsa yalnızca uyarı (sonraki değişiklikte yine yazılır).
-  if ($durum -and (Oto-Alanlari)) { try { Durum-Yaz $durum } catch { Log ('UYARI: durum.json yazılamadı: ' + $_.Exception.Message) } }
+  if ($durum -and (Oto-Alanlari)) { try { Durum-Yaz $durum } catch { Log ((Dil-Metni 'UYARI: durum.json yazılamadı: ' 'WARNING: could not write durum.json: ') + $_.Exception.Message) } }
   if ([bool]$yeni.InternetAcik -ne $eskiInternet) { Internet-Ayar-Degisti }
 }
 
@@ -271,7 +280,10 @@ function Dogan-Oyuncu([string]$s) {
 function Hosgeldin-Komutu([string]$ad, [int]$sayi, $ayarlar) {
   if (-not $ayarlar -or -not $ayarlar.HosgeldinAcik) { return $null }
   if ([string]::IsNullOrWhiteSpace($ad) -or $ad.IndexOfAny([char[]]@([char]34, [char]92, [char]13, [char]10)) -ge 0) { return $null }
-  $metin = ([string]$ayarlar.HosgeldinMetni).Replace('{ad}', $ad).Replace('{sayi}', [string]$sayi)
+  $sablon = [string]$ayarlar.HosgeldinMetni
+  # Varsayılan metin (iki dilden biri) geçerli dilde gönderilir; kullanıcının kendi metni olduğu gibi.
+  if (-not $sablon -or $sablon -ceq $VarsayilanHosgeldin -or $sablon -ceq $VarsayilanHosgeldinEn) { $sablon = Varsayilan-Hosgeldin }
+  $metin = $sablon.Replace('{ad}', $ad).Replace('{sayi}', [string]$sayi)
   return ('tellraw "' + $ad + '" {"rawtext":[{"text":"' + (Json-Metin ('§e' + $metin)) + '"}]}')
 }
 
@@ -284,8 +296,8 @@ function Hosgeldin-Gonder([string]$ad) {
   try {
     Gonder-Ham $komut   # JSON loga yazılmaz
     [void]$script:karsilanan.Add($ad)
-    Log ('Hoş geldin mesajı gönderildi: ' + $ad)
-  } catch { Log ('UYARI: hoş geldin mesajı gönderilemedi: ' + $_.Exception.Message) }
+    Log ((Dil-Metni 'Hoş geldin mesajı gönderildi: ' 'Welcome message sent: ') + $ad)
+  } catch { Log ((Dil-Metni 'UYARI: hoş geldin mesajı gönderilemedi: ' 'WARNING: could not send the welcome message: ') + $_.Exception.Message) }
 }
 
 # --- Telefondan erişim ---
@@ -293,7 +305,7 @@ function Hosgeldin-Gonder([string]$ad) {
 function Panel-Baslat {
   try {
     if (Panel-Calisiyor) { return }
-    if (-not (Test-Path -LiteralPath $PanelExe)) { Log 'UYARI: telefondan erişim açık ama panel programı bulunamadı.'; return }
+    if (-not (Test-Path -LiteralPath $PanelExe)) { Log (Dil-Metni 'UYARI: telefondan erişim açık ama panel programı bulunamadı.' 'WARNING: phone access is on but the panel program was not found.'); return }
     # Start-Process -WorkingDirectory yolu joker sayar (klasör adında [ ] varsa açılmaz); ProcessStartInfo yolu olduğu
     # gibi alır. UseShellExecute: Start-Process gibi ayrı başlar, bu sürecin hiçbir tanıtıcısını miras almaz.
     $psi = New-Object System.Diagnostics.ProcessStartInfo($PanelExe)
@@ -302,8 +314,8 @@ function Panel-Baslat {
     $psi.UseShellExecute = $true
     $panel = [System.Diagnostics.Process]::Start($psi)
     if ($panel) { $panel.Dispose() }
-    Log 'Telefondan erişim açık: panel arka planda başlatıldı.'
-  } catch { Log ('UYARI: panel başlatılamadı: ' + $_.Exception.Message) }
+    Log (Dil-Metni 'Telefondan erişim açık: panel arka planda başlatıldı.' 'Phone access is on: the panel was started in the background.')
+  } catch { Log ((Dil-Metni 'UYARI: panel başlatılamadı: ' 'WARNING: could not start the panel: ') + $_.Exception.Message) }
 }
 
 # --- İnternetten katılım (playit.gg) ---
@@ -327,16 +339,16 @@ function Internet-Ayarla([string]$durumAdi, $adres = $null, $mesaj = $null, $web
     $i.Mesaj = $mesaj
     $i.WebSitesiBaglantisi = $webSitesi
     Durum-Yaz $durum
-  } catch { Log ('UYARI: durum.json yazılamadı: ' + $_.Exception.Message) }
+  } catch { Log ((Dil-Metni 'UYARI: durum.json yazılamadı: ' 'WARNING: could not write durum.json: ') + $_.Exception.Message) }
 }
 
 # playitd başlatılabilir mi? Uygunsa $null, değilse kullanıcıya gösterilecek neden.
 function Internet-Engel {
-  if (-not $script:internetYuklendi) { return 'İnternetten katılım bileşeni (internet.ps1) yüklenemedi; uygulamayı yeniden kurun.' }
+  if (-not $script:internetYuklendi) { return (Dil-Metni 'İnternetten katılım bileşeni (internet.ps1) yüklenemedi; uygulamayı yeniden kurun.' 'The online play component (internet.ps1) could not be loaded; reinstall the app.') }
   if (-not (Test-Path -LiteralPath $PlayitExe) -or -not (Test-Path -LiteralPath $PlayitToml)) { return (Internet-Metni 'kurulum') }
   # Panel de denetler; burada server.properties'e yeniden bakılır (sonradan değiştiyse): izin listesi kapalıyken
   # sunucu internete açılmaz.
-  if ((Ayar-Oku 'allow-list') -cne 'true') { return "İnternetten katılım için önce 'İzinli oyuncular' listesini açın ve en az bir oyuncu ekleyin." }
+  if ((Ayar-Oku 'allow-list') -cne 'true') { return (Dil-Metni "İnternetten katılım için önce 'İzinli oyuncular' listesini açın ve en az bir oyuncu ekleyin." "To use online play, first turn on the allowlist and add at least one player.") }
   return (Tasima-Denetle)
 }
 
@@ -450,7 +462,7 @@ namespace McSunucu {
           wc.hInstance = GetModuleHandleW(IntPtr.Zero);
           wc.lpszClassName = sinif;
           RegisterClassW(ref wc);
-          Pencere = CreateWindowExW(0, sinif, "MC Sunucu", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+          Pencere = CreateWindowExW(0, sinif, "Bedrock Server Panel", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
         } catch { Pencere = IntPtr.Zero; }
         hazir.Set();
         if (Pencere == IntPtr.Zero) return;
@@ -548,7 +560,7 @@ function Playit-Surec-Baslat {
     Yardimci-Turler
     if ($null -eq $script:isNesnesi) { $script:isNesnesi = [McSunucu.Is]::Olustur() }
     [McSunucu.Is]::Ata($script:isNesnesi, $s.Handle)
-  } catch { Log ('UYARI: playit aracı yönetim sürecine bağlanamadı: ' + $_.Exception.Message) }
+  } catch { Log ((Dil-Metni 'UYARI: playit aracı yönetim sürecine bağlanamadı: ' 'WARNING: could not tie the playit agent to the management process: ') + $_.Exception.Message) }
   return $s
 }
 
@@ -600,8 +612,8 @@ function Playit-Artik-Temizle {
       foreach ($s in $liste) { try { $s.Kill(); [void]$s.WaitForExit(3000) } catch { } }
       $n = $liste.Count
     }
-    if ($n -gt 0) { Log ('Önceden kalan playit aracı kapatıldı (' + $n + ' süreç).') }
-  } catch { Log ('UYARI: kalan playit aracı kapatılamadı: ' + $_.Exception.Message) }
+    if ($n -gt 0) { Log ((Dil-Metni 'Önceden kalan playit aracı kapatıldı ({0} süreç).' 'Closed a leftover playit agent ({0} process(es)).') -f $n) }
+  } catch { Log ((Dil-Metni 'UYARI: kalan playit aracı kapatılamadı: ' 'WARNING: could not close the leftover playit agent: ') + $_.Exception.Message) }
 }
 
 function Iso-Zaman($s) {
@@ -625,20 +637,20 @@ function Internet-Baslat {
     if ($script:playit) { return }
     $engel = Internet-Engel
     if ($engel) {
-      if ($durum -and $durum.Internet -and [string]$durum.Internet.Mesaj -cne $engel) { Log ('İnternetten katılım başlatılamadı: ' + $engel) }
+      if ($durum -and $durum.Internet -and [string]$durum.Internet.Mesaj -cne $engel) { Log ((Dil-Metni 'İnternetten katılım başlatılamadı: ' 'Could not start online play: ') + $engel) }
       Internet-Ayarla 'hata' $null $engel
       return
     }
     Playit-Artik-Temizle
     if (Playit-Boru-Var) {
       # Kanal (kullanıcıya özel ad) hâlâ başka bir playitd'de: yenisi "Another instance is already running" ile kapanırdı.
-      $engel = "Başka bir kurulumdan kalan playit aracı çalışıyor; bilgisayarı yeniden başlatın ya da Görev Yöneticisi'nden playitd'yi kapatın."
-      if ($durum -and $durum.Internet -and [string]$durum.Internet.Mesaj -cne $engel) { Log ('İnternetten katılım başlatılamadı: ' + $engel) }
+      $engel = Dil-Metni "Başka bir kurulumdan kalan playit aracı çalışıyor; bilgisayarı yeniden başlatın ya da Görev Yöneticisi'nden playitd'yi kapatın." 'A playit agent left over from another installation is running; restart the computer or end playitd in Task Manager.'
+      if ($durum -and $durum.Internet -and [string]$durum.Internet.Mesaj -cne $engel) { Log ((Dil-Metni 'İnternetten katılım başlatılamadı: ' 'Could not start online play: ') + $engel) }
       Internet-Ayarla 'hata' $null $engel
       return
     }
     if (-not (Test-Path -LiteralPath $InternetLoglar)) { New-Item -ItemType Directory -Path $InternetLoglar -Force | Out-Null }
-    Log 'İnternetten katılım başlatılıyor (playit).'
+    Log (Dil-Metni 'İnternetten katılım başlatılıyor (playit).' 'Starting online play (playit).')
     $s = Playit-Surec-Baslat
     $script:playit = $s
     $script:playitBaslangic = Get-Date
@@ -648,10 +660,10 @@ function Internet-Baslat {
     $script:playitStderr = $null
     $script:playitHata = $null
     try { $script:playitStderr = $s.StandardError; $script:playitHata = $script:playitStderr.ReadLineAsync() } catch { $script:playitStderr = $null; $script:playitHata = $null }
-    Internet-Ayarla 'baslatiliyor' $null "playit.gg'ye bağlanılıyor…"
+    Internet-Ayarla 'baslatiliyor' $null (Dil-Metni "playit.gg'ye bağlanılıyor…" 'Connecting to playit.gg…')
   } catch {
-    Log ('HATA: internetten katılım başlatılamadı: ' + $_.Exception.Message)
-    Internet-Ayarla 'hata' $null 'İnternetten katılım başlatılamadı. Ayrıntı sunucu logunda.'
+    Log ((Dil-Metni 'HATA: internetten katılım başlatılamadı: ' 'ERROR: could not start online play: ') + $_.Exception.Message)
+    Internet-Ayarla 'hata' $null (Dil-Metni 'İnternetten katılım başlatılamadı. Ayrıntı sunucu logunda.' 'Could not start online play. See the server log for details.')
   }
 }
 
@@ -667,10 +679,10 @@ function Internet-Durdur {
       if (-not $s.HasExited) {
         if ($script:internetYuklendi) { [void](Playit-Ipc 'stop') }
         if (-not $s.WaitForExit(10000)) { try { $s.Kill() } catch { }; [void]$s.WaitForExit(5000) }
-        Log 'playit aracı kapatıldı.'
+        Log (Dil-Metni 'playit aracı kapatıldı.' 'playit agent stopped.')
       }
       Playit-Stderr-Bosalt 500
-    } catch { Log ('UYARI: playit aracı kapatılırken sorun: ' + $_.Exception.Message) }
+    } catch { Log ((Dil-Metni 'UYARI: playit aracı kapatılırken sorun: ' 'WARNING: problem while stopping the playit agent: ') + $_.Exception.Message) }
     finally {
       $script:playitHata = $null
       $script:playitStderr = $null
@@ -686,14 +698,14 @@ function Internet-Durdur {
 function Internet-Ayar-Degisti {
   try {
     if ($script:ayarlar.InternetAcik) {
-      Log 'İnternetten katılım açıldı.'
+      Log (Dil-Metni 'İnternetten katılım açıldı.' 'Online play turned on.')
       $script:playitYenidenSayisi = 0
       if ($durum -and $durum.Durum -eq 'calisiyor' -and -not $kapanis) { Internet-Baslat }
     } else {
       Internet-Durdur
-      Log 'İnternetten katılım kapatıldı.'
+      Log (Dil-Metni 'İnternetten katılım kapatıldı.' 'Online play turned off.')
     }
-  } catch { Log ('HATA (internetten katılım): ' + $_.Exception.Message) }
+  } catch { Log ((Dil-Metni 'HATA (internetten katılım): ' 'ERROR (online play): ') + $_.Exception.Message) }
 }
 
 # Bitmiş ya da çok uzun süren tünel alt sürecini işler.
@@ -702,7 +714,7 @@ function Tunel-Surec-Denetle([datetime]$simdi) {
   if (-not $t) { return }
   if (-not $t.HasExited) {
     if ($script:tunelBaslangic -and ($simdi - $script:tunelBaslangic).TotalMinutes -ge 5) {
-      Log 'UYARI: tünel denetimi 5 dakikada bitmedi; durduruldu.'
+      Log (Dil-Metni 'UYARI: tünel denetimi 5 dakikada bitmedi; durduruldu.' 'WARNING: the tunnel check did not finish within 5 minutes; it was stopped.')
       Tunel-Surec-Durdur
       Internet-Ayarla 'hata' $null (Internet-Metni 'ag')
     }
@@ -719,20 +731,20 @@ function Tunel-Surec-Denetle([datetime]$simdi) {
   if ($denetlenen) {
     $dogrulandi = $false
     if ($kod -eq 0) { try { $dogrulandi = [string](Internet-Durumu).TunelId -ieq $denetlenen } catch { } }
-    if ($dogrulandi) { Log 'Tünel doğrulandı.' }
-    else { [void]$script:reddedilenTuneller.Add($denetlenen); Log 'UYARI: playit.gg hesabındaki tünel bu sunucuya uygun değil ya da doğrulanamadı; kullanılmayacak.' }
+    if ($dogrulandi) { Log (Dil-Metni 'Tünel doğrulandı.' 'Tunnel verified.') }
+    else { [void]$script:reddedilenTuneller.Add($denetlenen); Log (Dil-Metni 'UYARI: playit.gg hesabındaki tünel bu sunucuya uygun değil ya da doğrulanamadı; kullanılmayacak.' 'WARNING: the tunnel in the playit.gg account does not fit this server or could not be verified; it will not be used.') }
   }
-  if ($kod -eq 0) { Log 'Tünel hazır; adres bekleniyor.'; return }
+  if ($kod -eq 0) { Log (Dil-Metni 'Tünel hazır; adres bekleniyor.' 'Tunnel ready; waiting for the address.'); return }
   # Alt süreç sonucunu internet.json'a yazar; eski bir kayıt bu denemenin sonucu sayılmaz.
   $ic = Internet-Durumu
   $sonDeneme = Iso-Zaman $ic.SonDeneme
-  $mesaj = 'Tünel hazırlanamadı; biraz sonra yeniden denenecek.'
+  $mesaj = Dil-Metni 'Tünel hazırlanamadı; biraz sonra yeniden denenecek.' 'Could not set up the tunnel; will try again shortly.'
   if ($ic.RedMesaji -and $sonDeneme -and $script:tunelBaslangic -and $sonDeneme -ge $script:tunelBaslangic.AddSeconds(-2)) { $mesaj = [string]$ic.RedMesaji }
   if ($kod -eq 2) {
-    Log ('Tünel oluşturulamadı: ' + $mesaj)
+    Log ((Dil-Metni 'Tünel oluşturulamadı: ' 'Could not create the tunnel: ') + $mesaj)
     Internet-Ayarla 'hata' $null $mesaj (Internet-Site-Baglantisi $ic)
   } else {
-    Log ('UYARI: tünel hazırlanamadı (çıkış kodu ' + $kod + '): ' + $mesaj)
+    Log (((Dil-Metni 'UYARI: tünel hazırlanamadı (çıkış kodu {0}): ' 'WARNING: could not set up the tunnel (exit code {0}): ') -f $kod) + $mesaj)
     Internet-Ayarla 'hata' $null $mesaj
   }
 }
@@ -740,24 +752,24 @@ function Tunel-Surec-Denetle([datetime]$simdi) {
 # Tünel yok: internet.ps1 -Islem Tunel alt süreciyle bulunur ya da oluşturulur (aynı anda bir tane; en sık dakikada
 # bir; playit.gg reddettiyse 30 dakika boyunca "Yeniden dene" gelmedikçe denenmez).
 function Internet-Tunel-Gerekli($ic, [datetime]$simdi) {
-  if (Tunel-Calisiyor) { Internet-Ayarla 'baslatiliyor' $null 'Tünel oluşturuluyor…'; return }
+  if (Tunel-Calisiyor) { Internet-Ayarla 'baslatiliyor' $null (Dil-Metni 'Tünel oluşturuluyor…' 'Creating the tunnel…'); return }
   $ret = Iso-Zaman $ic.Reddedildi
   if (-not $script:tunelZorla -and $ret -and $ret -le $simdi -and ($simdi - $ret).TotalMinutes -lt 30) {
-    $mesaj = 'Tünel hazırlanamadı; biraz sonra yeniden denenecek.'
+    $mesaj = Dil-Metni 'Tünel hazırlanamadı; biraz sonra yeniden denenecek.' 'Could not set up the tunnel; will try again shortly.'
     if ($ic.RedMesaji) { $mesaj = [string]$ic.RedMesaji }
     Internet-Ayarla 'hata' $null $mesaj (Internet-Site-Baglantisi $ic)
     return
   }
   if ($script:tunelSonDeneme -and ($simdi - $script:tunelSonDeneme).TotalSeconds -lt 60) {
-    if ([string]$durum.Internet.Durum -ne 'hata') { Internet-Ayarla 'baslatiliyor' $null 'Tünel hazırlanıyor…' }
+    if ([string]$durum.Internet.Durum -ne 'hata') { Internet-Ayarla 'baslatiliyor' $null (Dil-Metni 'Tünel hazırlanıyor…' 'Preparing the tunnel…') }
     return
   }
   $script:tunelSonDeneme = $simdi
   $script:tunelZorla = $false
   $script:tunelBaslangic = $simdi
   $script:tunelSurec = Tunel-Surec-Baslat
-  Log 'Tünel denetleniyor (playit.gg).'
-  Internet-Ayarla 'baslatiliyor' $null 'Tünel oluşturuluyor…'
+  Log (Dil-Metni 'Tünel denetleniyor (playit.gg).' 'Checking the tunnel (playit.gg).')
+  Internet-Ayarla 'baslatiliyor' $null (Dil-Metni 'Tünel oluşturuluyor…' 'Creating the tunnel…')
 }
 
 # playitd 'running' iken tünel durumunu durum.json'a yansıtır.
@@ -765,9 +777,9 @@ function Internet-Tunel-Durumu($pd, [datetime]$simdi) {
   # Güvenlik: hesaptaki herhangi bir tünel yönetim paneline yönlendiriyorsa panel internete açılır; playit durdurulur.
   foreach ($x in @($pd.Tuneller | Where-Object { $_ -and $_ -isnot [string] })) {
     if ([string]$x.destination -match ('(^|[^0-9])' + $PanelPort + '([^0-9]|$)')) {
-      Log 'UYARI: playit.gg hesabındaki bir tünel yönetim paneline yönlendiriyor; playit aracı durduruldu.'
+      Log (Dil-Metni 'UYARI: playit.gg hesabındaki bir tünel yönetim paneline yönlendiriyor; playit aracı durduruldu.' 'WARNING: a tunnel in the playit.gg account points to the management panel; the playit agent was stopped.')
       Internet-Durdur
-      Internet-Ayarla 'hata' $null ('playit.gg hesabınızdaki bir tünel bu bilgisayarın yönetim paneline (bağlantı noktası ' + $PanelPort + ") yönlendiriyor; bu, paneli internete açar. Güvenlik için internetten katılım durduruldu. O tüneli playit.gg/account/tunnels sayfasından silin ya da düzeltin, sonra 'Yeniden dene'ye basın.")
+      Internet-Ayarla 'hata' $null ((Dil-Metni "playit.gg hesabınızdaki bir tünel bu bilgisayarın yönetim paneline (bağlantı noktası {0}) yönlendiriyor; bu, paneli internete açar. Güvenlik için internetten katılım durduruldu. O tüneli playit.gg/account/tunnels sayfasından silin ya da düzeltin, sonra 'Yeniden dene'ye basın." "A tunnel in your playit.gg account points to this computer's management panel (port {0}), which would expose the panel to the internet. Online play was stopped for safety. Delete or fix that tunnel at playit.gg/account/tunnels, then press 'Try again'.") -f $PanelPort)
       return
     }
   }
@@ -778,9 +790,9 @@ function Internet-Tunel-Durumu($pd, [datetime]$simdi) {
     # Yalnızca hedefiyle bulundu: türü (Bedrock Dedicated Server) henüz doğrulanmadı; tünel alt süreci denetler.
     $kimlik = [string]$t.id
     $b = Bekleyen-Sec $pd.Bekleyen $ic.TunelId
-    if ($b) { Internet-Ayarla 'baslatiliyor' $null ('Tünel hazırlanıyor: ' + [string]$b.status_msg); return }
+    if ($b) { Internet-Ayarla 'baslatiliyor' $null ((Dil-Metni 'Tünel hazırlanıyor: ' 'Preparing the tunnel: ') + [string]$b.status_msg); return }
     if (-not $kimlik -or $script:reddedilenTuneller.Contains($kimlik)) {
-      Internet-Ayarla 'hata' $null ("playit.gg'deki tünel bu sunucuya uygun değil ya da doğrulanamadı. " + (Internet-Metni 'site')) (Internet-Site-Baglantisi $ic $true)
+      Internet-Ayarla 'hata' $null ((Dil-Metni "playit.gg'deki tünel bu sunucuya uygun değil ya da doğrulanamadı. " 'The tunnel on playit.gg does not fit this server or could not be verified. ') + (Internet-Metni 'site')) (Internet-Site-Baglantisi $ic $true)
       return
     }
     if (-not (Tunel-Calisiyor) -and -not ($script:tunelSonDeneme -and ($simdi - $script:tunelSonDeneme).TotalSeconds -lt 60)) {
@@ -790,41 +802,41 @@ function Internet-Tunel-Durumu($pd, [datetime]$simdi) {
       $script:tunelBaslangic = $simdi
       $script:tunelSurec = Tunel-Surec-Baslat
       $script:dogrulanacakTunel = $kimlik
-      Log 'Tünel türü denetleniyor (playit.gg).'
+      Log (Dil-Metni 'Tünel türü denetleniyor (playit.gg).' 'Checking the tunnel type (playit.gg).')
     }
-    Internet-Ayarla 'baslatiliyor' $null 'Tünel denetleniyor…'
+    Internet-Ayarla 'baslatiliyor' $null (Dil-Metni 'Tünel denetleniyor…' 'Checking the tunnel…')
     return
   }
   if ($t) {
     if ($t.is_disabled -eq $true) {
       $neden = [string]$t.disabled_reason
-      if (-not $neden) { $neden = 'neden bildirilmedi' }
-      Internet-Ayarla 'hata' $null ('playit.gg tüneli devre dışı: ' + $neden)
+      if (-not $neden) { $neden = Dil-Metni 'neden bildirilmedi' 'no reason given' }
+      Internet-Ayarla 'hata' $null ((Dil-Metni 'playit.gg tüneli devre dışı: ' 'The playit.gg tunnel is disabled: ') + $neden)
       return
     }
     $adres = Adres-Ayikla $t.display_address
-    if (-not $adres) { Internet-Ayarla 'baslatiliyor' $null 'Tünel hazırlanıyor…'; return }
+    if (-not $adres) { Internet-Ayarla 'baslatiliyor' $null (Dil-Metni 'Tünel hazırlanıyor…' 'Preparing the tunnel…'); return }
     $script:tunelZorla = $false
     $mesaj = Uyari-Sec $pd.Uyarilar
     $hedef = [string]$t.destination
     if ($hedef -match ':(\d+)$' -and [int]$Matches[1] -ne $port) {
-      $mesaj = 'Tünelin yerel bağlantı noktası (' + $Matches[1] + ') sunucununkiyle (' + $port + ') aynı değil; playit.gg''de tüneli düzenleyin.'
+      $mesaj = (Dil-Metni 'Tünelin yerel bağlantı noktası ({0}) sunucununkiyle ({1}) aynı değil; playit.gg''de tüneli düzenleyin.' 'The tunnel''s local port ({0}) does not match the server''s ({1}); edit the tunnel on playit.gg.') -f $Matches[1], $port
     }
     Internet-Ayarla 'acik' $adres $mesaj
     if ($script:sonAdres -cne $adres) {
       $script:sonAdres = $adres
-      Log ('İnternetten katılım açık: ' + $adres + ' (bağlantı noktası ' + $InternetPort + ').')
+      Log ((Dil-Metni 'İnternetten katılım açık: {0} (bağlantı noktası {1}).' 'Online play is on: {0} (port {1}).') -f $adres, $InternetPort)
     }
     # Son adres (panel sunucu kapalıyken gösterir); tünel alt süreci internet.json'a yazarken yazılmaz.
     if ([string]$ic.SonAdres -cne $adres -and -not (Tunel-Calisiyor)) {
       $ic.SonAdres = $adres
       $ic.SonAdresZamani = $simdi.ToString('s')
-      try { Internet-Durumu-Yaz $ic } catch { Log ('UYARI: internet.json yazılamadı: ' + $_.Exception.Message) }
+      try { Internet-Durumu-Yaz $ic } catch { Log ((Dil-Metni 'UYARI: internet.json yazılamadı: ' 'WARNING: could not write internet.json: ') + $_.Exception.Message) }
     }
     return
   }
   $b = Bekleyen-Sec $pd.Bekleyen $ic.TunelId
-  if ($b) { Internet-Ayarla 'baslatiliyor' $null ('Tünel hazırlanıyor: ' + [string]$b.status_msg); return }
+  if ($b) { Internet-Ayarla 'baslatiliyor' $null ((Dil-Metni 'Tünel hazırlanıyor: ' 'Preparing the tunnel: ') + [string]$b.status_msg); return }
   Internet-Tunel-Gerekli $ic $simdi
 }
 
@@ -841,7 +853,7 @@ function Internet-Yokla([bool]$hemen = $false) {
         if ($simdi -ge $script:playitYenidenZamani) {
           $script:playitYenidenZamani = $null
           $script:playitYenidenSayisi++
-          Log ('playit aracı yeniden başlatılıyor (' + $script:playitYenidenSayisi + '/3).')
+          Log ((Dil-Metni 'playit aracı yeniden başlatılıyor ({0}/3).' 'Restarting the playit agent ({0}/3).') -f $script:playitYenidenSayisi)
           Internet-Baslat
         }
       } elseif ([string]$durum.Internet.Durum -eq 'kapali') {
@@ -862,11 +874,11 @@ function Internet-Yokla([bool]$hemen = $false) {
       $script:playitStderr = $null
       try { $s.Dispose() } catch { }
       Tunel-Surec-Durdur
-      $mesaj = 'playit aracı beklenmedik şekilde kapandı (çıkış kodu ' + $kod + ').'
-      Log ('UYARI: ' + $mesaj)
+      $mesaj = (Dil-Metni 'playit aracı beklenmedik şekilde kapandı (çıkış kodu {0}).' 'The playit agent stopped unexpectedly (exit code {0}).') -f $kod
+      Log ((Dil-Metni 'UYARI: ' 'WARNING: ') + $mesaj)
       if ($script:playitYenidenSayisi -lt 3) {
         $script:playitYenidenZamani = $simdi.AddSeconds(30)
-        Log 'playit aracı 30 saniye sonra yeniden başlatılacak.'
+        Log (Dil-Metni 'playit aracı 30 saniye sonra yeniden başlatılacak.' 'The playit agent will be restarted in 30 seconds.')
       }
       $script:sonAdres = $null
       Internet-Ayarla 'hata' $null $mesaj
@@ -877,7 +889,7 @@ function Internet-Yokla([bool]$hemen = $false) {
     if ($null -eq $pd) {
       $ref = $script:playitSonIpc
       if (-not $ref) { $ref = $script:playitBaslangic }
-      if ($ref -and ($simdi - $ref).TotalSeconds -ge 60) { Internet-Ayarla 'hata' $null 'playit aracına bağlanılamadı.' }
+      if ($ref -and ($simdi - $ref).TotalSeconds -ge 60) { Internet-Ayarla 'hata' $null (Dil-Metni 'playit aracına bağlanılamadı.' 'Could not connect to the playit agent.') }
       return
     }
     $script:playitSonIpc = $simdi
@@ -885,20 +897,20 @@ function Internet-Yokla([bool]$hemen = $false) {
     switch ([string]$pd.Durum) {
       'running' { Internet-Tunel-Durumu $pd $simdi }
       'disabled_over_limit' { Internet-Ayarla 'hata' $null (Internet-Metni 'sinir') }
-      'error' { Internet-Ayarla 'hata' $null "playit.gg'ye bağlanılamadı; playit aracı kendiliğinden yeniden deniyor. İnternet bağlantısını denetleyin." }
-      'ipc_hata' { Internet-Ayarla 'hata' $null 'playit aracı beklenmedik bir yanıt verdi.' }
+      'error' { Internet-Ayarla 'hata' $null (Dil-Metni "playit.gg'ye bağlanılamadı; playit aracı kendiliğinden yeniden deniyor. İnternet bağlantısını denetleyin." 'Could not connect to playit.gg; the playit agent keeps retrying on its own. Check your internet connection.') }
+      'ipc_hata' { Internet-Ayarla 'hata' $null (Dil-Metni 'playit aracı beklenmedik bir yanıt verdi.' 'The playit agent gave an unexpected response.') }
       { $_ -eq 'has_invalid_secret' -or $_ -eq 'waiting_for_secret' } {
         # Anahtar dosyası varken anahtar bekleniyorsa: anahtar reddedildi ya da ajan playit.gg hesabından silindi.
         $m = Internet-Metni 'gecersiz'
-        Log ('UYARI: ' + $m)
+        Log ((Dil-Metni 'UYARI: ' 'WARNING: ') + $m)
         Internet-Durdur
         Internet-Ayarla 'hata' $null $m
       }
-      default { Internet-Ayarla 'baslatiliyor' $null "playit.gg'ye bağlanılıyor…" }
+      default { Internet-Ayarla 'baslatiliyor' $null (Dil-Metni "playit.gg'ye bağlanılıyor…" 'Connecting to playit.gg…') }
     }
   } catch {
-    Log ('HATA (internetten katılım): ' + $_.Exception.Message)
-    Internet-Ayarla 'hata' $null 'İnternetten katılımda beklenmedik bir sorun oluştu. Ayrıntı sunucu logunda.'
+    Log ((Dil-Metni 'HATA (internetten katılım): ' 'ERROR (online play): ') + $_.Exception.Message)
+    Internet-Ayarla 'hata' $null (Dil-Metni 'İnternetten katılımda beklenmedik bir sorun oluştu. Ayrıntı sunucu logunda.' 'Something unexpected went wrong with online play. See the server log for details.')
   }
 }
 
@@ -906,7 +918,7 @@ function Internet-Yokla([bool]$hemen = $false) {
 function Internet-Yeniden {
   try {
     if (-not $script:ayarlar.InternetAcik -or -not $durum -or $durum.Durum -ne 'calisiyor' -or $kapanis) { return }
-    Log 'İnternetten katılım yeniden deneniyor.'
+    Log (Dil-Metni 'İnternetten katılım yeniden deneniyor.' 'Retrying online play.')
     $script:tunelZorla = $true
     $script:tunelSonDeneme = $null
     $script:reddedilenTuneller.Clear()
@@ -915,7 +927,7 @@ function Internet-Yeniden {
       $ic = Internet-Durumu
       if ($ic.Reddedildi) {
         $ic.Reddedildi = $null
-        try { Internet-Durumu-Yaz $ic } catch { Log ('UYARI: internet.json yazılamadı: ' + $_.Exception.Message) }
+        try { Internet-Durumu-Yaz $ic } catch { Log ((Dil-Metni 'UYARI: internet.json yazılamadı: ' 'WARNING: could not write internet.json: ') + $_.Exception.Message) }
       }
     }
     if (-not $script:playit) {
@@ -925,20 +937,20 @@ function Internet-Yeniden {
       return
     }
     Internet-Yokla $true
-  } catch { Log ('HATA (internetten katılım): ' + $_.Exception.Message) }
+  } catch { Log ((Dil-Metni 'HATA (internetten katılım): ' 'ERROR (online play): ') + $_.Exception.Message) }
 }
 
 function Satir-Isle([string]$s) {
   if ($s -match 'Server started\.') {
     # Yüklenirken kapatma istendiyse: durum 'kapaniyor' kalır, internetten katılım başlatılmaz.
-    if ($kapanis) { Log 'Sunucu hazır oldu ama kapanış sürüyor; internetten katılım başlatılmadı.'; return }
+    if ($kapanis) { Log (Dil-Metni 'Sunucu hazır oldu ama kapanış sürüyor; internetten katılım başlatılmadı.' 'The server became ready, but it is shutting down; online play was not started.'); return }
     $durum.Durum = 'calisiyor'
     $durum.Hazir = (Get-Date).ToString('s')
     $script:bosBaslangic = Get-Date
     [void](Oto-Alanlari)
     Durum-Yaz $durum
     $ip = (Yerel-IP) -join ', '
-    Log ('Sunucu hazır. Telefonlardan: Oyna > Arkadaşlar > LAN Oyunları; ya da Sunucular > Sunucu Ekle: ' + $ip + ', bağlantı noktası 19132.')
+    Log ((Dil-Metni 'Sunucu hazır. Telefonlardan: Oyna > Arkadaşlar > LAN Oyunları; ya da Sunucular > Sunucu Ekle: ' 'Server ready. On phones: Play > Friends > LAN Games; or Servers > Add Server: ') + $ip + (Dil-Metni ', bağlantı noktası 19132.' ', port 19132.'))
     if ($script:ayarlar.InternetAcik) { Internet-Baslat }
   } elseif ($s -match 'Player connected:\s*(.+?),\s*xuid:\s*(\d*)') {
     Oyuncu-Girdi $Matches[1] $Matches[2]
@@ -956,14 +968,14 @@ function Satir-Isle([string]$s) {
 function Kapanis-Baslat([bool]$zorlaGeriSayim, [bool]$otomatik = $false) {
   $durum.Durum = 'kapaniyor'
   Durum-Yaz $durum
-  if (-not $otomatik) { Log 'Kapatma isteği alındı.' }
+  if (-not $otomatik) { Log (Dil-Metni 'Kapatma isteği alındı.' 'Shutdown requested.') }
   $script:listeSonuc = $null
   Gonder 'list'
   @{ Asama = 'liste'; Zaman = Get-Date; ZorlaGeriSayim = $zorlaGeriSayim; Otomatik = $otomatik; ElleIstendi = $false; Duyurulan = New-Object 'System.Collections.Generic.HashSet[int]'; Zorla = $false; Bitis = $null; StopZamani = $null; InternetKapandi = $false }
 }
 
 function Otomatik-Kapanis-Iptal($k) {
-  Log 'Otomatik kapanış iptal edildi: oyuncu bağlandı.'
+  Log (Dil-Metni 'Otomatik kapanış iptal edildi: oyuncu bağlandı.' 'Automatic shutdown cancelled: a player joined.')
   $k.Asama = 'iptal'   # ana döngü kapanışı bırakır
   $durum.Durum = 'calisiyor'
   $script:bosBaslangic = $null
@@ -979,13 +991,13 @@ function Kapanis-Ilerlet($k) {
       if ($null -ne $script:listeSonuc -or ($simdi - $k.Zaman).TotalSeconds -ge 5) {
         $n = $oyuncuDetay.Count
         if ($null -ne $script:listeSonuc) { $n = $script:listeSonuc }
-        Log ('Çevrimiçi oyuncu: ' + $n)
+        Log ((Dil-Metni 'Çevrimiçi oyuncu: ' 'Players online: ') + $n)
         if ($iptalEdilebilir -and ($n -gt 0 -or $oyuncuDetay.Count -gt 0)) {
           Otomatik-Kapanis-Iptal $k
         } elseif ($n -gt 0 -or $k.ZorlaGeriSayim) {
           $k.Asama = 'gerisayim'
           $k.Bitis = $simdi.AddSeconds(30)
-          Log '30 saniyelik geri sayım başladı; oyuncular uyarılıyor.'
+          Log (Dil-Metni '30 saniyelik geri sayım başladı; oyuncular uyarılıyor.' '30-second countdown started; warning the players.')
         } else { $k.Asama = 'stop' }
       }
     }
@@ -995,11 +1007,11 @@ function Kapanis-Ilerlet($k) {
       if ($yeni.Count -gt 0) {
         foreach ($t in $yeni) { [void]$k.Duyurulan.Add($t) }
         $t = ($yeni | Measure-Object -Minimum).Minimum
-        if ($t -ge 10) { Duyur ('§e[Sunucu]§f ' + $t + ' saniye sonra kapanacak. Dünya kaydedilecek.') }
-        else { Duyur ('§c[Sunucu]§f ' + $t + '...') }
+        if ($t -ge 10) { Duyur ((Dil-Metni '§e[Sunucu]§f {0} saniye sonra kapanacak. Dünya kaydedilecek.' '§e[Server]§f Shutting down in {0} seconds. The world will be saved.') -f $t) }
+        else { Duyur ((Dil-Metni '§c[Sunucu]§f ' '§c[Server]§f ') + $t + '...') }
       }
       if ($kalan -le 0) {
-        Duyur '§c[Sunucu]§f Kapanıyor, dünya kaydediliyor. Görüşmek üzere!'
+        Duyur (Dil-Metni '§c[Sunucu]§f Kapanıyor, dünya kaydediliyor. Görüşmek üzere!' '§c[Server]§f Shutting down and saving the world. See you soon!')
         $k.Asama = 'stop'
       }
     }
@@ -1013,14 +1025,14 @@ function Kapanis-Ilerlet($k) {
         $k.InternetKapandi = $true
       } else {
         Gonder 'stop'
-        Log "'stop' gönderildi; dünya kaydediliyor."
+        Log (Dil-Metni "'stop' gönderildi; dünya kaydediliyor." "'stop' sent; saving the world.")
         $k.Asama = 'bekle'
         $k.StopZamani = Get-Date   # playit'in kapanma süresi 120 saniyelik kaydetme süresinden düşülmez
       }
     }
     'bekle' {
       if (-not $p.HasExited -and ($simdi - $k.StopZamani).TotalSeconds -ge 120) {
-        Log 'UYARI: Sunucu 120 saniyede kapanmadı; zorla sonlandırılıyor.'
+        Log (Dil-Metni 'UYARI: Sunucu 120 saniyede kapanmadı; zorla sonlandırılıyor.' 'WARNING: the server did not stop within 120 seconds; forcing it to close.')
         try { $p.Kill() } catch { }
         $k.Zorla = $true
         $k.Asama = 'zorla'
@@ -1038,12 +1050,12 @@ try {
   $fs = New-Object System.IO.FileStream($logYol, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]'ReadWrite, Delete')
   $script:yazici = New-Object System.IO.StreamWriter($fs, $utf8)
   $script:yazici.AutoFlush = $true
-  if (-not (Test-Path -LiteralPath $SunucuExe)) { throw ('Sunucu programı bulunamadı: ' + $SunucuExe + '. Sunucu kurulu değil; Kurulum.cmd ile kurun.') }
-  Log ('Sunucu başlatılıyor (bedrock_server ' + (Get-Item -LiteralPath $SunucuExe).VersionInfo.FileVersion + ').')
+  if (-not (Test-Path -LiteralPath $SunucuExe)) { throw ((Dil-Metni 'Sunucu programı bulunamadı: {0}. Sunucu kurulu değil; Kurulum.cmd ile kurun.' 'Server program not found: {0}. The server is not installed; install it with Kurulum.cmd.') -f $SunucuExe) }
+  Log ((Dil-Metni 'Sunucu başlatılıyor (bedrock_server {0}).' 'Starting the server (bedrock_server {0}).') -f (Get-Item -LiteralPath $SunucuExe).VersionInfo.FileVersion)
 
-  if ((Sunucu-Surecleri).Count -gt 0) { throw 'Yönetim süreci olmadan çalışan bir bedrock_server.exe var. Önce "Sunucuyu Kapat"ı çalıştırın.' }
-  if (Guncelleme-Suruyor) { throw 'Sunucu şu anda güncelleniyor. Güncelleme bitince yeniden başlatın.' }
-  if (Bakim-Suruyor) { throw 'Yedekten geri yükleme sürüyor; sunucu başlatılmadı. Geri yükleme bitince yeniden başlatın.' }
+  if ((Sunucu-Surecleri).Count -gt 0) { throw (Dil-Metni 'Yönetim süreci olmadan çalışan bir bedrock_server.exe var. Önce "Sunucuyu Kapat"ı çalıştırın.' 'A bedrock_server.exe is running without the server manager. Run "Stop Server" first.') }
+  if (Guncelleme-Suruyor) { throw (Dil-Metni 'Sunucu şu anda güncelleniyor. Güncelleme bitince yeniden başlatın.' 'The server is being updated right now. Start it again when the update finishes.') }
+  if (Bakim-Suruyor) { throw (Dil-Metni 'Yedekten geri yükleme sürüyor; sunucu başlatılmadı. Geri yükleme bitince yeniden başlatın.' 'A backup is being restored; the server was not started. Start it again when the restore finishes.') }
   # Yarım kalan bir geri yükleme seçili dünyayı _yonetim\geri-yukleme\onceki-<ad>-<zaman> klasöründe bırakmış olabilir:
   # sunucu o adla yeni, boş bir dünya oluşturmasın.
   $seciliDunya = Ayar-Oku 'level-name'
@@ -1053,10 +1065,10 @@ try {
     $desen = '^onceki-' + [regex]::Escape($seciliDunya) + '-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$'
     $kalan = @(Get-ChildItem -LiteralPath (Join-Path $Yonetim 'geri-yukleme') -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $desen } | Sort-Object Name -Descending)
     if ($kalan.Count -gt 0) {
-      throw ("Seçili dünya ('" + $seciliDunya + "') worlds klasöründe yok; yarım kalan bir geri yüklemeden kalan eski hali şurada: " + $kalan[0].FullName + '. Yeni boş bir dünya oluşmasın diye sunucu başlatılmadı. Klasörü worlds\' + $seciliDunya + ' olarak geri taşıyın ya da Yedekler kartından güvenlik yedeğini geri yükleyin.')
+      throw ((Dil-Metni "Seçili dünya ('{0}') worlds klasöründe yok; yarım kalan bir geri yüklemeden kalan eski hali şurada: {1}. Yeni boş bir dünya oluşmasın diye sunucu başlatılmadı. Klasörü worlds\{0} olarak geri taşıyın ya da Yedekler kartından güvenlik yedeğini geri yükleyin." "The selected world ('{0}') is not in the worlds folder; its previous copy, left by an unfinished restore, is here: {1}. The server was not started so that it does not create a new, empty world. Move the folder back to worlds\{0} or restore the safety backup from the Backups card.") -f $seciliDunya, $kalan[0].FullName)
     }
   }
-  if (-not $script:internetYuklendi) { Log ('UYARI: internet.ps1 yüklenemedi; internetten katılım kullanılamaz: ' + $script:internetYukHatasi) }
+  if (-not $script:internetYuklendi) { Log ((Dil-Metni 'UYARI: internet.ps1 yüklenemedi; internetten katılım kullanılamaz: ' 'WARNING: internet.ps1 could not be loaded; online play is unavailable: ') + $script:internetYukHatasi) }
   Playit-Artik-Temizle   # çöken bir oturumdan kalmış playit aracı
 
   Guc-Hazirla
@@ -1082,44 +1094,59 @@ try {
     KapakPlani       = $null   # kapak ayarı Yüksek performans dışında bir planda değiştirildiyse o planın kimliği
   }
   Log (Oto-Aciklama $script:ayarlar.OtoKapanmaDakika)
+  # GucPlaniDegistir (yönetim ayarı; yoksa kapalı) açılışta bir kez okunur: kapalıyken güç planı ve kapak ayarı hiç
+  # okunmaz ve değiştirilmez. Uykunun engellenmesi bu ayardan bağımsızdır (her zaman).
+  $gucDegistir = [bool]$script:ayarlar.GucPlaniDegistir
   if ($eski -and $eski.OncekiPlan) {
     # Önceki oturum düzgün kapanmamış (ör. bilgisayar kapandı): asıl ayarlar o kayıtta.
     $durum.OncekiPlan = [string]$eski.OncekiPlan
     $durum.OncekiKapakAC = $eski.OncekiKapakAC
     if ($eski.KapakPlani) { $durum.KapakPlani = [string]$eski.KapakPlani }
-    Log 'Önceki oturum düzgün kapanmamış; ilk güç ayarları korunuyor.'
-  } else {
+    if ($gucDegistir) {
+      Log (Dil-Metni 'Önceki oturum düzgün kapanmamış; ilk güç ayarları korunuyor.' 'The previous session did not shut down properly; keeping the original power settings.')
+    } else {
+      # Ayar artık kapalı: önceki oturumun yaptığı değişiklik hemen geri alınır. Bir kısmı geri alınamazsa kayıt
+      # durum.json'da kalır; kapanışta (ve Windows kapanırken) yeniden denenir.
+      Log (Dil-Metni 'Önceki oturum düzgün kapanmamış; o oturumun değiştirdiği güç ayarları geri yükleniyor.' 'The previous session did not shut down properly; restoring the power settings it changed.')
+      $sayac = @{ Hata = 0 }
+      try { foreach ($m in (Guc-GeriYukle $durum $sayac)) { Log $m } }
+      catch { $sayac.Hata = 1; Log ((Dil-Metni 'UYARI: güç ayarları geri yüklenemedi: ' 'WARNING: could not restore the power settings: ') + $_.Exception.Message) }
+      if ($sayac.Hata -eq 0) { $durum.OncekiPlan = $null; $durum.OncekiKapakAC = $null; $durum.KapakPlani = $null }
+    }
+  } elseif ($gucDegistir) {
     # En iyi çaba: güç ayarları okunamazsa sunucu yine başlar (yalnızca plan/kapak değiştirilmez).
     try {
       $durum.OncekiPlan = [McSunucu.Guc]::AktifPlan().ToString()
       try { $durum.OncekiKapakAC = [McSunucu.Guc]::AcOku($PlanYuksekPerformans, $AltGrupDugmeler, $AyarKapakEylemi) }
       catch {
         # Yüksek performans planı bu bilgisayarda yok ya da desteklenmiyor: kapak ayarı etkin planda değiştirilir.
-        Log ('UYARI: Yüksek performans güç planı bu bilgisayarda kullanılamıyor; güç planı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' + $_.Exception.GetBaseException().Message)
+        Log ((Dil-Metni 'UYARI: Yüksek performans güç planı bu bilgisayarda kullanılamıyor; güç planı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' 'WARNING: the High performance power plan is not available on this computer; the power plan will not be changed (sleep is still blocked). Details: ') + $_.Exception.GetBaseException().Message)
         $durum.OncekiKapakAC = [McSunucu.Guc]::AcOku([Guid]$durum.OncekiPlan, $AltGrupDugmeler, $AyarKapakEylemi)
         $durum.KapakPlani = $durum.OncekiPlan
       }
     } catch {
-      Log ('UYARI: güç ayarları okunamadı; güç planı ve kapak ayarı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' + $_.Exception.GetBaseException().Message)
+      Log ((Dil-Metni 'UYARI: güç ayarları okunamadı; güç planı ve kapak ayarı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' 'WARNING: could not read the power settings; the power plan and lid setting will not be changed (sleep is still blocked). Details: ') + $_.Exception.GetBaseException().Message)
       $durum.OncekiPlan = $null
       $durum.OncekiKapakAC = $null
       $durum.KapakPlani = $null
     }
+  } else {
+    Log (Dil-Metni 'Güç planı ve kapak ayarı değiştirilmiyor (yönetim ayarlarında kapalı).' 'The power plan and lid setting are left unchanged (turned off in the management settings).')
   }
   Durum-Yaz $durum   # ayarlar değiştirilmeden önce kaydedilir
 
-  # Eski değer okunamadıysa hiçbir şey değiştirilmez (kapanışta geri yüklenemezdi).
-  if ($durum.OncekiPlan -and $null -ne $durum.OncekiKapakAC) {
+  # Eski değer okunamadıysa hiçbir şey değiştirilmez (kapanışta geri yüklenemezdi). Ayar kapalıyken hiç değiştirilmez.
+  if ($gucDegistir -and $durum.OncekiPlan -and $null -ne $durum.OncekiKapakAC) {
     $kapakPlani = Kapak-Plani $durum
     try {
       [McSunucu.Guc]::AcYaz($kapakPlani, $AltGrupDugmeler, $AyarKapakEylemi, 0)
       [McSunucu.Guc]::PlanSec($kapakPlani)   # etkin planda yazılan değer de ancak plan yeniden seçilince uygulanır
-      if ($kapakPlani -eq $PlanYuksekPerformans) { Log ('Güç planı: Yüksek performans (önceki: ' + (Plan-Adi $durum.OncekiPlan) + '). Prizdeyken kapak kapatılınca uyumayacak.') }
-      else { Log ('Güç planı değiştirilmedi (' + (Plan-Adi ([string]$kapakPlani)) + '). Prizdeyken kapak kapatılınca uyumayacak.') }
-    } catch { Log ('UYARI: güç ayarı değiştirilemedi: ' + $_.Exception.Message) }
+      if ($kapakPlani -eq $PlanYuksekPerformans) { Log ((Dil-Metni 'Güç planı: Yüksek performans (önceki: {0}). Prizdeyken kapak kapatılınca uyumayacak.' 'Power plan: High performance (previous: {0}). Closing the lid while plugged in will not put the computer to sleep.') -f (Plan-Adi $durum.OncekiPlan)) }
+      else { Log ((Dil-Metni 'Güç planı değiştirilmedi ({0}). Prizdeyken kapak kapatılınca uyumayacak.' 'Power plan not changed ({0}). Closing the lid while plugged in will not put the computer to sleep.') -f (Plan-Adi ([string]$kapakPlani))) }
+    } catch { Log ((Dil-Metni 'UYARI: güç ayarı değiştirilemedi: ' 'WARNING: could not change the power settings: ') + $_.Exception.Message) }
   }
-  if ([McSunucu.Guc]::UykuEngelle()) { Log 'Sunucu açık kaldıkça bilgisayarın uykuya geçmesi engellendi.' }
-  else { Log 'UYARI: uyku engellenemedi.' }
+  if ([McSunucu.Guc]::UykuEngelle()) { Log (Dil-Metni 'Sunucu açık kaldıkça bilgisayarın uykuya geçmesi engellendi.' 'The computer will not go to sleep while the server is running.') }
+  else { Log (Dil-Metni 'UYARI: uyku engellenemedi.' 'WARNING: could not block sleep.') }
   # Windows kapanırken / oturum kapanırken haber al: güç ayarları hemen geri yüklenir, sunucuya 'stop' gönderilir.
   $script:oturumSonu = $false
   try {
@@ -1127,9 +1154,11 @@ try {
     $kapak = -1
     if ($null -ne $durum.OncekiKapakAC) { $kapak = [long]$durum.OncekiKapakAC }
     [McSunucu.OturumSonu]::GucKaydet((Kapak-Plani $durum), $AltGrupDugmeler, $AyarKapakEylemi, $kapak, [string]$durum.OncekiPlan)
+    # Windows kapanırken gösterilen gerekçe (dile göre).
+    try { [McSunucu.OturumSonu]::Neden = Dil-Metni 'Minecraft sunucusu kapatılıyor; dünya kaydediliyor.' 'Stopping the Minecraft server; saving the world.' } catch { }
     $script:oturumSonu = [McSunucu.OturumSonu]::Baslat('MCSunucuOturumSonu-' + $PID)
-    if (-not $script:oturumSonu) { Log 'UYARI: Windows kapanış bildirimi kurulamadı; bilgisayar kapatılmadan önce sunucuyu kapatın.' }
-  } catch { Log ('UYARI: Windows kapanış bildirimi kurulamadı: ' + $_.Exception.Message) }
+    if (-not $script:oturumSonu) { Log (Dil-Metni 'UYARI: Windows kapanış bildirimi kurulamadı; bilgisayar kapatılmadan önce sunucuyu kapatın.' 'WARNING: could not set up the Windows shutdown notification; stop the server before shutting down the computer.') }
+  } catch { Log ((Dil-Metni 'UYARI: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
 
   $psi = New-Object System.Diagnostics.ProcessStartInfo($SunucuExe)
   $psi.WorkingDirectory = $Kok
@@ -1154,7 +1183,7 @@ try {
   if ($script:oturumSonu) { try { [McSunucu.OturumSonu]::SunucuKaydet($p) } catch { } }
   $durum.SunucuPid = $p.Id
   Durum-Yaz $durum
-  Log ('bedrock_server.exe başlatıldı (PID ' + $p.Id + ').')
+  Log ((Dil-Metni 'bedrock_server.exe başlatıldı (PID {0}).' 'bedrock_server.exe started (PID {0}).') -f $p.Id)
   if ($script:ayarlar.TelefonErisimi) { Panel-Baslat }
 
   $ciktiGorevi = $p.StandardOutput.ReadLineAsync()
@@ -1197,21 +1226,21 @@ try {
               # Otomatik kapanış sürerken elle de kapatma istendi: artık oyuncu bağlansa da iptal edilmez.
               $kapanis.ElleIstendi = $true
               if ($satir -eq '__KAPAT__:gerisayim') { $kapanis.ZorlaGeriSayim = $true }
-              Log 'Kapatma isteği alındı (otomatik kapanış zaten sürüyordu).'
+              Log (Dil-Metni 'Kapatma isteği alındı (otomatik kapanış zaten sürüyordu).' 'Shutdown requested (an automatic shutdown was already in progress).')
             }
           } elseif ($satir -eq '__KONUM__') {
             if (-not $kapanis -and $durum.Durum -eq 'calisiyor') { Konum-Iste }
           } elseif ($satir -eq '__INTERNET_YENIDEN__') {
             Internet-Yeniden   # sunucuya iletilmez
           } elseif ($kapanis) {
-            Log ('Kapanış sürüyor; komut gönderilmedi: ' + $satir)
+            Log ((Dil-Metni 'Kapanış sürüyor; komut gönderilmedi: ' 'Shutting down; command not sent: ') + $satir)
           } else {
             Gonder $satir
           }
         }
       }
       if (-not $kapanis -and (Oto-Kapanmali ([int]$script:ayarlar.OtoKapanmaDakika) $script:bosBaslangic $oyuncuDetay.Count ([string]$durum.Durum) (Get-Date))) {
-        Log ('{0} dakikadır kimse bağlı değil; sunucu otomatik kapatılıyor.' -f [int]$script:ayarlar.OtoKapanmaDakika)
+        Log ((Dil-Metni '{0} dakikadır kimse bağlı değil; sunucu otomatik kapatılıyor.' 'Nobody has been online for {0} minutes; shutting the server down automatically.') -f [int]$script:ayarlar.OtoKapanmaDakika)
         $kapanis = Kapanis-Baslat $false $true
       }
       if ($kapanis) {
@@ -1225,11 +1254,11 @@ try {
     }
     if (-not $isVar) { Start-Sleep -Milliseconds 200 }
   }
-  if (Oturum-Bitiyor) { Log 'Windows kapandığı için sunucu kapatıldı.' }
-  elseif (-not $kapanis) { Log 'UYARI: Sunucu kapatma isteği olmadan kapandı.' }
+  if (Oturum-Bitiyor) { Log (Dil-Metni 'Windows kapandığı için sunucu kapatıldı.' 'The server was stopped because Windows is shutting down.') }
+  elseif (-not $kapanis) { Log (Dil-Metni 'UYARI: Sunucu kapatma isteği olmadan kapandı.' 'WARNING: the server stopped without a shutdown request.') }
 } catch {
   $hatalar.Add($_.Exception.Message)
-  if ($script:yazici) { Log ('HATA: ' + $_.Exception.Message) }
+  if ($script:yazici) { Log ((Dil-Metni 'HATA: ' 'ERROR: ') + $_.Exception.Message) }
   else { try { [IO.File]::WriteAllText($HostHata, ($_ | Out-String), $utf8) } catch { } }
   if ($p -and -not $p.HasExited) {
     try { Internet-Durdur } catch { }   # playit önce kapanır
@@ -1256,15 +1285,15 @@ try {
       $g = Guc-GeriYukle $durum
       $ozet.Guc = @($g)
       foreach ($m in $g) { Log $m }
-    } catch { Log ('UYARI: güç ayarları geri yüklenemedi: ' + $_.Exception.Message) }
+    } catch { Log ((Dil-Metni 'UYARI: güç ayarları geri yüklenemedi: ' 'WARNING: could not restore the power settings: ') + $_.Exception.Message) }
   }
-  if ($script:oturumSonu) { try { $o = @([McSunucu.OturumSonu]::Olaylar); if ($o.Count -gt 0) { Log ('Windows kapanış bildirimi: ' + ($o -join ', ') + '.') } } catch { } }
+  if ($script:oturumSonu) { try { $o = @([McSunucu.OturumSonu]::Olaylar); if ($o.Count -gt 0) { Log ((Dil-Metni 'Windows kapanış bildirimi: ' 'Windows shutdown notification: ') + ($o -join ', ') + '.') } } catch { } }
   # playit hâlâ çalışıyorsa kapatılır (birden çok kez çağrılabilir; sorun olsa da yedek sürer).
   if ($sunucuBasladi) { try { Internet-Durdur } catch { } }
   if ($p) {
     try { [void]$p.WaitForExit(5000); $ozet.CikisKodu = $p.ExitCode } catch { }
     if ($kapanis) { $ozet.Zorla = [bool]$kapanis.Zorla; $ozet.Otomatik = [bool]$kapanis.Otomatik }
-    Log ('Sunucu kapandı (çıkış kodu ' + $ozet.CikisKodu + ').')
+    Log ((Dil-Metni 'Sunucu kapandı (çıkış kodu {0}).' 'Server stopped (exit code {0}).') -f $ozet.CikisKodu)
   }
   if ($durum) {
     # Kapanışta hâlâ bağlı görünen oyuncuların oturumları geçmişe işlenir.
@@ -1274,27 +1303,27 @@ try {
   $hazirOldu = [bool]($durum -and $durum.Hazir)
   if ($sunucuBasladi -and $windowsKapaniyor) {
     # Windows kapanırken yedeğe zaman yok (süreç her an sonlandırılabilir); dünya 'stop' ile kaydedildi.
-    Log 'Windows kapanıyor; yedek alınmadı.'
+    Log (Dil-Metni 'Windows kapanıyor; yedek alınmadı.' 'Windows is shutting down; no backup was made.')
   } elseif ($sunucuBasladi -and -not $hazirOldu -and -not $kapanis) {
     # Dünya hiç açılmadı: boş/bozuk bir yedek iyi yedeklerden birinin silinmesine yol açmasın.
-    $hatalar.Add('Sunucu hazır olmadan kapandı (çıkış kodu ' + $ozet.CikisKodu + '); dünya açılmadığı için yedek alınmadı, eski yedekler korundu. Ayrıntılar sunucu logunda.')
-    Log 'Sunucu hazır olmadan kapandı; eski yedekler silinmesin diye yedek alınmadı.'
+    $hatalar.Add(((Dil-Metni 'Sunucu hazır olmadan kapandı (çıkış kodu {0}); dünya açılmadığı için yedek alınmadı, eski yedekler korundu. Ayrıntılar sunucu logunda.' 'The server stopped before it was ready (exit code {0}); no backup was made because the world never opened, and the existing backups were kept. See the server log for details.') -f $ozet.CikisKodu))
+    Log (Dil-Metni 'Sunucu hazır olmadan kapandı; eski yedekler silinmesin diye yedek alınmadı.' 'The server stopped before it was ready; no backup was made so that the existing backups are not deleted.')
   } elseif ($sunucuBasladi) {
     if ($durum) { $durum.Durum = 'yedekleniyor'; try { Durum-Yaz $durum } catch { } }
     try {
       $y = Yedek-Al
       $ozet.Yedek = $y.Yol; $ozet.YedekMB = $y.MB; $ozet.YedekSayisi = $y.Toplam; $ozet.SilinenYedekler = @($y.Silinen)
-      Log ('Yedek alındı: ' + $y.Yol + ' (' + $y.MB + ' MB, ' + $y.Dosya + ' dosya). Klasörde ' + $y.Toplam + ' yedek var (en fazla ' + $YedekSayisi + ').')
-      foreach ($s in $y.Silinen) { Log ('Eski yedek silindi: ' + $s) }
-    } catch { $hatalar.Add('Yedek alınamadı: ' + $_.Exception.Message); Log ('HATA: yedek alınamadı: ' + $_.Exception.Message) }
+      Log ((Dil-Metni 'Yedek alındı: {0} ({1} MB, {2} dosya). Klasörde {3} yedek var (en fazla {4}).' 'Backup saved: {0} ({1} MB, {2} files). The folder holds {3} backups (at most {4}).') -f $y.Yol, $y.MB, $y.Dosya, $y.Toplam, $YedekSayisi)
+      foreach ($s in $y.Silinen) { Log ((Dil-Metni 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) }
+    } catch { $hatalar.Add((Dil-Metni 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Log ((Dil-Metni 'HATA: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
   }
-  try { [McSunucu.Guc]::UykuSerbest(); Log 'Uyku engeli kaldırıldı.' } catch { }
+  try { [McSunucu.Guc]::UykuSerbest(); Log (Dil-Metni 'Uyku engeli kaldırıldı.' 'Sleep is allowed again.') } catch { }
   try { Loglari-Temizle } catch { }
   $ozet.Hatalar = @($hatalar)
   # Geçici dosyaya yazılıp yerine konur: yazım yarıda kalırsa önceki özet bozulmaz.
   try { Dosya-Yaz $SonKapanis ($ozet | ConvertTo-Json -Depth 4) } catch { }
   if ($durum) { Remove-Item -LiteralPath $DurumDosya -Force -ErrorAction SilentlyContinue }
-  Log 'Bitti.'
+  Log (Dil-Metni 'Bitti.' 'Done.')
   if ($script:yazici) { try { $script:yazici.Dispose() } catch { } }
   try { $mutex.ReleaseMutex() } catch { }
   $mutex.Dispose()

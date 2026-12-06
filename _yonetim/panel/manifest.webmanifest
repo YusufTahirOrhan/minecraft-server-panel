@@ -1,7 +1,6 @@
 {
-  "name": "Minecraft Sunucu Paneli",
-  "short_name": "Sunucu",
-  "lang": "tr",
+  "name": "Bedrock Server Panel",
+  "short_name": "Bedrock Panel",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -29,7 +29,7 @@ $script:kayit = $null
 $script:guvenlikYedegi = $null
 
 function Kayit([string]$m) {
-  $satir = '[Geri yükleme ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $m
+  $satir = (Dil-Metni '[Geri yükleme ' '[Restore ') + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $m
   if ($script:kayit) { try { $script:kayit.WriteLine($satir) } catch { } }
   if (-not $Panel) { Write-Host $satir }
 }
@@ -54,9 +54,10 @@ function Gecerli-Dunya-Adi([string]$ad) {
   return $true
 }
 
-# yedek_2026-12-06_01-23-45.zip -> "06.12.2026 01:23"
+# yedek_2026-12-06_01-23-45.zip -> "06.12.2026 01:23" (Türkçe) ya da "2026-12-06 01:23" (İngilizce)
 function Yedek-Tarihi([string]$ad) {
   if ($ad -match '^yedek_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.zip$') {
+    if ((Gecerli-Dil) -ceq 'en') { return ($Matches[1] + '-' + $Matches[2] + '-' + $Matches[3] + ' ' + $Matches[4] + ':' + $Matches[5]) }
     return ($Matches[3] + '.' + $Matches[2] + '.' + $Matches[1] + ' ' + $Matches[4] + ':' + $Matches[5])
   }
   return $ad
@@ -76,7 +77,7 @@ $mutex = $null
 try { $mutex = New-Object System.Threading.Mutex($true, $BakimMutexAdi, [ref]$olusturuldu) } catch { $olusturuldu = $false }
 if (-not $olusturuldu) {
   if ($mutex) { $mutex.Dispose() }
-  [Console]::Out.WriteLine((Sonuc-Satiri $false 'Başka bir geri yükleme sürüyor; bitmesini bekleyin.'))
+  [Console]::Out.WriteLine((Sonuc-Satiri $false (Dil-Metni 'Başka bir geri yükleme sürüyor; bitmesini bekleyin.' 'Another restore is running; wait for it to finish.')))
   exit 1
 }
 
@@ -91,32 +92,32 @@ try {
   Klasorleri-Hazirla
   $script:kayit = New-Object IO.StreamWriter((Join-Path $Loglar ('geri-yukleme_' + $Zaman + '.log')), $true, $utf8)
   $script:kayit.AutoFlush = $true
-  Kayit ('İstek: yedek "' + $Yedek + '", dünya "' + $Dunya + '".')
+  Kayit ((Dil-Metni 'İstek: yedek "{0}", dünya "{1}".' 'Request: backup "{0}", world "{1}".') -f $Yedek, $Dunya)
 
   # 1. Sunucu ve güncelleme kapalı olmalı (bakım kilidi alındıktan sonra bakılır).
-  if (Host-Calisiyor) { Dur 'Sunucu çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' }
-  if (Guncelleme-Suruyor) { Dur 'Sunucu güncelleniyor. Güncelleme bitince yeniden deneyin.' }
-  if ((Sunucu-Surecleri).Count -gt 0) { Dur 'Sunucu (bedrock_server.exe) çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' }
+  if (Host-Calisiyor) { Dur (Dil-Metni 'Sunucu çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server is running. Stop the server before restoring.') }
+  if (Guncelleme-Suruyor) { Dur (Dil-Metni 'Sunucu güncelleniyor. Güncelleme bitince yeniden deneyin.' 'The server is being updated. Try again when the update finishes.') }
+  if ((Sunucu-Surecleri).Count -gt 0) { Dur (Dil-Metni 'Sunucu (bedrock_server.exe) çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server (bedrock_server.exe) is running. Stop the server before restoring.') }
 
   # 2. Girdiler.
-  if ([string]::IsNullOrWhiteSpace($Yedek)) { Dur 'Yedek dosyası belirtilmedi.' }
+  if ([string]::IsNullOrWhiteSpace($Yedek)) { Dur (Dil-Metni 'Yedek dosyası belirtilmedi.' 'No backup file was given.') }
   try {
     $yedekYol = $Yedek.Trim()
     if (-not [IO.Path]::IsPathRooted($yedekYol)) { $yedekYol = [IO.Path]::Combine($Yedekler, $yedekYol) }
     $yedekYol = [IO.Path]::GetFullPath($yedekYol)
-  } catch { Dur 'Geçersiz yedek dosyası yolu.' }
+  } catch { Dur (Dil-Metni 'Geçersiz yedek dosyası yolu.' 'Invalid backup file path.') }
   $yedekAd = [IO.Path]::GetFileName($yedekYol)
   $yedekKlasor = [IO.Path]::GetDirectoryName($yedekYol)
   $yedeklerTam = [IO.Path]::GetFullPath($Yedekler).TrimEnd('\')
   if (-not $yedekKlasor -or -not [string]::Equals($yedekKlasor.TrimEnd('\'), $yedeklerTam, [StringComparison]::OrdinalIgnoreCase) -or $yedekAd -notmatch '^yedek_[0-9_-]+\.zip$') {
-    Dur 'Geçersiz yedek dosyası: yalnızca yedekler klasöründeki yedek_....zip dosyaları geri yüklenebilir.'
+    Dur (Dil-Metni 'Geçersiz yedek dosyası: yalnızca yedekler klasöründeki yedek_....zip dosyaları geri yüklenebilir.' 'Invalid backup file: only yedek_....zip files in the backups folder can be restored.')
   }
-  if (-not (Test-Path -LiteralPath $yedekYol -PathType Leaf)) { Dur ('Yedek dosyası bulunamadı: ' + $yedekAd) }
-  if (-not (Gecerli-Dunya-Adi $Dunya)) { Dur 'Geçersiz dünya adı.' }
+  if (-not (Test-Path -LiteralPath $yedekYol -PathType Leaf)) { Dur ((Dil-Metni 'Yedek dosyası bulunamadı: ' 'Backup file not found: ') + $yedekAd) }
+  if (-not (Gecerli-Dunya-Adi $Dunya)) { Dur (Dil-Metni 'Geçersiz dünya adı.' 'Invalid world name.') }
   if (($Mod -and @('survival', 'creative', 'adventure') -cnotcontains $Mod) -or ($Zorluk -and @('peaceful', 'easy', 'normal', 'hard') -cnotcontains $Zorluk)) {
-    Dur 'Geçersiz oyun modu ya da zorluk.'
+    Dur (Dil-Metni 'Geçersiz oyun modu ya da zorluk.' 'Invalid game mode or difficulty.')
   }
-  if (-not (Test-Path -LiteralPath $Ayarlar -PathType Leaf)) { Dur 'server.properties bulunamadı; kurulum eksik görünüyor. Geri yükleme yapılmadı.' }
+  if (-not (Test-Path -LiteralPath $Ayarlar -PathType Leaf)) { Dur (Dil-Metni 'server.properties bulunamadı; kurulum eksik görünüyor. Geri yükleme yapılmadı.' 'server.properties not found; the installation looks incomplete. Nothing was restored.') }
 
   # 3. Yalnızca bu dünyayı geçici klasöre aç. Güvenlik yedeğinden ÖNCE yapılır: yedek sayısı sınırı yüzünden
   #    güvenlik yedeği, geri yüklenen (en eski) yedeği silebilir.
@@ -126,9 +127,9 @@ try {
       # Yarım kalmış açma silinir; içindeki dünya tek kopya olduğu için korunan (KORUNUYOR.txt) klasör silinmez.
       if ($k.Name -match '^[0-9a-f]{32}$' -and -not (Test-Path -LiteralPath (Join-Path $k.FullName 'KORUNUYOR.txt'))) {
         Remove-Item -LiteralPath $k.FullName -Recurse -Force -ErrorAction SilentlyContinue
-        Kayit ('Yarım kalmış bir geri yüklemeden kalan geçici klasör silindi: ' + $k.FullName)
+        Kayit ((Dil-Metni 'Yarım kalmış bir geri yüklemeden kalan geçici klasör silindi: ' 'Deleted a temporary folder left by an unfinished restore: ') + $k.FullName)
       }
-      else { Kayit ('UYARI: önceki bir geri yüklemeden kalan klasör var (silinmedi): ' + $k.FullName) }
+      else { Kayit ((Dil-Metni 'UYARI: önceki bir geri yüklemeden kalan klasör var (silinmedi): ' 'WARNING: a folder from an earlier restore is still there (not deleted): ') + $k.FullName) }
     }
   }
   $geciciKok = Join-Path $GeriYuklemeKlasor ([Guid]::NewGuid().ToString('N'))
@@ -137,9 +138,9 @@ try {
   $geciciTam = [IO.Path]::GetFullPath($geciciDunya).TrimEnd('\') + '\'
   $onEk = 'worlds/' + $Dunya + '/'
   $dosyaSayisi = 0
-  Kayit ('Yedek açılıyor: ' + $yedekAd)
+  Kayit ((Dil-Metni 'Yedek açılıyor: ' 'Opening the backup: ') + $yedekAd)
   $zip = $null
-  try { $zip = [IO.Compression.ZipFile]::OpenRead($yedekYol) } catch { Dur ('Yedek dosyası açılamadı (bozuk olabilir): ' + (Hata-Metni $_)) }
+  try { $zip = [IO.Compression.ZipFile]::OpenRead($yedekYol) } catch { Dur ((Dil-Metni 'Yedek dosyası açılamadı (bozuk olabilir): ' 'Could not open the backup file (it may be damaged): ') + (Hata-Metni $_)) }
   try {
     foreach ($g in $zip.Entries) {
       $ad = $g.FullName.Replace('\', '/')
@@ -150,7 +151,7 @@ try {
       $hedef = $null
       try { $hedef = [IO.Path]::GetFullPath($geciciTam + $goreli.Replace('/', '\')) } catch { $hedef = $null }
       if (-not $hedef -or -not $hedef.StartsWith($geciciTam, [StringComparison]::OrdinalIgnoreCase)) {
-        Dur ('Yedekte güvenli olmayan bir dosya yolu var ("' + $g.FullName + '"); geri yükleme yapılmadı.')
+        Dur ((Dil-Metni 'Yedekte güvenli olmayan bir dosya yolu var ("{0}"); geri yükleme yapılmadı.' 'The backup contains an unsafe file path ("{0}"); nothing was restored.') -f $g.FullName)
       }
       if ($ad.EndsWith('/', [StringComparison]::Ordinal)) { [void][IO.Directory]::CreateDirectory($hedef); continue }
       [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($hedef))
@@ -158,45 +159,45 @@ try {
       $dosyaSayisi++
     }
   } catch [System.ApplicationException] { throw }
-  catch { Dur ('Yedek açılamadı: ' + (Hata-Metni $_)) }
+  catch { Dur ((Dil-Metni 'Yedek açılamadı: ' 'Could not extract the backup: ') + (Hata-Metni $_)) }
   finally { $zip.Dispose() }
-  if ($dosyaSayisi -eq 0) { Dur ('Yedekte "' + $Dunya + '" adlı dünya yok.') }
-  if (-not (Test-Path -LiteralPath (Join-Path $geciciDunya 'level.dat') -PathType Leaf)) { Dur ('Yedekteki "' + $Dunya + '" dünyasında level.dat yok; geri yükleme yapılmadı.') }
-  Kayit ('Yedekten ' + $dosyaSayisi + ' dosya açıldı.')
+  if ($dosyaSayisi -eq 0) { Dur ((Dil-Metni 'Yedekte "{0}" adlı dünya yok.' 'The backup has no world named "{0}".') -f $Dunya) }
+  if (-not (Test-Path -LiteralPath (Join-Path $geciciDunya 'level.dat') -PathType Leaf)) { Dur ((Dil-Metni 'Yedekteki "{0}" dünyasında level.dat yok; geri yükleme yapılmadı.' 'The world "{0}" in the backup has no level.dat; nothing was restored.') -f $Dunya) }
+  Kayit ((Dil-Metni 'Yedekten {0} dosya açıldı.' 'Files extracted from the backup: {0}.') -f $dosyaSayisi)
 
   # 4. Şimdiki halin güvenlik yedeği (normal yedek; yedek sayısı sınırı uygulanır).
-  Kayit 'Dünyaların şimdiki hali yedekleniyor (güvenlik yedeği)...'
+  Kayit (Dil-Metni 'Dünyaların şimdiki hali yedekleniyor (güvenlik yedeği)...' 'Backing up the current worlds (safety backup)...')
   $y = $null
   # Geri yüklenen yedek sınır yüzünden silinmez (geri yükleme yarıda kalırsa dünya yine o yedekte durur).
-  try { $y = Yedek-Al -Koru $yedekAd } catch { Dur ('Güvenlik yedeği alınamadı: ' + (Hata-Metni $_) + ' Hiçbir şey değiştirilmedi.') }
+  try { $y = Yedek-Al -Koru $yedekAd } catch { Dur ((Dil-Metni 'Güvenlik yedeği alınamadı: {0} Hiçbir şey değiştirilmedi.' 'Could not make the safety backup: {0} Nothing was changed.') -f (Hata-Metni $_)) }
   $script:guvenlikYedegi = [IO.Path]::GetFileName($y.Yol)
-  Kayit ('Güvenlik yedeği alındı: ' + $script:guvenlikYedegi + ' (' + $y.MB + ' MB).')
-  foreach ($s in @($y.Silinen)) { Kayit ('Eski yedek silindi: ' + $s) }
-  if ($y.Korunan) { Kayit ('Geri yüklenen yedek, yedek sayısı sınırına rağmen silinmedi: ' + $y.Korunan) }
+  Kayit ((Dil-Metni 'Güvenlik yedeği alındı: {0} ({1} MB).' 'Safety backup saved: {0} ({1} MB).') -f $script:guvenlikYedegi, $y.MB)
+  foreach ($s in @($y.Silinen)) { Kayit ((Dil-Metni 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) }
+  if ($y.Korunan) { Kayit ((Dil-Metni 'Geri yüklenen yedek, yedek sayısı sınırına rağmen silinmedi: ' 'The backup being restored was kept despite the backup limit: ') + $y.Korunan) }
   $kaynakSilindi = @($y.Silinen) -contains $yedekAd
 
   # 5. Dünya klasörünü değiştir (aynı diskte taşıma: hızlı ve bölünmez). Olmazsa eski klasör yerine konur.
-  if ((Sunucu-Surecleri).Count -gt 0) { Dur 'Sunucu (bedrock_server.exe) bu sırada başlatılmış; geri yükleme yapılmadı.' }
+  if ((Sunucu-Surecleri).Count -gt 0) { Dur (Dil-Metni 'Sunucu (bedrock_server.exe) bu sırada başlatılmış; geri yükleme yapılmadı.' 'The server (bedrock_server.exe) was started in the meantime; nothing was restored.') }
   $dunyalarKlasor = Join-Path $Kok 'worlds'
   [void][IO.Directory]::CreateDirectory($dunyalarKlasor)
   $hedefDunya = Join-Path $dunyalarKlasor $Dunya
   if (Test-Path -LiteralPath $hedefDunya) {
     $yol = Join-Path $GeriYuklemeKlasor ('onceki-' + $Dunya + '-' + $Zaman)
     try { [IO.Directory]::Move($hedefDunya, $yol) }
-    catch { Dur ('Dünya klasörü taşınamadı (içindeki bir dosya kullanılıyor olabilir): ' + (Hata-Metni $_) + ' Dünya eski haliyle bırakıldı.') }
+    catch { Dur ((Dil-Metni 'Dünya klasörü taşınamadı (içindeki bir dosya kullanılıyor olabilir): {0} Dünya eski haliyle bırakıldı.' 'Could not move the world folder (a file in it may be in use): {0} The world was left as it was.') -f (Hata-Metni $_)) }
     $oncekiKlasor = $yol
-    Kayit ('Dünyanın şimdiki hali geçici olarak taşındı: ' + $oncekiKlasor)
+    Kayit ((Dil-Metni 'Dünyanın şimdiki hali geçici olarak taşındı: ' 'The current world was moved aside temporarily: ') + $oncekiKlasor)
   }
   try { [IO.Directory]::Move($geciciDunya, $hedefDunya) }
   catch {
     $neden = Hata-Metni $_
     if ($oncekiKlasor) {
       try { [IO.Directory]::Move($oncekiKlasor, $hedefDunya); $oncekiKlasor = $null }
-      catch { Dur ('Dünya yerine konamadı (' + $neden + ') ve eski klasör geri taşınamadı. Dünyanın eski hali şurada: ' + $oncekiKlasor + ' (güvenlik yedeğinde de var).') }
+      catch { Dur ((Dil-Metni 'Dünya yerine konamadı ({0}) ve eski klasör geri taşınamadı. Dünyanın eski hali şurada: {1} (güvenlik yedeğinde de var).' 'Could not put the world in place ({0}), and the old folder could not be moved back. The previous world is here: {1} (it is also in the safety backup).') -f $neden, $oncekiKlasor) }
     }
-    Dur ('Dünya yerine konamadı: ' + $neden + ' Dünya eski haliyle bırakıldı.')
+    Dur ((Dil-Metni 'Dünya yerine konamadı: {0} Dünya eski haliyle bırakıldı.' 'Could not put the world in place: {0} The world was left as it was.') -f $neden)
   }
-  Kayit ('Yedekteki dünya yerine kondu: ' + $hedefDunya)
+  Kayit ((Dil-Metni 'Yedekteki dünya yerine kondu: ' 'The world from the backup is in place: ') + $hedefDunya)
 
   # 6. Bu dünyayı seç: server.properties'te level-name (ve verildiyse gamemode / difficulty) tek seferde değişir.
   try {
@@ -204,7 +205,7 @@ try {
     if ($Mod) { $degis['gamemode'] = $Mod }
     if ($Zorluk) { $degis['difficulty'] = $Zorluk }
     $farkli = @($degis.Keys | Where-Object { (Ayar-Oku $_) -cne $degis[$_] })
-    if ($farkli.Count -eq 0) { Kayit 'Bu dünya ve ayarları zaten seçili; server.properties değişmedi.' }
+    if ($farkli.Count -eq 0) { Kayit (Dil-Metni 'Bu dünya ve ayarları zaten seçili; server.properties değişmedi.' 'This world and its settings are already selected; server.properties was not changed.') }
     else { Ayar-Yaz $degis; Kayit ('server.properties: ' + (($farkli | ForEach-Object { $_ + '=' + $degis[$_] }) -join ', ')) }
   } catch {
     $neden = Hata-Metni $_
@@ -214,26 +215,26 @@ try {
       if ($oncekiKlasor) { [IO.Directory]::Move($oncekiKlasor, $hedefDunya); $oncekiKlasor = $null }
       $geriAlindi = $true
     } catch { }
-    if ($geriAlindi) { Dur ('server.properties güncellenemedi: ' + $neden + ' Dünya eski haliyle bırakıldı.') }
+    if ($geriAlindi) { Dur ((Dil-Metni 'server.properties güncellenemedi: {0} Dünya eski haliyle bırakıldı.' 'Could not update server.properties: {0} The world was left as it was.') -f $neden) }
     $ek = ''
-    if ($oncekiKlasor) { $ek = ' Dünyanın eski hali şurada: ' + $oncekiKlasor + '.' }
-    Dur ('server.properties güncellenemedi (' + $neden + ') ve değişiklik geri alınamadı.' + $ek + ' Güvenlik yedeği: ' + $script:guvenlikYedegi + '.')
+    if ($oncekiKlasor) { $ek = (Dil-Metni ' Dünyanın eski hali şurada: {0}.' ' The previous world is here: {0}.') -f $oncekiKlasor }
+    Dur (((Dil-Metni 'server.properties güncellenemedi ({0}) ve değişiklik geri alınamadı.' 'Could not update server.properties ({0}), and the change could not be undone.') -f $neden) + $ek + ((Dil-Metni ' Güvenlik yedeği: {0}.' ' Safety backup: {0}.') -f $script:guvenlikYedegi))
   }
 
   # 7. Geçici klasörler (eski hal güvenlik yedeğinde duruyor).
   $tamam = $true
   if ($oncekiKlasor) {
-    try { Remove-Item -LiteralPath $oncekiKlasor -Recurse -Force; Kayit 'Dünyanın eski hali silindi (güvenlik yedeğinde duruyor).' }
-    catch { Kayit ('UYARI: dünyanın eski hali silinemedi: ' + $oncekiKlasor + ' (' + (Hata-Metni $_) + ')') }
+    try { Remove-Item -LiteralPath $oncekiKlasor -Recurse -Force; Kayit (Dil-Metni 'Dünyanın eski hali silindi (güvenlik yedeğinde duruyor).' 'Deleted the previous world (it is kept in the safety backup).') }
+    catch { Kayit ((Dil-Metni 'UYARI: dünyanın eski hali silinemedi: ' 'WARNING: could not delete the previous world: ') + $oncekiKlasor + ' (' + (Hata-Metni $_) + ')') }
     $oncekiKlasor = $null
   }
-  $mesaj = '"' + $Dunya + '" dünyası ' + (Yedek-Tarihi $yedekAd) + ' tarihli yedekten geri yüklendi; sunucu başlatıldığında bu dünya açılır. Dünyanın önceki hali güvenlik yedeğinde: ' + $script:guvenlikYedegi + '.'
-  if ($kaynakSilindi) { $mesaj += ' Not: geri yüklenen yedek en eskisiydi; yedek sayısı sınırı (' + $YedekSayisi + ') yüzünden listeden silindi.' }
+  $mesaj = (Dil-Metni '"{0}" dünyası {1} tarihli yedekten geri yüklendi; sunucu başlatıldığında bu dünya açılır. Dünyanın önceki hali güvenlik yedeğinde: {2}.' 'The world "{0}" was restored from the backup of {1}; it opens when the server starts. The previous state of the world is in the safety backup: {2}.') -f $Dunya, (Yedek-Tarihi $yedekAd), $script:guvenlikYedegi
+  if ($kaynakSilindi) { $mesaj += (Dil-Metni ' Not: geri yüklenen yedek en eskisiydi; yedek sayısı sınırı ({0}) yüzünden listeden silindi.' ' Note: the restored backup was the oldest one; it was removed from the list because of the backup limit ({0}).') -f $YedekSayisi }
   Kayit $mesaj
 } catch {
   $tamam = $false
   if ($_.Exception -is [System.ApplicationException]) { $mesaj = $_.Exception.Message }
-  else { $mesaj = 'Geri yükleme beklenmedik bir hatayla durdu: ' + (Hata-Metni $_) }
+  else { $mesaj = (Dil-Metni 'Geri yükleme beklenmedik bir hatayla durdu: ' 'The restore stopped with an unexpected error: ') + (Hata-Metni $_) }
   # Güvenlik yedeği geri yüklenen (en eski) yedeği silmişse açılan dünya artık tek kopyadır: silinmez, geçici
   # klasörlerin temizliğine takılmayacak bir ada taşınır.
   if ($geciciDunya -and $yedekYol -and (Test-Path -LiteralPath $geciciDunya) -and -not (Test-Path -LiteralPath $yedekYol) -and
@@ -245,9 +246,9 @@ try {
       # Sonraki geri yükleme yarım kalmış açmaları siler; bu işaret dosyası varken bu klasör silinmez.
       try { [IO.File]::WriteAllText((Join-Path $geciciKok 'KORUNUYOR.txt'), $yedekAd, $utf8) } catch { }
     }
-    $mesaj += ' Geri yüklenmek istenen yedek artık yok; içindeki dünya şurada saklandı: ' + $saklanan
+    $mesaj += (Dil-Metni ' Geri yüklenmek istenen yedek artık yok; içindeki dünya şurada saklandı: ' ' The backup you wanted to restore no longer exists; the world from it was saved here: ') + $saklanan
   }
-  Kayit ('HATA: ' + $mesaj)
+  Kayit ((Dil-Metni 'HATA: ' 'ERROR: ') + $mesaj)
 } finally {
   if ($geciciKok -and -not $geciciKorunsun -and (Test-Path -LiteralPath $geciciKok)) { Remove-Item -LiteralPath $geciciKok -Recurse -Force -ErrorAction SilentlyContinue }
   try {

@@ -1,230 +1,278 @@
-# Minecraft Sunucu Paneli
+# Bedrock Server Panel
 
-Evdeki bir Windows bilgisayarını, telefonlardan girilebilen bir **Minecraft Bedrock sunucusuna** çevirir.
-Kurulum tek tıkla yapılır; sunucu masaüstündeki kısayollarla açılıp kapanır, her şey Türkçe bir panelden yönetilir.
+**English** | [Türkçe](README.tr.md)
 
-> Bu depoda yalnızca yönetim uygulaması vardır. Minecraft sunucu yazılımı kurulum sırasında doğrudan
-> minecraft.net'ten indirilir. Depoda dünya, yedek ya da kişisel bilgi bulunmaz.
+Turns a Windows computer at home into a **Minecraft Bedrock server** that phones and tablets can join.
+Setup takes one click; the server is started and stopped with desktop shortcuts, and everything else is
+managed from a panel available in English and Turkish (the Turkish interface calls it *Sunucu Paneli*).
 
-## Neler yapabilir?
+> This repository contains only the management app. The Minecraft server software is downloaded directly
+> from minecraft.net during setup. The repository contains no worlds, backups or personal data.
 
-- **Tek tıkla başlatma ve kapatma.** Kapatırken içerideki oyuncular 30 saniye önceden uyarılır, dünya kaydedilir ve (Windows kapanmıyorsa) otomatik yedek alınır.
-- **Kimse yokken otomatik kapanma.** Sunucuda bir süre kimse olmazsa kendiliğinden kapanır. Varsayılan 1 saattir; panelden 30 dakika ile 4 saat arasında seçilebilir ya da tamamen kapatılabilir.
-- **Bilgisayarı uyanık tutar.** Sunucu açıkken bilgisayar uykuya geçmez, prize takılıyken kapak kapansa da çalışmaya devam eder. Sunucu kapanınca güç ayarları eski haline döner.
-- **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
-  - durum, telefonlar için bağlanma adresi, işlemci ve bellek kullanımı
-  - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
-  - hızlı komutlar (zaman, hava, zorluk, herkesi iyileştir) ve oyun kuralları
-  - oyuncuya özel işlemler: ışınla, oyun modu, iyileştir, yönetici yap
-  - **izinli oyuncular** listesi: istenirse yalnızca listedekiler girebilir
-  - girenlere **hoş geldin mesajı**
-  - sunucu ayarları: ad, oyun modu, zorluk, oyuncu sayısı, görüş mesafesi ve diğerleri
-  - konsol ve tüm oyunculara mesaj
-  - dünyalar: dünya seçme, yeni dünya oluşturma
-  - yedekler ve **yedekten geri yükleme**
-  - Minecraft sunucusunu tek tıkla güncelleme (Microsoft imzası doğrulanır)
-- **Paneli telefondan açma (isteğe bağlı, varsayılan kapalı).** Panel, aynı Wi-Fi'daki telefonun tarayıcısından PIN ile açılabilir; ayrıntılar aşağıda.
-- **İnternetten katılım (isteğe bağlı, varsayılan kapalı).** Evde olmayan arkadaşlar da katılabilir; ayrıntılar aşağıda.
+## What it does
 
-## Gereksinimler
+- **One-click start and stop.** When stopping, players are warned 30 seconds in advance, the world is saved and (unless Windows is shutting down) a backup is made automatically.
+- **Automatic shutdown when nobody is playing.** If the server stays empty for a while, it stops by itself. The default is 1 hour; in the panel you can choose between 30 minutes and 4 hours, or turn it off.
+- **Keeps the computer awake.** The computer does not go to sleep while the server is running. Optionally (off by default) the computer also switches to the High Performance power plan while the server runs, and the server keeps running when you close the lid of a plugged-in laptop; the power settings are restored when the server stops. See below.
+- **Two languages.** Setup and the panel are available in English and Turkish; you pick the language during setup and can change it later in the panel.
+- **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
+  - status, the address phones use to connect, CPU and memory usage
+  - connected players and players who joined before, player positions
+  - quick commands (time, weather, difficulty, heal everyone) and game rules
+  - per-player actions: teleport, game mode, heal, make operator
+  - **Allowlist**: optionally only players on the list can join
+  - **welcome message** for players who join
+  - server settings: name, game mode, difficulty, player count, view distance and more
+  - console and messages to all players
+  - worlds: choose a world, create a new world
+  - backups and **restore from backup**
+  - one-click Minecraft server updates (Microsoft's signature is verified)
+- **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
+- **Online play (optional, off by default).** Friends who are not at your home can join too; details below.
 
-- Windows 10 ya da Windows 11, **64 bit**
-- Yaklaşık **2 GB** boş disk alanı (dünyalar ve yedeklerle zamanla büyür)
-- Telefonların bağlanacağı ev ağı (Wi-Fi). Bilgisayar aynı modeme kabloyla da bağlı olabilir.
-- Telefonlarda ya da tabletlerde **Minecraft (Bedrock)**: Google Play / App Store sürümü
-- Kurulum sırasında internet bağlantısı (sunucu yazılımı indirilir)
+## Requirements
 
-Başka bir program kurmanız gerekmez: panel, Windows'ta zaten bulunan .NET Framework ile sizin bilgisayarınızda derlenir.
+- Windows 10 or Windows 11, **64-bit**
+- About **2 GB** of free disk space (grows over time with worlds and backups)
+- A home network (Wi-Fi) for the phones. The computer may also be connected to the same router by cable.
+- **Minecraft (Bedrock)** on the phones or tablets: the Google Play / App Store version
+- An internet connection during setup (the server software is downloaded)
 
-## Kurulum
+You do not need to install anything else: the panel is built on your computer with the .NET Framework that
+already comes with Windows.
 
-1. Bu sayfada **Code > Download ZIP** ile indirin, ZIP dosyasına sağ tıklayıp **Tümünü ayıkla** deyin.
-   Git kullanıyorsanız: `git clone <bu deponun adresi>`
-2. Çıkan klasördeki **`Kurulum.cmd`** dosyasına çift tıklayın.
-   Windows bir güvenlik uyarısı gösterirse (*Windows bilgisayarınızı korudu* ya da *Yayımcı doğrulanamadı*),
-   **Ek bilgi > Yine de çalıştır** ya da **Çalıştır** deyin.
-3. Kurulum klasörünü seçin. Önerilen: `C:\mcserver`. Dolu bir klasör ya da bir sürücü (örneğin `D:\`)
-   seçerseniz kurulum onun içinde `mcserver` adlı ayrı bir klasöre yapılır. Program Files ve Windows
-   klasörleri kabul edilmez. Yolunda köşeli parantez (`[` ya da `]`) bulunan klasörler de kabul edilmez:
-   Windows PowerShell bu karakterleri joker karakter sayar ve sunucu böyle bir klasörde düzgün çalışmaz.
-4. Minecraft lisansını (EULA) okuyup **E** ile kabul edin. Sunucu yazılımı minecraft.net'ten indirilir.
-5. Sunucu adını yazın; telefonlardaki listede bu ad görünür (sonra panelden de değiştirebilirsiniz).
-6. Windows bir izin penceresi (Kullanıcı Hesabı Denetimi) gösterir: güvenlik duvarına sunucu ve panel için
-   kural eklemek içindir, **Evet** deyin. Ev ağınız "Ortak" olarak ayarlıysa kurulum onu "Özel" yapmayı da önerir;
-   bunu yalnızca kendi ev ağınızda **E** yazarak kabul edin.
-7. Bitince masaüstünde üç kısayol olur: **Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**.
+## Installation
 
-Kurulumu yönetici olarak çalıştırmanız gerekmez; yalnızca güvenlik duvarı adımı tek seferlik izin ister.
+1. On the project's GitHub page (an address like `https://github.com/<user-name>/bedrock-server-panel`),
+   choose **Code > Download ZIP**, then right-click the ZIP file and choose **Extract All**.
+   If you use Git: `git clone https://github.com/<user-name>/bedrock-server-panel.git`
+2. Double-click **`Kurulum.cmd`** in the extracted folder (*kurulum* means *setup*).
+   If Windows shows a security warning (*Windows protected your PC* or *Unknown publisher*), choose
+   **More info > Run anyway** or **Run**.
+3. Choose the language: **1** Türkçe, **2** English. The suggestion is your Windows display language (press Enter
+   to accept it). Setup continues in that language and the panel is installed with it; you can change the
+   language later in the panel.
+4. Choose the install folder. Recommended: `C:\mcserver`. If you choose a folder that is not empty, or a drive
+   (for example `D:\`), setup installs into a separate `mcserver` folder inside it. Program Files and Windows
+   folders are refused. Folders whose path contains square brackets (`[` or `]`) are refused too: Windows
+   PowerShell treats these characters as wildcards and the server does not work properly in such a folder.
+5. Read the Minecraft license (EULA) and accept it with **Y**. The server software is downloaded from minecraft.net.
+6. Type a server name; phones show this name in their list (you can change it later in the panel).
+7. Windows shows a permission prompt (User Account Control): it adds firewall rules for the server and the
+   panel, so choose **Yes**. If your home network is set to "Public", setup also offers to make it "Private";
+   accept this with **Y** only on your own home network.
+8. When setup finishes, there are three shortcuts on the desktop: **Server Panel**, **Start Server**,
+   **Stop Server** (in a Turkish installation: **Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**).
+
+You do not need to run setup as administrator; only the firewall step asks for permission, once.
 
 <details>
-<summary>Komut satırı seçenekleri</summary>
+<summary>Command-line options</summary>
 
-| Seçenek | Ne yapar |
+The option names are Turkish; they work the same in both languages.
+
+| Option | What it does |
 |---|---|
-| `-Klasor <yol>` | Klasör seçme penceresini atlar, bu klasöre kurar |
-| `-Sessiz` | Soru sormaz, varsayılanları kullanır (sunucu indirilecekse `-EulaKabul` de gerekir) |
-| `-EulaKabul` | Minecraft lisansını ve Microsoft Gizlilik Bildirimi'ni kabul ettiğinizi belirtir |
-| `-SunucuIndirme` | Minecraft sunucusunu indirmez (deneme ya da çevrimdışı kurulum) |
-| `-GuvenlikDuvariAtla` | Güvenlik duvarı adımını atlar |
-| `-KisayolAtla` | Masaüstü kısayollarını oluşturmaz |
+| `-Dil en` or `-Dil tr` | Language of setup and the panel (`en` English, `tr` Turkish); skips the language question. Without it, setup asks (with `-Sessiz` it does not ask and uses the Windows display language) |
+| `-Klasor <path>` | Skips the folder picker and installs into this folder |
+| `-Sessiz` | Silent: asks no questions and uses the defaults (`-EulaKabul` is also needed if the server must be downloaded) |
+| `-EulaKabul` | States that you accept the Minecraft license and the Microsoft Privacy Statement |
+| `-SunucuIndirme` | Does not download the Minecraft server (for testing or an offline install) |
+| `-GuvenlikDuvariAtla` | Skips the firewall step |
+| `-KisayolAtla` | Does not create desktop shortcuts |
 
-Örnek: `Kurulum.cmd -Klasor D:\Oyunlar\mcserver`
+Example: `Kurulum.cmd -Klasor D:\Games\mcserver -Dil en`
 
 </details>
 
-## Günlük kullanım
+## Everyday use
 
-- **Sunucuyu Başlat**: sunucuyu açar ve konsolunu gösterir. Bu pencereyi kapatmak sunucuyu kapatmaz.
-- **Sunucuyu Kapat**: oyuncuları uyarır, dünyayı kaydeder, yedek alır ve sunucuyu kapatır.
-- **Sunucu Paneli**: her şeyi yönettiğiniz panel, adresi `http://127.0.0.1:19150`. Panel varsayılan olarak
-  yalnızca bu bilgisayardan açılır; isterseniz telefondan da açılabilir (aşağıda). Panel penceresini kapatmak
-  sunucuyu etkilemez.
+- **Start Server**: starts the server and shows its console. Closing this window does not stop the server.
+- **Stop Server**: warns the players, saves the world, makes a backup and stops the server.
+- **Server Panel**: the panel where you manage everything, at `http://127.0.0.1:19150`. By default the panel
+  opens only on this computer; you can also allow phones to open it (below). Closing the panel window does
+  not affect the server.
 
-Sunucu yalnızca bilgisayar açıkken ve sunucu başlatılmışken çalışır.
+The server runs only while the computer is on and the server has been started. If you take a break (say, for
+dinner) and come back later, check the panel to see whether the server is still running: once everyone has
+left, the server stops by itself when the **automatic shutdown** time runs out; start it again with
+**Start Server**. If you do not want it to stop during long breaks, choose a longer time in the panel or turn
+automatic shutdown off.
 
-### Telefonlardan bağlanma
+### Connecting from phones
 
-Telefon ile bilgisayar **aynı ev ağında** olmalı.
+The phone and the computer must be on the **same home network**.
 
-1. Minecraft'ı açın: **Oyna > Arkadaşlar** sekmesinde sunucu, **LAN Oyunları** altında sunucu adıyla görünür.
-2. Görünmezse **Sunucular > Sunucu Ekle** ile elle ekleyin:
-   - Sunucu adresi: panelde "Telefonlardan bağlanma adresi" olarak yazan IP (örneğin `192.168.1.x`)
-   - Bağlantı noktası: `19132`
+1. Open Minecraft: under **Play > Friends**, the server appears under **LAN Games** with its server name.
+2. If it does not appear, add it with **Servers > Add Server**:
+   - Server address: the IP shown in the panel as the address for phones (for example `192.168.1.x`)
+   - Port: `19132`
 
-Modem yeniden başlayınca IP adresi değişebilir; panelde her zaman güncel adres yazar.
+The IP address can change when the router restarts; the panel always shows the current address.
 
-### Paneli telefondan açma (isteğe bağlı)
+### Opening the panel from a phone (optional)
 
-Paneli bilgisayara gitmeden, aynı ev ağındaki telefonun tarayıcısından da kullanabilirsiniz. Uygulama kurmak gerekmez.
+You can also use the panel from a phone's browser on the same home network, without going to the computer.
+No app needs to be installed.
 
-1. Bilgisayarda panelin **Telefondan erişim** kartında 6–10 haneli bir PIN belirleyin ve erişimi açın.
-   Güvenlik duvarı kuralı yoksa Windows bir kez izin ister; **Evet** deyin.
-2. Telefonun tarayıcısında kartta yazan adresi açın (örneğin `http://192.168.1.x:19150`) ve PIN'i girin.
-3. İsterseniz ana ekrana ekleyin: iPhone'da Safari **Paylaş > Ana Ekrana Ekle**, Android'de Chrome
-   **⋮ > Ana ekrana ekle**.
+1. On the computer, set a 6–10 digit PIN in the panel's **Phone access** card and turn access on.
+   If there is no firewall rule yet, Windows asks for permission once; choose **Yes**.
+2. On the phone's browser, open the address shown on the card (for example `http://192.168.1.x:19150`) and enter the PIN.
+3. Optionally add it to the home screen: on iPhone, Safari **Share > Add to Home Screen**; on Android, Chrome
+   **⋮ > Add to Home screen**.
 
-- Yalnızca aynı ev ağındaki cihazlar açabilir; "Ortak" ağlarda engellidir.
-- Açıkken panel arka planda çalışmaya devam eder ve Windows açılınca kendiliğinden başlar. Kapatınca bunlar da kapanır.
-- Ev ağı içindeki bu bağlantı şifrelenmez: başka yerde kullandığınız önemli bir PIN'i kullanmayın.
-- Güncelleme, klasör açma ve internetten katılım kurulumu gibi bazı işlemler yalnızca bilgisayardan yapılabilir.
-- **Telefon oturumlarını kapat** ile tüm telefonlardan çıkış yapılır; PIN'i değiştirmek de aynı işi görür.
+- Only devices on the same home network can open it; it is blocked on "Public" networks.
+- While it is on, the panel keeps running in the background and starts automatically when Windows starts.
+  Turning it off stops both.
+- This connection inside your home network is not encrypted: do not use an important PIN that you also use elsewhere.
+- Some actions, such as updates, opening folders and setting up online play, are only available on the computer.
+- **Sign out phones** signs out every phone; changing the PIN does the same.
 
-## İnternetten katılım (isteğe bağlı)
+## Language and power plan
 
-Varsayılan olarak sunucuya yalnızca ev ağınızdaki cihazlar girebilir. Başka yerdeki arkadaşlarınızın da
-(mobil veri, kendi evleri) girebilmesi için panelden **İnternetten katılım** açılabilir. Bağlantı
-[playit.gg](https://playit.gg) üzerinden kurulur; modemde ayar (port yönlendirme) gerekmez.
+Both are in the panel, in the **Management** section of the **Server settings** card.
 
-**Gerekenler:** ücretsiz bir playit.gg hesabı (e-posta ile) ve açık bir **İzinli oyuncular** listesi
-(internetten yalnızca listedeki oyuncular girebilir).
+- **Language (Dil):** English or Türkçe. A change takes effect in the panel immediately and in the scripts (start,
+  stop, update) the next time they run. Log lines that were already written stay in the language they were
+  written in. If you never changed the welcome message, it switches to the new language as well.
+- **Power plan:** "Switch to the High Performance power plan while the server runs, and switch back when it stops".
+  When on, the High Performance plan is used while the server runs, and closing the lid of a plugged-in laptop
+  does not stop the server; the previous plan and lid setting come back when the server stops. When off (the
+  default for new installations), the Windows power settings are never touched. In both cases the computer
+  does not go to sleep while the server is running.
 
-**Bir kerelik kurulum** (sunucu bilgisayarında, panelin **İnternetten katılım (playit.gg)** kartından):
+## Online play (optional)
 
-1. **playit aracını indir**: playit'in resmî, imzalı aracı (`playitd` 2.1.0, yaklaşık 7,5 MB) GitHub'dan
-   indirilir; dosya özeti ve imzası doğrulanır.
-2. **playit.gg hesabına bağla**: açılan sayfada playit.gg'ye giriş yapın (hesabınız yoksa ücretsiz oluşturun)
-   ve bilgisayarı **Continue > Add Agent** ile onaylayın.
-3. **İnternetten katılım** anahtarını açın.
+By default only devices on your home network can join the server. To let friends elsewhere (on mobile data,
+at their own homes) join too, turn on **Online play** in the panel. The connection goes through
+[playit.gg](https://playit.gg); no router settings (port forwarding) are needed.
 
-Sunucu açıkken kartta birkaç saniye içinde **sunucu adresi** ve **bağlantı noktası (19132)** görünür.
-Arkadaşlarınız **Oyna > Sunucular > Sunucu Ekle** ile bu ikisini girer. Adres bir kez oluşturulur ve
-sonraki açılışlarda aynı kalır.
+**You need:** a free playit.gg account (with an e-mail address) and the **Allowlist** turned on
+(only players on the list can join over the internet).
 
-- Anahtar kapalıyken playit hiç çalışmaz; sunucu internetten görünmez.
-- Bağlantıyı tamamen kaldırmak için kartta **Bağlantıyı kaldır**'a basın. Bilgisayarın kaydını hesabınızdan da
-  silmek için: playit.gg > Account > Agents.
-- Gizli bağlantı anahtarı yalnızca bu bilgisayarda, kullanıcı klasörünüzde (`%LOCALAPPDATA%\MCSunucuPaneli`)
-  durur; depoya, kurulum klasörüne ya da yedeklere girmez. Her kullanıcı kendi playit.gg hesabını bağlar.
-- Bu özellik playit'in yeni "Bedrock Dedicated Server" tünel türünü kullanır. İlk kez kullanırken bir
-  arkadaşınızla mobil veriden deneyin.
+**One-time setup** (on the server computer, in the panel's **Online play (playit.gg)** card):
 
-## Uygulamayı güncelleme
+1. **Download the playit agent**: playit's official, signed agent (`playitd` 2.1.0, about 7.5 MB) is downloaded
+   from GitHub; its checksum and signature are verified.
+2. **Link a playit.gg account**: press **Link**; on the page that opens, sign in to playit.gg (create a free account if
+   you do not have one) and approve the computer with **Continue > Add Agent**.
+3. Turn on the **Online play** switch.
 
-1. Yeni sürümü alın: `git pull` ya da yeni ZIP'i indirip çıkarın.
-2. Sunucuyu kapatın, sonra **`Kurulum.cmd`**'yi yeniden çalıştırıp **aynı klasörü** seçin.
+While the server is running, the card shows the **server address** and the **port (19132)** within a few
+seconds. Your friends enter both under **Play > Servers > Add Server**. The address is created once and stays
+the same the next times.
 
-Kurulum, klasördeki mevcut kurulumu tanır ve yalnızca uygulama dosyalarını yeniler. Dünyalar, yedekler,
-ayarlar ve kayıtlar olduğu gibi kalır.
+- While the switch is off, playit does not run at all; the server cannot be seen from the internet.
+- To remove the connection completely, press **Unlink** on the card. To also remove the computer
+  from your account: playit.gg > Account > Agents.
+- The secret connection key is stored only on this computer, in your user folder
+  (`%LOCALAPPDATA%\MCSunucuPaneli`); it never goes into the repository, the install folder or backups. Each
+  user links their own playit.gg account.
+- This feature uses playit's new "Bedrock Dedicated Server" tunnel type. The first time, try it with a friend
+  on mobile data.
 
-## Minecraft sunucusunu güncelleme
+## Updating the app
 
-Telefonlardaki Minecraft güncellenince sunucunun da güncellenmesi gerekebilir (telefonda sürüm uyuşmazlığı
-uyarısı çıkar). Sunucu kapalıyken panelde **Sürüm** kartından tek tıkla güncellenir: önce yedek alınır,
-yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrulanır; dünyalar ve ayarlar korunur.
+1. Get the new version: `git pull`, or download and extract the new ZIP.
+2. Stop the server, then run **`Kurulum.cmd`** again and choose **the same folder**.
 
-## Yedekler ve geri yükleme
+Setup recognizes the existing installation in the folder and replaces only the app files. Worlds, backups,
+settings and logs stay as they are.
 
-- Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. İstisna: Windows sunucu açıkken
-  kapatılırsa dünya kaydedilir ama yedek alınmaz; sunucu hiç hazır olmadan kapanırsa da yedek alınmaz (eski
-  yedekler korunur). Yedekler kurulum klasöründeki `yedekler` klasöründedir; en yeni 10 yedek saklanır.
-- Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
-  döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
-  bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
+- The panel language is kept. Installations older than 2.1 have no language setting (they are Turkish); if
+  you choose a language during setup, the panel continues in that language.
+- Versions before 2.1 always changed the power plan. When you update such an installation, the power plan
+  option stays **on** (the previous behaviour); turn it off in the panel if you do not want it.
+- The desktop shortcuts are recreated with names in the panel's language (the scripts and the panel refer to
+  them by these names). This installation's old shortcuts (in the other language, or even if you renamed them)
+  are removed, so no duplicates are left.
 
-## Kaldırma
+## Updating the Minecraft server
 
-1. Sunucuyu kapatın. Panelde **Telefondan erişim** ya da **İnternetten katılım** açıksa kapatın
-   (internetten katılımda **Bağlantıyı kaldır**), sonra panel penceresini kapatın. Panel arka planda yaklaşık
-   10 dakika daha çalışır, sonra kendiliğinden kapanır. Beklemek istemezseniz Görev Yöneticisi'ni
-   (Ctrl+Shift+Esc) açın, **Ayrıntılar** sekmesinde `SunucuPaneli.exe`'yi seçip **Görevi sonlandır** deyin.
-2. Kurulum klasörünü silin (örneğin `C:\mcserver`). **Dikkat:** dünyalar ve yedekler de bu klasördedir;
-   saklamak istiyorsanız önce `yedekler` klasörünü başka bir yere kopyalayın. Windows klasörün ya da
-   `SunucuPaneli.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz bekleyin ya da
-   Görev Yöneticisi'nden sonlandırın.
-3. Masaüstündeki üç kısayolu silin.
-4. İnternetten katılımı kullandıysanız `%LOCALAPPDATA%\MCSunucuPaneli` klasörünü de silin. Telefondan erişimi
-   kapatmadan klasörü sildiyseniz Başlangıç klasöründeki **Sunucu Paneli (telefon)** kısayolunu da silin
-   (Windows+R ile `shell:startup` yazıp açılan klasörde).
-5. Güvenlik duvarı kurallarını kaldırın: Başlat düğmesine sağ tıklayın, **Terminal (Yönetici)** ya da
-   **Windows PowerShell (Yönetici)** açın ve şunu yazın:
+When Minecraft is updated on the phones, the server may need an update too (the phone shows a version mismatch
+message). While the server is stopped, update it with one click in the panel's **Version** card: a backup is
+made first, the new version is downloaded only from minecraft.net and Microsoft's signature is verified;
+worlds and settings are kept.
+
+## Backups and restore
+
+- The server is backed up automatically every time it stops and before every update. Exceptions: if Windows
+  shuts down while the server is running, the world is saved but no backup is made; no backup is made either
+  if the server stops before it was ever ready (older backups are kept). Backups are in the `yedekler`
+  (*backups*) folder inside the install folder; the 10 newest backups are kept.
+- In the panel's **Backups** card, **Restore** next to a backup brings a world back to its state in that
+  backup (while the server is stopped). The current state of the world is backed up separately first; the
+  restored world is selected for the next start. Server settings and the allowlist are not
+  restored from backups.
+
+## Uninstalling
+
+1. Stop the server. If **Phone access** or **Online play** is on in the panel, turn it off (for online play,
+   also press **Unlink**), then close the panel window. The panel keeps running in the
+   background for about 10 more minutes and then exits by itself. If you do not want to wait, open Task Manager
+   (Ctrl+Shift+Esc), select `SunucuPaneli.exe` on the **Details** tab and choose **End task**.
+2. Delete the install folder (for example `C:\mcserver`). **Careful:** worlds and backups are in this folder
+   too; to keep them, first copy the `yedekler` folder somewhere else. If Windows says the folder or
+   `SunucuPaneli.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager.
+3. Delete the three desktop shortcuts (**Server Panel**, **Start Server**, **Stop Server**; in a Turkish
+   installation **Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**).
+4. If you used online play, also delete the `%LOCALAPPDATA%\MCSunucuPaneli` folder. If you deleted the
+   install folder without turning off phone access first, also delete the shortcut that opens the panel
+   (it points to `SunucuPaneli.exe`) in the Startup folder (press Windows+R, type `shell:startup` and press Enter).
+5. Remove the firewall rules: right-click the Start button, open **Terminal (Admin)** or
+   **Windows PowerShell (Admin)** and type:
    ```powershell
    Remove-NetFirewallRule -Group 'Minecraft Sunucu Paneli'
    ```
-   Ya da: *Windows Defender Güvenlik Duvarı > Gelişmiş ayarlar > Gelen Kuralları* içinde
-   "Minecraft Sunucu Paneli" grubundaki kuralları silin.
+   Or: in *Windows Defender Firewall > Advanced settings > Inbound Rules*, delete the rules in the
+   "Minecraft Sunucu Paneli" group (the group has this name in both languages).
 
-## Sorun giderme
+## Troubleshooting
 
-**Telefonda sunucu görünmüyor ya da bağlanamıyor**
+**The server does not appear on the phone, or the phone cannot connect**
 
-- Bilgisayarın ağ profili **Ortak** olabilir. *Ayarlar > Ağ ve İnternet > Wi-Fi (ya da Ethernet) > bağlı ağ >
-  Ağ profili türü* bölümünden **Özel** yapın. Kurulum bunu sizin yerinize yapmayı önerir; o adımı atladıysanız
-  kurulumu aynı klasörle yeniden çalıştırabilirsiniz.
-- Telefon ile bilgisayar farklı ağlarda olabilir: misafir ağı, telefonun mobil veride olması ya da modemde
-  "istemci yalıtımı / AP isolation" açık olması. Telefonu bilgisayarın bağlı olduğu Wi-Fi ağına bağlayın.
-- Bilgisayarda ya da telefonda açık bir **VPN** (Cloudflare WARP / 1.1.1.1 dahil) yerel ağ bağlantısını
-  engelleyebilir; kapatıp yeniden deneyin.
-- Ayrı bir güvenlik programı (antivirüsün kendi güvenlik duvarı) kullanıyorsanız `bedrock_server.exe`'ye
-  yerel ağda izin verin.
-- LAN listesinde görünmüyorsa **Sunucular > Sunucu Ekle** ile IP adresini ve `19132` bağlantı noktasını elle girin.
+- The computer's network profile may be **Public**. Change it to **Private** under *Settings > Network &
+  internet > Wi-Fi (or Ethernet) > your network > Network profile type*. Setup offers to do this for you; if
+  you skipped that step, you can run setup again with the same folder.
+- The phone and the computer may be on different networks: a guest network, the phone being on mobile data,
+  or "client isolation / AP isolation" turned on in the router. Connect the phone to the Wi-Fi network the
+  computer uses.
+- A **VPN** turned on on the computer or the phone (including Cloudflare WARP / 1.1.1.1) can block local network
+  connections; turn it off and try again.
+- If you use a separate security program (an antivirus with its own firewall), allow `bedrock_server.exe` on
+  the local network.
+- If the server does not appear in the LAN list, enter the IP address and port `19132` by hand with
+  **Servers > Add Server**.
 
-**Listede başka sunucular ya da "LAN dünyası" girdileri görüyorum**
-Sunucular sekmesindeki büyük genel sunucular ya da başka cihazların açtığı LAN dünyaları bu sunucuyla
-ilgili değildir. Kendi sunucunuz, kurulumda verdiğiniz adla görünür.
+**I see other servers or "LAN world" entries in the list**
+The big public servers on the Servers tab and LAN worlds opened by other devices have nothing to do with this
+server. Your own server appears with the name you gave it during setup.
 
-**Sürüm uyuşmazlığı ("sunucu güncel değil" / "istemci güncel değil")**
-Telefondaki oyun ile sunucunun sürümleri farklı. Sunucuyu panelin Sürüm kartından güncelleyin ya da
-telefonda oyunu güncelleyin. Preview (önizleme) sürümünü kullanan telefonlar bu sunucuya giremez.
+**Version mismatch ("outdated server" / "outdated client")**
+The game on the phone and the server have different versions. Update the server in the panel's Version card,
+or update the game on the phone. Phones running a Preview version cannot join this server.
 
-**Panel açılmıyor**
-`19150` bağlantı noktasını başka bir program kullanıyor olabilir. Bilgisayarı yeniden başlatıp yeniden deneyin.
+**The panel does not open**
+Another program may be using port `19150`. Restart the computer and try again.
 
-**Panel telefondan açılmıyor**
-Telefon ile bilgisayar aynı Wi-Fi ağında olmalı ve bilgisayarın ağ profili **Özel** olmalı. Telefonda VPN
-açıksa kapatın. Adres, paneldeki **Telefondan erişim** kartında yazandır; modem yeniden başlayınca değişebilir.
+**The panel does not open from a phone**
+The phone and the computer must be on the same Wi-Fi network, and the computer's network profile must be
+**Private**. Turn off any VPN on the phone. The address is the one shown on the panel's **Phone access**
+card; it can change when the router restarts.
 
-**İnternetten katılımda arkadaşım giremiyor**
-Kartta durumun **Açık** olduğunu ve arkadaşınızın **İzinli oyuncular** listesinde olduğunu denetleyin.
-Bağlantı noktası her zaman `19132`'dir. Kart bir sorun gösteriyorsa yazan yönergeyi izleyin
-(örneğin playit.gg e-posta doğrulaması); sonra **Yeniden dene**'ye basın.
+**My friend cannot join through online play**
+Check that the **Online play** card shows the status **On** and that your friend is on the **Allowlist**. The port
+is always `19132`. If the card shows a problem, follow its instructions (for example the playit.gg e-mail
+verification), then press **Try again**.
 
-**Kurulum hata verdi**
-Ekrandaki mesaj nedenini söyler. Çoğu durumda sorunu giderip `Kurulum.cmd`'yi aynı klasörle yeniden
-çalıştırmak yeterlidir. Sunucu kayıtları kurulum klasöründe `_yonetim\loglar` altındadır.
+**Setup showed an error**
+The message on the screen gives the reason. In most cases it is enough to fix the problem and run
+`Kurulum.cmd` again with the same folder. Server logs are in the install folder under `_yonetim\loglar`.
 
-## Lisans notu
+## License note
 
-- Minecraft sunucu yazılımı (Bedrock Dedicated Server) **bu depoya dahil değildir**; kurulum onu doğrudan
-  minecraft.net'ten indirir. Kullanmak, [Minecraft Son Kullanıcı Lisans Sözleşmesi](https://www.minecraft.net/eula)
-  ile [Microsoft Gizlilik Bildirimi](https://go.microsoft.com/fwlink/?LinkId=521839)'ni kabul etmek demektir.
-- Bu proje Mojang Studios ya da Microsoft ile bağlantılı değildir. Minecraft, Mojang Synergies AB'nin ticari markasıdır.
+- The Minecraft server software (Bedrock Dedicated Server) is **not included in this repository**; setup
+  downloads it directly from minecraft.net. Using it means accepting the
+  [Minecraft End User License Agreement](https://www.minecraft.net/eula) and the
+  [Microsoft Privacy Statement](https://go.microsoft.com/fwlink/?LinkId=521839).
+- This project is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Synergies AB.

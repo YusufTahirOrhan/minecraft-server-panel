@@ -1,4 +1,4 @@
-// Minecraft Bedrock sunucusu – yerel yönetim paneli.
+// Bedrock Server Panel (Sunucu Paneli) 2.1 – Minecraft Bedrock sunucusu için yerel yönetim paneli.
 // Varsayılan olarak yalnızca bu bilgisayardan açılır (http://127.0.0.1:19150). "Telefondan erişim" açılırsa aynı ağdaki
 // telefonlar da http://<bilgisayarın yerel ağ adresi>:19150 adresinden PIN ile girebilir.
 // "İnternetten katılım" (isteğe bağlı, playit.gg) farklı ağlardaki oyuncuların da girmesini sağlar: panel kurulumu
@@ -6,6 +6,10 @@
 // Arayüz dosyaları _yonetim\panel\ klasöründedir. Yeniden derlemek için: _yonetim\kaynak\derle.ps1
 // Pencere kapatıldıktan 10 dakika sonra panel kendiliğinden kapanır (telefondan erişim açıkken kapanmaz); sunucuyu etkilemez.
 // Kurulum klasörü serbesttir: panel, kendi exe'sinin bulunduğu <kurulum klasörü>\_yonetim klasöründen yolları bulur.
+// Dil: yonetim-ayarlari.json "Dil" ("tr" ya da "en"; yoksa ya da başka bir değerse "tr"). Panelin döndürdüğü tüm metinler
+// Ceviri.T(türkçe, ingilizce) ile o anki dile göre seçilir; dil değişince hemen geçerli olur.
+// Güç planı: yonetim-ayarlari.json "GucPlaniDegistir" (yoksa kapalı) yalnızca sunucu-host.ps1'in davranışını belirler; panel
+// güç planına ve kapak ayarına yalnızca önceki bir oturumun durum.json'a kaydettiği değişikliği geri almak için dokunur.
 
 using System;
 using System.Collections.Generic;
@@ -29,6 +33,27 @@ using Microsoft.Win32;
 
 namespace SunucuPaneli
 {
+    // Arayüz dili. Program, yonetim-ayarlari.json'daki Dil ayarını her istekte (dosya değiştiyse) okuyup buraya yazar
+    // (bkz. Program.DilYenile); diğer sınıflar yalnızca T'yi kullanır.
+    static class Ceviri
+    {
+        static volatile bool ingilizce;
+
+        internal static bool Ingilizce { get { return ingilizce; } set { ingilizce = value; } }
+        internal static string Dil { get { return ingilizce ? "en" : "tr"; } }
+
+        // Kullanıcıya gösterilecek metin: o anki dile göre Türkçesi ya da İngilizcesi.
+        internal static string T(string tr, string en) { return ingilizce ? en : tr; }
+
+        // Ayar dosyasındaki Dil değeri: tam olarak "en" ise "en", başka her şey (yok, boş, "EN" gibi geçersiz) "tr"
+        // (ortak.ps1 de büyük/küçük harf duyarlı karşılaştırır: -ceq 'en').
+        internal static string DilDegeri(object o)
+        {
+            var s = o as string;
+            return s != null && string.Equals(s, "en", StringComparison.Ordinal) ? "en" : "tr";
+        }
+    }
+
     class Istek
     {
         public string Yontem = "";
@@ -504,7 +529,7 @@ namespace SunucuPaneli
             else if (ua.Contains("Windows")) sistem = "Windows";
             else if (ua.Contains("Macintosh") || ua.Contains("Mac OS")) sistem = "Mac";
             else if (ua.Contains("Linux")) sistem = "Linux";
-            else sistem = "Bilinmeyen cihaz";
+            else sistem = Ceviri.T("Bilinmeyen cihaz", "Unknown device");
             string tarayici = "";
             if (ua.Contains("SamsungBrowser")) tarayici = "Samsung Internet";
             else if (ua.Contains("EdgA/") || ua.Contains("EdgiOS/") || ua.Contains("Edg/")) tarayici = "Edge";
@@ -633,7 +658,7 @@ namespace SunucuPaneli
         internal static void KisayolOlustur(string lnk, string hedef, string argumanlar, string calismaKlasoru, string aciklama, string simge)
         {
             var tur = Type.GetTypeFromProgID("WScript.Shell");
-            if (tur == null) throw new InvalidOperationException("WScript.Shell kullanılamıyor.");
+            if (tur == null) throw new InvalidOperationException(Ceviri.T("WScript.Shell kullanılamıyor.", "WScript.Shell is not available."));
             object kabuk = Activator.CreateInstance(tur);
             object kisayol = null;
             try
@@ -664,7 +689,7 @@ namespace SunucuPaneli
         internal const string AracSurumu = "2.1.0";       // ortak.ps1: $PlayitSurum
         internal const long AracBoyutu = 7868512;          // ortak.ps1: $PlayitBoyut (sabitlenmiş sürümün bayt sayısı)
         internal const int OyunPortu = 19132;              // ortak.ps1: $InternetPort (playit bu tünel türünde hep 19132 verir)
-        internal const string YaridaKaldi = "İşlem yarıda kaldı; yeniden deneyin.";
+        internal static string YaridaKaldi { get { return Ceviri.T("İşlem yarıda kaldı; yeniden deneyin.", "The operation was interrupted; please try again."); } }
         static readonly string[] Islemler = { "indir", "bagla", "sifirla" };
         static readonly string[] Asamalar = { "calisiyor", "tamam", "hata", "iptal" };
         static readonly string[] TunelDurumlari = { "kapali", "baslatiliyor", "acik", "hata" };
@@ -811,8 +836,9 @@ namespace SunucuPaneli
                 r["adres"] = AdresAyikla(sonAdres);
                 r["port"] = OyunPortu;
                 r["mesaj"] = sahipsizArac
-                    ? "playit aracı sunucu yönetim süreci olmadan çalışıyor; internetten katılım açık kalmış olabilir. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın."
-                    : acik ? "Sunucu açılınca internetten katılım da başlar." : null;
+                    ? Ceviri.T("playit aracı sunucu yönetim süreci olmadan çalışıyor; internetten katılım açık kalmış olabilir. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.",
+                        "The playit agent is running without the server manager; online play may still be open. Run the \"Stop Server\" shortcut on the desktop.")
+                    : acik ? Ceviri.T("Sunucu açılınca internetten katılım da başlar.", "Online play starts when the server starts.") : null;
                 r["webSitesi"] = null;
                 return r;
             }
@@ -823,8 +849,9 @@ namespace SunucuPaneli
             // saniye içinde okunacak).
             if (mesaj == null && acik && durum == "kapali" && ic != null)
             {
-                if (sunucuDurumu == "calisiyor") mesaj = "İnternetten katılım birkaç saniye içinde başlar.";
-                else if (sunucuDurumu != "kapaniyor" && sunucuDurumu != "yedekleniyor") mesaj = "Sunucu hazır olunca internetten katılım da başlar.";
+                if (sunucuDurumu == "calisiyor") mesaj = Ceviri.T("İnternetten katılım birkaç saniye içinde başlar.", "Online play starts in a few seconds.");
+                else if (sunucuDurumu != "kapaniyor" && sunucuDurumu != "yedekleniyor")
+                    mesaj = Ceviri.T("Sunucu hazır olunca internetten katılım da başlar.", "Online play starts once the server is ready.");
             }
             r["durum"] = durum;
             r["adres"] = AdresAyikla(Metin(ic, "Adres"));
@@ -838,7 +865,7 @@ namespace SunucuPaneli
     static class Program
     {
         const int Port = 19150;
-        const string PanelSurumu = "2.0";
+        const string PanelSurumu = "2.1";
         // Yollar exe'nin konumundan bulunur: <kurulum klasörü>\_yonetim\SunucuPaneli.exe (sıra önemli: önce PanelExe, sonra
         // Yonetim, sonra Kok). Application.ExecutablePath kullanılmaz: klasör adında '#' ya da '%41' gibi bir parça varsa
         // yanlış yol verir. PanelExe güvenlik duvarı kurallarında ve başlangıç kısayolunda da kullanılır.
@@ -923,9 +950,54 @@ namespace SunucuPaneli
         // kurulum.json ve internet.json'u okur; playit.toml'un (gizli anahtar) yalnızca var olup olmadığına bakılır.
         static string internetVeri = InternetVeriKlasoru();
 
+        // Kullanıcıya gösterilecek metin o anki dilde (bkz. Ceviri).
+        static string T(string tr, string en) { return Ceviri.T(tr, en); }
+
+        // ---- Dil ayarı. yonetim-ayarlari.json değiştiyse (boyut ve değişme zamanı) Dil yeniden okunur; her istekte ve
+        // arka plan turunda çağrılır, dosya değişmediyse yalnızca dosya bilgisine bakılır. Panel ayarı kendisi yazınca
+        // (YonetimAyarYaz) dil hemen güncellenir. Dosya okunamazsa (ör. o an yazılıyor) önceki dil kalır.
+        static readonly object dilKilidi = new object();
+        static string dilDamgasi;
+
+        static void DilYenile()
+        {
+            try
+            {
+                lock (dilKilidi)
+                {
+                    var damga = DosyaDamgasi(YonetimAyarDosya);
+                    if (damga == dilDamgasi) return;
+                    if (damga == "yok") { Ceviri.Ingilizce = false; dilDamgasi = damga; return; }
+                    var m = MetinOku(YonetimAyarDosya);
+                    if (m == null) return;   // okunamadı: sonra yeniden denenir
+                    Dictionary<string, object> d = null;
+                    if (!string.IsNullOrWhiteSpace(m))
+                    {
+                        try { d = new JavaScriptSerializer().DeserializeObject(m) as Dictionary<string, object>; }
+                        catch { }
+                    }
+                    Ceviri.Ingilizce = Ceviri.DilDegeri(Deger(d, "Dil")) == "en";
+                    dilDamgasi = damga;
+                }
+            }
+            catch { }
+        }
+
+        // Panel ayar dosyasını kendisi yazınca: yazdığı dil hemen geçerli olur; dosya bir sonraki DilYenile'de yeniden
+        // okunur (o arada başka bir program da yazmış olabilir).
+        static void DilAyarla(string dil)
+        {
+            lock (dilKilidi)
+            {
+                Ceviri.Ingilizce = dil == "en";
+                dilDamgasi = null;
+            }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
+            DilYenile();
             bool tarayici = !args.Contains("--tarayici-yok");
             bool yeni;
             panelMutex = new Mutex(true, PanelMutexAdi, out yeni);
@@ -940,14 +1012,16 @@ namespace SunucuPaneli
             telefonErisimi = (bool)YonetimAyarlari()["TelefonErisimi"];
             bool genel = telefonErisimi && PanelKurallariVar(true);
             if (telefonErisimi && !genel)
-                HataYaz("Telefondan erişim açık ama güvenlik duvarı kuralları bulunamadı; panel şimdilik yalnızca bu bilgisayardan açılır (kurallar birkaç dakikada bir yeniden denetlenir). Kurallar silindiyse paneldeki \"Telefondan erişim\" bölümünden erişimi kapatıp yeniden açın.");
+                HataYaz(T("Telefondan erişim açık ama güvenlik duvarı kuralları bulunamadı; panel şimdilik yalnızca bu bilgisayardan açılır (kurallar birkaç dakikada bir yeniden denetlenir). Kurallar silindiyse paneldeki \"Telefondan erişim\" bölümünden erişimi kapatıp yeniden açın.",
+                    "Phone access is on but the firewall rules were not found; for now the panel only opens on this computer (the rules are checked again every few minutes). If the rules were deleted, turn phone access off and on again in the panel's \"Phone access\" section."));
             dinleyici = new Dinleyici(IPAddress.Loopback, IPAddress.Any, Port);
             dinleyici.HataBildir = HataYaz;
             var hata = dinleyici.Ayarla(genel);
             if (!dinleyici.Dinliyor)
             {
-                MessageBox.Show("Panel açılamadı: " + Port + " numaralı bağlantı noktasını başka bir program kullanıyor.\n\n" + hata,
-                    "Sunucu Paneli", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(T("Panel açılamadı: " + Port + " numaralı bağlantı noktasını başka bir program kullanıyor.",
+                        "The panel could not start: another program is using port " + Port + ".") + "\n\n" + hata,
+                    T("Sunucu Paneli", "Bedrock Server Panel"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
             if (tarayici) PencereAc();
@@ -971,6 +1045,7 @@ namespace SunucuPaneli
             for (bool ilk = true; ; ilk = false)
             {
                 if (!ilk) Thread.Sleep(15000);
+                DilYenile();   // arka planda yazılan günlük satırları da güncel dilde olsun
                 try { EskiOturumuOtomatikTemizle(); } catch (Exception e) { HataYaz(e); }
                 try { TelefonDinlemesiniOnar(); } catch (Exception e) { HataYaz(e); }
                 try { BekleyenOturumlariYaz(); } catch (Exception e) { HataYaz(e); }
@@ -1012,8 +1087,10 @@ namespace SunucuPaneli
                 // Kilit altında yeniden bakılır: o arada erişim kapatıldıysa ağa açılmaz.
                 if (telefonErisimi && !dinleyici.Genel) hata = dinleyici.Ayarla(true);
             }
-            if (dinleyici.Genel) HataYaz("Telefondan erişim: panel yeniden ağa açıldı.");
-            else if (hata != null) HataYaz("Telefondan erişim: panel ağa açılamadı (" + hata + "); yeniden denenecek.");
+            if (dinleyici.Genel) HataYaz(T("Telefondan erişim: panel yeniden ağa açıldı.", "Phone access: the panel is reachable on the network again."));
+            else if (hata != null)
+                HataYaz(T("Telefondan erişim: panel ağa açılamadı (" + hata + "); yeniden denenecek.",
+                    "Phone access: the panel could not open on the network (" + hata + "); it will try again."));
         }
 
         // ---------------------------------------------------------------- HTTP
@@ -1032,10 +1109,11 @@ namespace SunucuPaneli
                     if (istek == null) return;
                     UzakBilgisiniAl(c, istek);
                     Interlocked.Exchange(ref sonIstek, DateTime.UtcNow.Ticks);
+                    DilYenile();
                     Yanit y;
                     try { y = Yonlendir(istek); }
                     catch (OkunamadiHatasi e) { HataYaz(e.Message); y = JsonYanit(Sonuc(false, e.Message), 500); }
-                    catch (Exception e) { HataYaz(e); y = JsonYanit(Sonuc(false, "Beklenmeyen hata: " + e.Message), 500); }
+                    catch (Exception e) { HataYaz(e); y = JsonYanit(Sonuc(false, BeklenmeyenHata(e)), 500); }
                     // Oturum kullanıldıkça çerezin süresi de uzar (oturumun son kullanım zamanıyla birlikte, en fazla saatte bir).
                     if (istek.YenilenenJeton != null) y.EkBasliklar.Add(Erisim.CerezBasligi(istek.YenilenenJeton));
                     YanitYaz(ns, y);
@@ -1165,7 +1243,7 @@ namespace SunucuPaneli
         static int SureliOku(NetworkStream ns, byte[] b, Stopwatch sure)
         {
             var kalan = IstekSuresi - sure.Elapsed;
-            if (kalan <= TimeSpan.Zero) throw new IOException("İstek süresi doldu.");
+            if (kalan <= TimeSpan.Zero) throw new IOException(T("İstek süresi doldu.", "The request timed out."));
             ns.ReadTimeout = Math.Max(1, (int)Math.Ceiling(kalan.TotalMilliseconds));
             return ns.Read(b, 0, b.Length);
         }
@@ -1310,18 +1388,22 @@ namespace SunucuPaneli
             var d = new Dictionary<string, object>();
             d["tamam"] = false;
             d["girisGerekli"] = true;
-            d["mesaj"] = "Giriş gerekli.";
+            d["mesaj"] = T("Giriş gerekli.", "Sign-in required.");
             return JsonYanit(d, 401);
         }
 
+        static Yanit Yasak() { return MetinYanit(403, T("Yasak", "Forbidden")); }
+        static Yanit Bulunamadi() { return MetinYanit(404, T("Bulunamadı", "Not found")); }
+
         static Yanit Yonlendir(Istek i)
         {
-            if (!HostGecerli(i)) return MetinYanit(403, "Yasak");
+            if (!HostGecerli(i)) return Yasak();
             // Uzak cihazlar (telefonlar) giriş sayfası dışında geçerli bir oturum ister; bazı işlemler yalnızca yereldir.
             if (!i.Yerel)
             {
                 if (!UzaktanAcik(i) && !OturumGecerli(i)) return GirisGerekli();
-                if (YalnizcaYerel(i.Yol)) return JsonYanit(Sonuc(false, "Bu işlem yalnızca sunucu bilgisayarından yapılabilir."), 403);
+                if (YalnizcaYerel(i.Yol))
+                    return JsonYanit(Sonuc(false, T("Bu işlem yalnızca sunucu bilgisayarından yapılabilir.", "This can only be done on the server computer.")), 403);
             }
             if (i.Yontem == "GET")
             {
@@ -1350,11 +1432,11 @@ namespace SunucuPaneli
                     case "/api/izinler": return JsonYanit(IzinBilgisi());
                     case "/api/internet": return JsonYanit(InternetDurumu(i.Yerel));
                 }
-                return MetinYanit(404, "Bulunamadı");
+                return Bulunamadi();
             }
             if (i.Yontem == "POST")
             {
-                if (!PostGecerli(i)) return MetinYanit(403, "Yasak");
+                if (!PostGecerli(i)) return Yasak();
                 var g = i.Json();
                 switch (i.Yol)
                 {
@@ -1386,15 +1468,15 @@ namespace SunucuPaneli
                     case "/api/internet/sifirla": return JsonYanit(InternetSifirla());
                     case "/api/internet/yeniden-dene": return JsonYanit(InternetYenidenDene());
                 }
-                return MetinYanit(404, "Bulunamadı");
+                return Bulunamadi();
             }
-            return MetinYanit(405, "İzin verilmiyor");
+            return MetinYanit(405, T("İzin verilmiyor", "Method not allowed"));
         }
 
         static Yanit DosyaYanit(string ad, string tur)
         {
             var yol = Path.Combine(Arayuz, ad);
-            if (!File.Exists(yol)) return MetinYanit(404, "Bulunamadı");
+            if (!File.Exists(yol)) return Bulunamadi();
             var y = new Yanit();
             y.Tur = tur;
             y.Veri = File.ReadAllBytes(yol);
@@ -1429,6 +1511,24 @@ namespace SunucuPaneli
             d["mesaj"] = mesaj;
             return d;
         }
+
+        static string BeklenmeyenHata(Exception e)
+        {
+            return T("Beklenmeyen hata: ", "Unexpected error: ") + e.Message;
+        }
+
+        static string GecersizIstek { get { return T("Geçersiz istek.", "Invalid request."); } }
+        static string SunucuCalismiyor { get { return T("Sunucu çalışmıyor.", "The server is not running."); } }
+        static string GecersizOyuncuAdi { get { return T("Geçersiz oyuncu adı.", "Invalid player name."); } }
+        static string GecersizDeger { get { return T("Geçersiz değer.", "Invalid value."); } }
+        static string DegisiklikYok { get { return T("Değişiklik yok.", "Nothing to change."); } }
+        static string DegistirilemezAyar(string ad)
+        {
+            return T("\"" + ad + "\" panelden değiştirilemez.", "\"" + ad + "\" can't be changed from the panel.");
+        }
+
+        // Önceki oturum düzgün kapanmadığında kullanıcıya önerilen kısayol (kurulumun masaüstüne koyduğu adla).
+        static string KapatKisayolu { get { return T("Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.", "Run the \"Stop Server\" shortcut on the desktop."); } }
 
         static string Str(Dictionary<string, object> d, string k)
         {
@@ -1536,7 +1636,8 @@ namespace SunucuPaneli
         class OkunamadiHatasi : IOException
         {
             public OkunamadiHatasi(string ad)
-                : base(ad + " okunamadı (başka bir program kullanıyor olabilir); değişiklik kaydedilmedi. Biraz sonra yeniden deneyin.") { }
+                : base(T(ad + " okunamadı (başka bir program kullanıyor olabilir); değişiklik kaydedilmedi. Biraz sonra yeniden deneyin.",
+                    ad + " could not be read (another program may be using it); the change was not saved. Please try again in a moment.")) { }
         }
 
         // Değiştirilip geri yazılacak metin dosyası: yoksa "", varsa içeriği; var ama okunamıyorsa OkunamadiHatasi (boş sanılıp
@@ -1568,7 +1669,8 @@ namespace SunucuPaneli
             var bozuk = Path.ChangeExtension(yol, ".bozuk.json");
             try { File.WriteAllText(bozuk, m, new UTF8Encoding(false)); }
             catch (Exception e) { HataYaz(e); throw new OkunamadiHatasi(ad); }
-            HataYaz(ad + " geçersizdi; varsayılan değerlerle devam edildi (eski içerik: " + Path.GetFileName(bozuk) + ").");
+            HataYaz(T(ad + " geçersizdi; varsayılan değerlerle devam edildi (eski içerik: " + Path.GetFileName(bozuk) + ").",
+                ad + " was invalid; continued with default values (old content: " + Path.GetFileName(bozuk) + ")."));
             return new Dictionary<string, object>();
         }
 
@@ -1918,6 +2020,9 @@ namespace SunucuPaneli
 
             s["durum"] = durum;
             s["eskiOturum"] = !host && d != null;
+            // Önceki oturum güç planını ya da kapak ayarını değiştirmiş mi (GucPlaniDegistir kapalıyken değiştirmez)?
+            // Panel eski oturum uyarısında yalnızca o zaman güç ayarlarından söz eder.
+            s["eskiOturumGuc"] = d != null && GucDegisikligiVar(d);
             s["guncellemeSuruyor"] = GuncellemeSuruyor();
             s["ip"] = YerelIPler();
             s["port"] = AyarOku("server-port") ?? "19132";
@@ -2139,7 +2244,14 @@ namespace SunucuPaneli
         // [ { "ignoresPlayerLimit": false, "name": "<ad>", "xuid": "<rakamlar>" } ] (xuid isteğe bağlı).
         // Sunucu dosyayı kendisi de yeniden yazabilir (xuid'leri doldurur); kayıtlardaki diğer alanlar korunur.
 
-        const string IzinOkunamadi = "allowlist.json okunamadı; dosya bozuk ya da başka bir program tarafından kullanılıyor olabilir.";
+        static string IzinOkunamadi
+        {
+            get
+            {
+                return T("allowlist.json okunamadı; dosya bozuk ya da başka bir program tarafından kullanılıyor olabilir.",
+                    "allowlist.json could not be read; the file may be damaged or in use by another program.");
+            }
+        }
 
         // Okunamazsa (bozuk ya da kilitli) null döner; dosya yoksa ya da boşsa boş liste döner.
         static List<Dictionary<string, object>> IzinListesiOku()
@@ -2235,42 +2347,44 @@ namespace SunucuPaneli
         static Dictionary<string, object> IzinEkle(string ad)
         {
             ad = (ad ?? "").Trim();
-            if (ad.Length == 0 || ad.Length > 32) return Sonuc(false, "Oyuncu adı 1 ile 32 karakter arasında olmalı.");
+            if (ad.Length == 0 || ad.Length > 32) return Sonuc(false, T("Oyuncu adı 1 ile 32 karakter arasında olmalı.", "The player name must be 1 to 32 characters long."));
             lock (islemKilidi)
             {
                 // Ad yalnızca harf, rakam ve kelimeler arasında tek boşluk içerebilir. Sunucuya daha önce bağlanmış bir
                 // oyuncunun adı (sunucunun bildirdiği biçimiyle) bu kurala uymasa da kabul edilir.
                 var kayit = GecmisKayitlari().FirstOrDefault(k => string.Equals(k.Ad, ad, StringComparison.OrdinalIgnoreCase));
                 if (!OyuncuAdiDeseni.IsMatch(ad) && (kayit == null || !KomutAdiGecerli(kayit.Ad)))
-                    return Sonuc(false, "Geçersiz oyuncu adı: yalnızca harf, rakam ve kelimeler arasında tek boşluk kullanılabilir.");
+                    return Sonuc(false, T("Geçersiz oyuncu adı: yalnızca harf, rakam ve kelimeler arasında tek boşluk kullanılabilir.",
+                        "Invalid player name: use only letters, digits and single spaces between words."));
                 string xuid = "";
                 if (kayit != null) { ad = kayit.Ad; xuid = kayit.Xuid; }
                 var liste = IzinListesiOku();
                 if (liste == null) return Sonuc(false, IzinOkunamadi);
-                if (ListedeMi(liste, ad, xuid)) return Sonuc(true, ad + " zaten listede.");
+                if (ListedeMi(liste, ad, xuid)) return Sonuc(true, T(ad + " zaten listede.", ad + " is already on the list."));
                 liste.Add(IzinKaydi(ad, xuid));
                 IzinListesiYaz(liste);
                 if (HostCalisiyor()) KomutDosyasiYaz("allowlist reload");
-                return Sonuc(true, ad + " izin listesine eklendi.");
+                return Sonuc(true, T(ad + " izin listesine eklendi.", ad + " was added to the allowlist."));
             }
         }
 
         static Dictionary<string, object> IzinSil(string ad)
         {
             ad = (ad ?? "").Trim();
-            if (ad.Length == 0) return Sonuc(false, "Oyuncu adı boş.");
+            if (ad.Length == 0) return Sonuc(false, T("Oyuncu adı boş.", "The player name is empty."));
             lock (islemKilidi)
             {
                 var liste = IzinListesiOku();
                 if (liste == null) return Sonuc(false, IzinOkunamadi);
                 var bulunan = liste.FirstOrDefault(e => string.Equals(IzinAdi(e), ad, StringComparison.OrdinalIgnoreCase));
-                if (bulunan == null) return Sonuc(true, ad + " zaten listede değil.");
+                if (bulunan == null) return Sonuc(true, T(ad + " zaten listede değil.", ad + " is not on the list."));
                 ad = IzinAdi(bulunan);
                 liste.RemoveAll(e => string.Equals(IzinAdi(e), ad, StringComparison.OrdinalIgnoreCase));
                 IzinListesiYaz(liste);
                 if (HostCalisiyor()) KomutDosyasiYaz("allowlist reload");
-                var mesaj = ad + " izin listesinden çıkarıldı.";
-                if (liste.Count == 0 && AyarOku("allow-list") == "true") mesaj += " Liste boş; şu an kimse yeni giriş yapamaz.";
+                var mesaj = T(ad + " izin listesinden çıkarıldı.", ad + " was removed from the allowlist.");
+                if (liste.Count == 0 && AyarOku("allow-list") == "true")
+                    mesaj += T(" Liste boş; şu an kimse yeni giriş yapamaz.", " The list is empty; nobody new can join right now.");
                 return Sonuc(true, mesaj);
             }
         }
@@ -2281,20 +2395,21 @@ namespace SunucuPaneli
         static Dictionary<string, object> IzinListesiAc(Dictionary<string, object> g)
         {
             bool? acik = Mantiksal(Deger(g, "acik"));
-            if (!acik.HasValue) return Sonuc(false, "Geçersiz istek.");
+            if (!acik.HasValue) return Sonuc(false, GecersizIstek);
             lock (islemKilidi)
             {
-                if (GuncellemeSuruyor()) return Sonuc(false, "Güncelleme sürerken izin listesi açılıp kapatılamaz.");
-                if (BakimSuruyor()) return Sonuc(false, "Yedek geri yüklenirken izin listesi açılıp kapatılamaz.");
+                if (GuncellemeSuruyor()) return Sonuc(false, T("Güncelleme sürerken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while an update is running."));
+                if (BakimSuruyor()) return Sonuc(false, T("Yedek geri yüklenirken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while a backup is being restored."));
                 bool host = HostCalisiyor();
                 var degis = new Dictionary<string, string>();
                 if (!acik.Value)
                 {
                     // Ayar dosyası okunamıyorsa (OkunamadiHatasi) liste kapatılmaz: internetten katılım açık olabilir.
-                    if ((bool)YonetimAyarlariYazmakIcin()["InternetAcik"]) return Sonuc(false, "İnternetten katılım açıkken izin listesi kapatılamaz.");
+                    if ((bool)YonetimAyarlariYazmakIcin()["InternetAcik"])
+                        return Sonuc(false, T("İnternetten katılım açıkken izin listesi kapatılamaz.", "The allowlist can't be turned off while online play is on."));
                     if (AyarOku("allow-list") != "false") { degis["allow-list"] = "false"; AyarYaz(degis); }
                     if (host) KomutDosyasiYaz("allowlist off");
-                    return Sonuc(true, "İzin listesi kapatıldı; ağdaki herkes girebilir.");
+                    return Sonuc(true, T("İzin listesi kapatıldı; ağdaki herkes girebilir.", "The allowlist is off; anyone on the network can join."));
                 }
                 var liste = IzinListesiOku();
                 if (liste == null) return Sonuc(false, IzinOkunamadi);
@@ -2310,12 +2425,13 @@ namespace SunucuPaneli
                         liste.Add(IzinKaydi(ad, xuid));
                         eklenen.Add(ad);
                     }
-                if (liste.Count == 0) return Sonuc(false, "Önce listeye en az bir oyuncu ekleyin; yoksa kimse giremez.");
+                if (liste.Count == 0) return Sonuc(false, T("Önce listeye en az bir oyuncu ekleyin; yoksa kimse giremez.", "Add at least one player to the list first; otherwise nobody can join."));
                 if (eklenen.Count > 0) IzinListesiYaz(liste);
                 if (AyarOku("allow-list") != "true") { degis["allow-list"] = "true"; AyarYaz(degis); }
                 if (host) KomutDosyasiYaz(eklenen.Count > 0 ? "allowlist reload\nallowlist on" : "allowlist on");
-                var mesaj = "İzin listesi açıldı; artık yalnızca listedeki oyuncular girebilir.";
-                if (eklenen.Count > 0) mesaj += " Şu an bağlı oldukları için listeye eklenenler: " + string.Join(", ", eklenen) + ".";
+                var mesaj = T("İzin listesi açıldı; artık yalnızca listedeki oyuncular girebilir.", "The allowlist is on; only players on the list can join now.");
+                if (eklenen.Count > 0)
+                    mesaj += T(" Şu an bağlı oldukları için listeye eklenenler: ", " Added to the list because they are online right now: ") + string.Join(", ", eklenen) + ".";
                 return Sonuc(true, mesaj);
             }
         }
@@ -2396,20 +2512,21 @@ namespace SunucuPaneli
         {
             lock (islemKilidi)
             {
-                if (HostCalisiyor()) return Sonuc(true, "Sunucu zaten çalışıyor.");
+                if (HostCalisiyor()) return Sonuc(true, T("Sunucu zaten çalışıyor.", "The server is already running."));
                 if (SahipsizSunucuSayisi() > 0)
-                    return Sonuc(false, "Yönetim süreci olmadan çalışan bir sunucu var. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.");
-                if (GuncellemeSuruyor()) return Sonuc(false, "Güncelleme sürüyor; bitince başlatabilirsiniz.");
-                if (BakimSuruyor()) return Sonuc(false, "Yedek geri yükleniyor; bitince başlatabilirsiniz.");
+                    return Sonuc(false, T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + KapatKisayolu);
+                if (GuncellemeSuruyor()) return Sonuc(false, T("Güncelleme sürüyor; bitince başlatabilirsiniz.", "An update is running; you can start the server when it finishes."));
+                if (BakimSuruyor()) return Sonuc(false, T("Yedek geri yükleniyor; bitince başlatabilirsiniz.", "A backup is being restored; you can start the server when it finishes."));
                 using (GizliPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + HostBetik + "\"")) { }
                 var bitis = DateTime.UtcNow.AddSeconds(20);
                 while (DateTime.UtcNow < bitis)
                 {
-                    if (HostCalisiyor()) return Sonuc(true, "Sunucu başlatılıyor; birkaç saniye içinde hazır olur.");
+                    if (HostCalisiyor()) return Sonuc(true, T("Sunucu başlatılıyor; birkaç saniye içinde hazır olur.", "The server is starting; it will be ready in a few seconds."));
                     Thread.Sleep(200);
                 }
                 var hata = MetinOku(HostHataDosya);
-                return Sonuc(false, "Sunucu başlatılamadı. Ayrıntılar konsolda." + (string.IsNullOrWhiteSpace(hata) ? "" : " " + hata.Trim()));
+                return Sonuc(false, T("Sunucu başlatılamadı. Ayrıntılar konsolda.", "The server could not be started. See the console for details.")
+                    + (string.IsNullOrWhiteSpace(hata) ? "" : " " + hata.Trim()));
             }
         }
 
@@ -2420,27 +2537,49 @@ namespace SunucuPaneli
                 if (HostCalisiyor())
                 {
                     KomutDosyasiYaz("__KAPAT__");
-                    return Sonuc(true, "Kapatma isteği gönderildi. Bağlı oyuncu varsa 30 saniye önceden uyarılır; sonra dünya kaydedilir ve yedek alınır.");
+                    return Sonuc(true, T("Kapatma isteği gönderildi. Bağlı oyuncu varsa 30 saniye önceden uyarılır; sonra dünya kaydedilir ve yedek alınır.",
+                        "Stop request sent. Players who are online get a 30-second warning; then the world is saved and a backup is made."));
                 }
                 if (SahipsizSunucuSayisi() > 0)
-                    return Sonuc(false, "Sunucu yönetim süreci olmadan çalışıyor; panelden düzgün kapatılamıyor. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.");
+                    return Sonuc(false, T("Sunucu yönetim süreci olmadan çalışıyor; panelden düzgün kapatılamıyor. ",
+                        "The server is running without the server manager, so the panel can't stop it cleanly. ") + KapatKisayolu);
                 bool durumVardi = File.Exists(DurumDosya);
+                // Önceki oturum güç ayarlarını değiştirmiş miydi (durum.json okunamıyorsa değiştirmiş sayılır)?
+                bool gucVardi = durumVardi && GucDegisikligiVar(DurumOku());
                 bool playitVardi = PlayitSurecleri().Count > 0;
                 if (durumVardi || playitVardi)
                 {
-                    // Önceki oturum düzgün kapanmamış: güç ayarlarını eski haline döndür, kalan playit aracını kapat.
+                    // Önceki oturum düzgün kapanmamış: değiştirdiği güç ayarlarını eski haline döndür, kalan playit aracını kapat.
                     EskiOturumuTemizle(false);
-                    if (HostCalisiyor()) return Sonuc(false, "Sunucu bu arada başlatıldı; kapatmak için yeniden deneyin.");
+                    if (HostCalisiyor()) return Sonuc(false, T("Sunucu bu arada başlatıldı; kapatmak için yeniden deneyin.", "The server was started in the meantime; try stopping it again."));
                     if (durumVardi && File.Exists(DurumDosya))
-                        return Sonuc(false, "Güç ayarları geri yüklenemedi. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.");
+                        return Sonuc(false, (gucVardi
+                            ? T("Güç ayarları geri yüklenemedi. ", "The power settings could not be restored. ")
+                            : T("Önceki oturumdan kalan durum kaydı (durum.json) silinemedi. ", "The leftover status file from the previous session (durum.json) could not be removed. "))
+                            + KapatKisayolu);
                     if (playitVardi && PlayitSurecleri().Count > 0)
-                        return Sonuc(false, "Arka planda kalan playit aracı (internetten katılım) kapatılamadı. Masaüstündeki \"Sunucuyu Kapat\" kısayolunu çalıştırın.");
-                    var mesaj = durumVardi ? "Önceki oturumdan kalan güç ayarları eski haline döndürüldü." : null;
-                    if (playitVardi) mesaj = Birlestir(mesaj, "Arka planda kalan playit aracı (internetten katılım) kapatıldı.");
+                        return Sonuc(false, T("Arka planda kalan playit aracı (internetten katılım) kapatılamadı. ",
+                            "The playit agent (online play) left running in the background could not be stopped. ") + KapatKisayolu);
+                    string mesaj = null;
+                    if (durumVardi)
+                        mesaj = gucVardi
+                            ? T("Önceki oturumdan kalan güç ayarları eski haline döndürüldü.", "The power settings left over from the previous session were restored.")
+                            : T("Önceki oturumdan kalan durum kaydı temizlendi.", "The leftover status from the previous session was cleared.");
+                    if (playitVardi)
+                        mesaj = Birlestir(mesaj, T("Arka planda kalan playit aracı (internetten katılım) kapatıldı.", "The playit agent (online play) left running in the background was stopped."));
                     return Sonuc(true, mesaj);
                 }
-                return Sonuc(true, "Sunucu zaten kapalı.");
+                return Sonuc(true, T("Sunucu zaten kapalı.", "The server is already stopped."));
             }
+        }
+
+        // durum.json'a göre sunucu yönetim süreci güç planını ya da kapak ayarını değiştirmiş mi (OncekiPlan ya da
+        // OncekiKapakAC kayıtlı mı)? GucPlaniDegistir kapalıyken bunlar yazılmaz. Kayıt okunamadıysa (null) değiştirmiş
+        // sayılır: geri yükleme her durumda denenir (ortak.ps1 Guc-GeriYukle).
+        static bool GucDegisikligiVar(Dictionary<string, object> durum)
+        {
+            if (durum == null) return true;
+            return !string.IsNullOrEmpty(DegerMetni(durum, "OncekiPlan")) || Deger(durum, "OncekiKapakAC") != null;
         }
 
         // ---- Önceki oturumdan kalanlar. Sunucu yönetim süreci beklenmedik biçimde kapandıysa (ör. Windows sunucu açıkken
@@ -2454,6 +2593,9 @@ namespace SunucuPaneli
         // kullanır (en çok 30 saniye beklenir); her adımdan önce yönetim sürecinin o arada başlamadığına bakılır, başladıysa
         // hiçbir şeye dokunulmaz. otomatik: panelin kendiliğinden yaptığı temizlik; kullanıcı o arada başka bir güç planı
         // seçtiyse (etkin plan artık Yüksek performans değilse) plan değiştirilmez.
+        // Güç ayarlarına yalnızca durum.json'da önceki oturumun yaptığı bir değişiklik (OncekiPlan ya da OncekiKapakAC)
+        // kayıtlıysa dokunulur; bu değişiklik GucPlaniDegistir ayarı şimdi kapalı olsa da geri alınır. Kayıt yoksa güç planı
+        // ve kapak ayarı ne okunur ne değiştirilir (GucPlaniDegistir kapalıyken sunucu yönetim süreci bunları hiç yazmaz).
         static void EskiOturumuTemizle(bool otomatik)
         {
             var komut = ". " + PsMetin(OrtakBetik) + "\n"
@@ -2465,16 +2607,19 @@ namespace SunucuPaneli
                 + "}\n"
                 + "$d = Durum-Oku\n"
                 + "if ($d -and -not (Host-Calisiyor)) {\n"
+                + "  if ($d.OncekiPlan -or $null -ne $d.OncekiKapakAC) {\n"
                 + (otomatik
-                    ? "  $plan = $null\n"
-                      + "  try { Guc-Hazirla; $plan = [McSunucu.Guc]::AktifPlan() } catch { }\n"
-                      + "  if ($plan -ne $PlanYuksekPerformans) { try { $d.OncekiPlan = $null } catch { } }\n"
+                    ? "    $plan = $null\n"
+                      + "    try { Guc-Hazirla; $plan = [McSunucu.Guc]::AktifPlan() } catch { }\n"
+                      + "    if ($plan -ne $PlanYuksekPerformans) { try { $d.OncekiPlan = $null } catch { } }\n"
                     : "")
-                + "  Guc-GeriYukle $d | Out-Null\n"
+                + "    Guc-GeriYukle $d | Out-Null\n"
+                + "  }\n"
                 + "  if (-not (Host-Calisiyor)) { Remove-Item -LiteralPath $DurumDosya -Force }\n"
                 + "}\n";
             using (var p = GizliPowerShell(KodluKomut(komut)))
-                if (!p.WaitForExit(30000)) HataYaz("Önceki oturumdan kalanlar 30 saniyede temizlenemedi.");
+                if (!p.WaitForExit(30000))
+                    HataYaz(T("Önceki oturumdan kalanlar 30 saniyede temizlenemedi.", "The leftovers from the previous session could not be cleaned up within 30 seconds."));
         }
 
         // Panel açılınca ve 15 saniyede bir (Bekci): yönetim süreci ve sunucu çalışmıyorken okunabilir bir durum.json ya da bu
@@ -2487,7 +2632,9 @@ namespace SunucuPaneli
             try
             {
                 if (HostCalisiyor()) { sonTemizlikDamgasi = null; return; }
-                bool durum = File.Exists(DurumDosya) && DurumOku() != null;
+                var durumKaydi = File.Exists(DurumDosya) ? DurumOku() : null;
+                bool durum = durumKaydi != null;
+                bool guc = durum && GucDegisikligiVar(durumKaydi);
                 var playit = PlayitSurecleri();
                 if (!durum && playit.Count == 0) { sonTemizlikDamgasi = null; return; }
                 if (SahipsizSunucuSayisi() > 0) return;
@@ -2497,11 +2644,15 @@ namespace SunucuPaneli
                 EskiOturumuTemizle(true);
                 if (HostCalisiyor()) return;
                 var kalan = new List<string>();
-                if (durum && File.Exists(DurumDosya)) kalan.Add("güç ayarları geri yüklenemedi");
-                if (playit.Count > 0 && PlayitSurecleri().Count > 0) kalan.Add("playit aracı kapatılamadı");
+                if (durum && File.Exists(DurumDosya))
+                    kalan.Add(guc ? T("güç ayarları geri yüklenemedi", "the power settings could not be restored")
+                        : T("durum kaydı (durum.json) silinemedi", "the status file (durum.json) could not be removed"));
+                if (playit.Count > 0 && PlayitSurecleri().Count > 0) kalan.Add(T("playit aracı kapatılamadı", "the playit agent could not be stopped"));
                 HataYaz(kalan.Count == 0
-                    ? "Önceki oturumdan kalanlar temizlendi" + (durum ? " (güç ayarları eski haline döndürüldü)" : "") + (playit.Count > 0 ? " (playit aracı kapatıldı)" : "") + "."
-                    : "Önceki oturumdan kalanlar temizlenemedi: " + string.Join(", ", kalan) + ".");
+                    ? T("Önceki oturumdan kalanlar temizlendi", "Cleaned up the leftovers from the previous session")
+                        + (guc ? T(" (güç ayarları eski haline döndürüldü)", " (power settings restored)") : "")
+                        + (playit.Count > 0 ? T(" (playit aracı kapatıldı)", " (playit agent stopped)") : "") + "."
+                    : T("Önceki oturumdan kalanlar temizlenemedi: ", "Could not clean up the leftovers from the previous session: ") + string.Join(", ", kalan) + ".");
             }
             finally { Monitor.Exit(islemKilidi); }
         }
@@ -2514,9 +2665,10 @@ namespace SunucuPaneli
         {
             komut = (komut ?? "").Trim();
             if (komut.StartsWith("/")) komut = komut.Substring(1).Trim();
-            if (komut.Length == 0) return Sonuc(false, "Komut boş.");
-            if (komut.Length > 400 || komut.IndexOfAny(new[] { '\r', '\n' }) >= 0) return Sonuc(false, "Komut tek satır ve en fazla 400 karakter olmalı.");
-            if (komut.StartsWith("__")) return Sonuc(false, "Bu komut kullanılamaz.");
+            if (komut.Length == 0) return Sonuc(false, T("Komut boş.", "The command is empty."));
+            if (komut.Length > 400 || komut.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                return Sonuc(false, T("Komut tek satır ve en fazla 400 karakter olmalı.", "The command must be a single line of at most 400 characters."));
+            if (komut.StartsWith("__")) return Sonuc(false, T("Bu komut kullanılamaz.", "This command can't be used."));
             var kucuk = komut.ToLowerInvariant();
             if (kucuk == "stop" || kucuk == "kapat") return Kapat();
             var izin = IzinListesiKomutu.Match(kucuk);
@@ -2526,30 +2678,30 @@ namespace SunucuPaneli
                 g["acik"] = izin.Groups[1].Value == "on";
                 return IzinListesiAc(g);
             }
-            if (!HostCalisiyor()) return Sonuc(false, "Sunucu çalışmıyor.");
+            if (!HostCalisiyor()) return Sonuc(false, SunucuCalismiyor);
             KomutDosyasiYaz(komut);
-            return Sonuc(true, "Komut gönderildi.");
+            return Sonuc(true, T("Komut gönderildi.", "Command sent."));
         }
 
         static Dictionary<string, object> MesajGonder(string metin)
         {
             metin = (metin ?? "").Trim();
-            if (metin.Length == 0) return Sonuc(false, "Mesaj boş.");
-            if (metin.Length > 250) return Sonuc(false, "Mesaj en fazla 250 karakter olabilir.");
-            if (metin.IndexOfAny(new[] { '\r', '\n' }) >= 0) return Sonuc(false, "Mesaj tek satır olmalı.");
-            if (!SunucuHazir()) return Sonuc(false, "Sunucu çalışmıyor.");
+            if (metin.Length == 0) return Sonuc(false, T("Mesaj boş.", "The message is empty."));
+            if (metin.Length > 250) return Sonuc(false, T("Mesaj en fazla 250 karakter olabilir.", "The message can be at most 250 characters long."));
+            if (metin.IndexOfAny(new[] { '\r', '\n' }) >= 0) return Sonuc(false, T("Mesaj tek satır olmalı.", "The message must be a single line."));
+            if (!SunucuHazir()) return Sonuc(false, SunucuCalismiyor);
             var bagli = Dizi(DurumOku(), "OyuncuDetay");
-            if (bagli == null || bagli.Length == 0) return Sonuc(false, "Şu an bağlı oyuncu yok; mesaj gönderilmedi.");
-            KomutDosyasiYaz("tellraw @a {\"rawtext\":[{\"text\":\"" + JsonMetin("\u00a7e[Sunucu]\u00a7f " + metin) + "\"}]}");
-            return Sonuc(true, "Mesaj tüm oyunculara gönderildi.");
+            if (bagli == null || bagli.Length == 0) return Sonuc(false, T("Şu an bağlı oyuncu yok; mesaj gönderilmedi.", "No players are online right now; the message was not sent."));
+            KomutDosyasiYaz("tellraw @a {\"rawtext\":[{\"text\":\"" + JsonMetin("\u00a7e" + T("[Sunucu]", "[Server]") + "\u00a7f " + metin) + "\"}]}");
+            return Sonuc(true, T("Mesaj tüm oyunculara gönderildi.", "Message sent to all players."));
         }
 
         static Dictionary<string, object> OyuncuAt(string ad)
         {
-            if (string.IsNullOrWhiteSpace(ad) || ad.IndexOfAny(new[] { '"', '\\', '\r', '\n' }) >= 0) return Sonuc(false, "Geçersiz oyuncu adı.");
-            if (!SunucuHazir()) return Sonuc(false, "Sunucu çalışmıyor.");
+            if (string.IsNullOrWhiteSpace(ad) || ad.IndexOfAny(new[] { '"', '\\', '\r', '\n' }) >= 0) return Sonuc(false, GecersizOyuncuAdi);
+            if (!SunucuHazir()) return Sonuc(false, SunucuCalismiyor);
             KomutDosyasiYaz("kick \"" + ad + "\"");
-            return Sonuc(true, ad + " sunucudan çıkarıldı. İsterse yeniden girebilir.");
+            return Sonuc(true, T(ad + " sunucudan çıkarıldı. İsterse yeniden girebilir.", ad + " was kicked from the server. They can rejoin if they want."));
         }
 
         // Komutlarda tırnak içinde kullanılabilecek ad: boş değil; ", \ ve kontrol karakteri (satır sonu vb.) içermez.
@@ -2563,9 +2715,9 @@ namespace SunucuPaneli
         {
             var ad = (Str(g, "ad") ?? "").Trim();
             bool? yonetici = Mantiksal(Deger(g, "yonetici"));
-            if (!KomutAdiGecerli(ad)) return Sonuc(false, "Geçersiz oyuncu adı.");
-            if (!yonetici.HasValue) return Sonuc(false, "Geçersiz istek.");
-            if (!SunucuHazir()) return Sonuc(false, "Sunucu çalışmıyor.");
+            if (!KomutAdiGecerli(ad)) return Sonuc(false, GecersizOyuncuAdi);
+            if (!yonetici.HasValue) return Sonuc(false, GecersizIstek);
+            if (!SunucuHazir()) return Sonuc(false, SunucuCalismiyor);
             string bagliAd = null;
             var detay = Dizi(DurumOku(), "OyuncuDetay");
             if (detay != null)
@@ -2574,12 +2726,16 @@ namespace SunucuPaneli
                     var a = Str(o as Dictionary<string, object>, "Ad");
                     if (a != null && string.Equals(a, ad, StringComparison.OrdinalIgnoreCase)) { bagliAd = a; break; }
                 }
-            if (bagliAd == null) return Sonuc(false, ad + " şu an sunucuda değil. Yetki yalnızca bağlı oyunculara verilebilir ya da alınabilir.");
-            if (!KomutAdiGecerli(bagliAd)) return Sonuc(false, "Geçersiz oyuncu adı.");
+            if (bagliAd == null)
+                return Sonuc(false, T(ad + " şu an sunucuda değil. Yetki yalnızca bağlı oyunculara verilebilir ya da alınabilir.",
+                    ad + " is not on the server right now. Operator status can only be given to or taken from players who are online."));
+            if (!KomutAdiGecerli(bagliAd)) return Sonuc(false, GecersizOyuncuAdi);
             KomutDosyasiYaz((yonetici.Value ? "op \"" : "deop \"") + bagliAd + "\"");
-            if (!yonetici.Value) return Sonuc(true, bagliAd + " artık yönetici değil.");
-            if (AyarOku("allow-cheats") == "true") return Sonuc(true, bagliAd + " artık yönetici; oyunun içinden komut kullanabilir.");
-            return Sonuc(true, bagliAd + " artık yönetici. Oyunun içinden komut yazabilmesi için Sunucu ayarlarında 'Oyun içinden komut kullanılabilsin'i açıp sunucuyu yeniden başlatın.");
+            if (!yonetici.Value) return Sonuc(true, T(bagliAd + " artık yönetici değil.", bagliAd + " is no longer an operator."));
+            if (AyarOku("allow-cheats") == "true")
+                return Sonuc(true, T(bagliAd + " artık yönetici; oyunun içinden komut kullanabilir.", bagliAd + " is now an operator and can use commands in the game."));
+            return Sonuc(true, T(bagliAd + " artık yönetici. Oyunun içinden komut yazabilmesi için Sunucu ayarlarında 'Oyun içinden komut kullanılabilsin'i açıp sunucuyu yeniden başlatın.",
+                bagliAd + " is now an operator. To let them type commands in the game, turn on in-game commands (cheats) in the server settings and restart the server."));
         }
 
         static Dictionary<string, object> KonumIste()
@@ -2589,7 +2745,7 @@ namespace SunucuPaneli
                 if ((DateTime.UtcNow - sonKonumIstegi).TotalSeconds < 2.5) return Sonuc(true, "");
                 sonKonumIstegi = DateTime.UtcNow;
             }
-            if (!SunucuHazir()) return Sonuc(false, "Sunucu çalışmıyor.");
+            if (!SunucuHazir()) return Sonuc(false, SunucuCalismiyor);
             KomutDosyasiYaz("__KONUM__");
             return Sonuc(true, "");
         }
@@ -2707,8 +2863,8 @@ namespace SunucuPaneli
         {
             lock (islemKilidi)
             {
-                if (BakimSuruyor()) return Sonuc(false, "Yedek geri yükleniyor; bitince dünya değiştirebilirsiniz.");
-                if (!SunucuKapali() || GuncellemeSuruyor()) return Sonuc(false, "Dünya değiştirmek için önce sunucuyu kapatın.");
+                if (BakimSuruyor()) return Sonuc(false, T("Yedek geri yükleniyor; bitince dünya değiştirebilirsiniz.", "A backup is being restored; you can switch worlds when it finishes."));
+                if (!SunucuKapali() || GuncellemeSuruyor()) return Sonuc(false, T("Dünya değiştirmek için önce sunucuyu kapatın.", "Stop the server before switching worlds."));
                 // Gelen ad, worlds klasöründeki klasörlerle karşılaştırılır ve klasörün gerçek adı yazılır: Windows'un başka bir
                 // klasöre çözdüğü adlar ("...", ". .", "Dunya1." gibi) seçilemez.
                 DirectoryInfo bulunan = null;
@@ -2718,10 +2874,11 @@ namespace SunucuPaneli
                     bulunan = klasorler.FirstOrDefault(x => x.Name == klasor)
                         ?? klasorler.FirstOrDefault(x => string.Equals(x.Name, klasor, StringComparison.OrdinalIgnoreCase));
                 }
-                if (bulunan == null) return Sonuc(false, "Dünya bulunamadı.");
+                if (bulunan == null) return Sonuc(false, T("Dünya bulunamadı.", "World not found."));
                 klasor = bulunan.Name;
                 // Sondaki nokta ve boşluğu Windows yok sayar: böyle adlı bir klasör sunucuda başka bir klasör olarak açılırdı.
-                if (klasor.EndsWith(".") || klasor.EndsWith(" ")) return Sonuc(false, "Bu dünyanın klasör adı nokta ya da boşlukla bittiği için seçilemez.");
+                if (klasor.EndsWith(".") || klasor.EndsWith(" "))
+                    return Sonuc(false, T("Bu dünyanın klasör adı nokta ya da boşlukla bittiği için seçilemez.", "This world can't be selected because its folder name ends with a dot or a space."));
                 var a = DunyaAyarlariYazmakIcin();
                 AktifDunyaAyariniSakla(a);
                 var degis = new Dictionary<string, string>();
@@ -2729,7 +2886,8 @@ namespace SunucuPaneli
                 KayitliDunyaAyariniEkle(a, klasor, degis);
                 AyarYaz(degis);
                 JsonYaz(DunyaAyarDosya, a);
-                return Sonuc(true, "\"" + klasor + "\" seçildi. Sunucuyu başlattığınızda bu dünya açılır.");
+                return Sonuc(true, T("\"" + klasor + "\" seçildi. Sunucuyu başlattığınızda bu dünya açılır.",
+                    "\"" + klasor + "\" selected. This world opens the next time you start the server."));
             }
         }
 
@@ -2749,17 +2907,20 @@ namespace SunucuPaneli
         {
             lock (islemKilidi)
             {
-                if (BakimSuruyor()) return Sonuc(false, "Yedek geri yükleniyor; bitince yeni dünya oluşturabilirsiniz.");
-                if (!SunucuKapali() || GuncellemeSuruyor()) return Sonuc(false, "Yeni dünya için önce sunucuyu kapatın.");
+                if (BakimSuruyor()) return Sonuc(false, T("Yedek geri yükleniyor; bitince yeni dünya oluşturabilirsiniz.", "A backup is being restored; you can create a new world when it finishes."));
+                if (!SunucuKapali() || GuncellemeSuruyor()) return Sonuc(false, T("Yeni dünya için önce sunucuyu kapatın.", "Stop the server before creating a new world."));
                 var ad = Regex.Replace(Turkceden((Str(g, "ad") ?? "").Trim()), @"\s+", " ");
-                if (ad.Length == 0 || ad.Length > 40) return Sonuc(false, "Dünya adı 1 ile 40 karakter arasında olmalı.");
-                if (!Regex.IsMatch(ad, @"^[A-Za-z0-9 _\-]+$")) return Sonuc(false, "Dünya adında yalnızca harf, rakam, boşluk, - ve _ kullanın.");
-                if (Directory.Exists(Path.Combine(Dunyalar, ad))) return Sonuc(false, "Bu adda bir dünya zaten var; listeden seçebilirsiniz.");
+                if (ad.Length == 0 || ad.Length > 40) return Sonuc(false, T("Dünya adı 1 ile 40 karakter arasında olmalı.", "The world name must be 1 to 40 characters long."));
+                if (!Regex.IsMatch(ad, @"^[A-Za-z0-9 _\-]+$"))
+                    return Sonuc(false, T("Dünya adında yalnızca harf, rakam, boşluk, - ve _ kullanın.", "Use only letters, digits, spaces, - and _ in the world name."));
+                if (Directory.Exists(Path.Combine(Dunyalar, ad)))
+                    return Sonuc(false, T("Bu adda bir dünya zaten var; listeden seçebilirsiniz.", "A world with this name already exists; you can select it from the list."));
                 var tohum = (Str(g, "tohum") ?? "").Trim();
-                if (tohum.Length > 40 || tohum.IndexOfAny(new[] { '\r', '\n' }) >= 0) return Sonuc(false, "Tohum en fazla 40 karakter olmalı.");
+                if (tohum.Length > 40 || tohum.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                    return Sonuc(false, T("Tohum en fazla 40 karakter olmalı.", "The seed can be at most 40 characters long."));
                 var mod = Str(g, "mod") ?? "survival";
                 var zorluk = Str(g, "zorluk") ?? "easy";
-                if (!Modlar.Contains(mod) || !Zorluklar.Contains(zorluk)) return Sonuc(false, "Geçersiz oyun modu ya da zorluk.");
+                if (!Modlar.Contains(mod) || !Zorluklar.Contains(zorluk)) return Sonuc(false, T("Geçersiz oyun modu ya da zorluk.", "Invalid game mode or difficulty."));
                 var a = DunyaAyarlariYazmakIcin();
                 AktifDunyaAyariniSakla(a);
                 var degis = new Dictionary<string, string>();
@@ -2773,7 +2934,8 @@ namespace SunucuPaneli
                 d["zorluk"] = zorluk;
                 a[ad] = d;
                 JsonYaz(DunyaAyarDosya, a);
-                return Sonuc(true, "\"" + ad + "\" hazır. Sunucuyu başlattığınızda bu dünya sıfırdan oluşturulur; eski dünyalar silinmez.");
+                return Sonuc(true, T("\"" + ad + "\" hazır. Sunucuyu başlattığınızda bu dünya sıfırdan oluşturulur; eski dünyalar silinmez.",
+                    "\"" + ad + "\" is ready. The world is generated from scratch when you start the server; your other worlds are not deleted."));
             }
         }
 
@@ -2800,7 +2962,7 @@ namespace SunucuPaneli
         {
             int n;
             if (!int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n < min || n > max)
-                return ad + " " + min + " ile " + max + " arasında olmalı.";
+                return T(ad + " " + min + " ile " + max + " arasında olmalı.", ad + " must be between " + min + " and " + max + ".");
             v = n.ToString(CultureInfo.InvariantCulture);
             return null;
         }
@@ -2813,20 +2975,20 @@ namespace SunucuPaneli
             {
                 case "server-name":
                     v = Regex.Replace(v, @"\s+", " ");
-                    if (v.Length == 0 || v.Length > 50) return "Sunucu adı 1 ile 50 karakter arasında olmalı.";
-                    if (v.IndexOf(';') >= 0 || v.Any(char.IsControl)) return "Sunucu adında ; kullanılamaz.";
+                    if (v.Length == 0 || v.Length > 50) return T("Sunucu adı 1 ile 50 karakter arasında olmalı.", "The server name must be 1 to 50 characters long.");
+                    if (v.IndexOf(';') >= 0 || v.Any(char.IsControl)) return T("Sunucu adında ; kullanılamaz.", "The server name can't contain ;.");
                     return null;
-                case "gamemode": return Modlar.Contains(v) ? null : "Geçersiz oyun modu.";
-                case "difficulty": return Zorluklar.Contains(v) ? null : "Geçersiz zorluk.";
+                case "gamemode": return Modlar.Contains(v) ? null : T("Geçersiz oyun modu.", "Invalid game mode.");
+                case "difficulty": return Zorluklar.Contains(v) ? null : T("Geçersiz zorluk.", "Invalid difficulty.");
                 case "force-gamemode":
-                case "allow-cheats": return v == "true" || v == "false" ? null : "Geçersiz değer.";
-                case "default-player-permission-level": return Yetkiler.Contains(v) ? null : "Geçersiz yetki seviyesi.";
-                case "max-players": return SayiAraligi(ref v, 1, 30, "En fazla oyuncu");
-                case "view-distance": return SayiAraligi(ref v, 5, 32, "Görüş mesafesi");
-                case "tick-distance": return SayiAraligi(ref v, 4, 12, "Simülasyon mesafesi");
-                case "player-idle-timeout": return SayiAraligi(ref v, 0, 1440, "Boşta kalma süresi");
+                case "allow-cheats": return v == "true" || v == "false" ? null : GecersizDeger;
+                case "default-player-permission-level": return Yetkiler.Contains(v) ? null : T("Geçersiz yetki seviyesi.", "Invalid permission level.");
+                case "max-players": return SayiAraligi(ref v, 1, 30, T("En fazla oyuncu", "Max players"));
+                case "view-distance": return SayiAraligi(ref v, 5, 32, T("Görüş mesafesi", "View distance"));
+                case "tick-distance": return SayiAraligi(ref v, 4, 12, T("Simülasyon mesafesi", "Simulation distance"));
+                case "player-idle-timeout": return SayiAraligi(ref v, 0, 1440, T("Boşta kalma süresi", "Idle timeout"));
             }
-            return "\"" + k + "\" panelden değiştirilemez.";
+            return DegistirilemezAyar(k);
         }
 
         static Dictionary<string, object> AyarKaydet(Dictionary<string, object> g)
@@ -2836,9 +2998,9 @@ namespace SunucuPaneli
                 object o = null;
                 if (g != null) g.TryGetValue("degerler", out o);
                 var gelen = o as Dictionary<string, object>;
-                if (gelen == null || gelen.Count == 0) return Sonuc(false, "Değişiklik yok.");
-                if (GuncellemeSuruyor()) return Sonuc(false, "Güncelleme sürerken ayar değiştirilemez.");
-                if (BakimSuruyor()) return Sonuc(false, "Yedek geri yüklenirken ayar değiştirilemez.");
+                if (gelen == null || gelen.Count == 0) return Sonuc(false, DegisiklikYok);
+                if (GuncellemeSuruyor()) return Sonuc(false, T("Güncelleme sürerken ayar değiştirilemez.", "Settings can't be changed while an update is running."));
+                if (BakimSuruyor()) return Sonuc(false, T("Yedek geri yüklenirken ayar değiştirilemez.", "Settings can't be changed while a backup is being restored."));
                 var degis = new Dictionary<string, string>();
                 foreach (var kv in gelen)
                 {
@@ -2847,7 +3009,7 @@ namespace SunucuPaneli
                     if (hata != null) return Sonuc(false, hata);
                     if (AyarOku(kv.Key) != v) degis[kv.Key] = v;
                 }
-                if (degis.Count == 0) return Sonuc(true, "Ayarlar zaten böyle.");
+                if (degis.Count == 0) return Sonuc(true, T("Ayarlar zaten böyle.", "The settings are already like this."));
                 // Dünya ayarları önce okunur: okunamazsa (OkunamadiHatasi) hiçbir şey yazılmaz.
                 bool dunyaAyari = degis.ContainsKey("gamemode") || degis.ContainsKey("difficulty");
                 var a = dunyaAyari ? DunyaAyarlariYazmakIcin() : null;
@@ -2860,13 +3022,17 @@ namespace SunucuPaneli
                 bool calisiyor = SunucuHazir();
                 var anlik = new List<string>();
                 string z;
-                if (calisiyor && degis.TryGetValue("difficulty", out z)) { KomutDosyasiYaz("difficulty " + z); anlik.Add("zorluk"); }
-                if (calisiyor && degis.TryGetValue("gamemode", out z)) { KomutDosyasiYaz("defaultgamemode " + z); anlik.Add("yeni oyuncuların oyun modu"); }
+                if (calisiyor && degis.TryGetValue("difficulty", out z)) { KomutDosyasiYaz("difficulty " + z); anlik.Add(T("zorluk", "difficulty")); }
+                if (calisiyor && degis.TryGetValue("gamemode", out z))
+                {
+                    KomutDosyasiYaz("defaultgamemode " + z);
+                    anlik.Add(T("yeni oyuncuların oyun modu", "game mode for new players"));
+                }
                 bool yeniden = calisiyor && degis.Keys.Any(k => k != "difficulty" && k != "gamemode");
-                var mesaj = "Ayarlar kaydedildi.";
-                if (anlik.Count > 0) mesaj += " Hemen uygulandı: " + string.Join(", ", anlik) + ".";
-                if (yeniden) mesaj += " Diğer değişiklikler sunucu yeniden başlatılınca geçerli olur.";
-                if (!calisiyor) mesaj += " Sunucu açılınca geçerli olur.";
+                var mesaj = T("Ayarlar kaydedildi.", "Settings saved.");
+                if (anlik.Count > 0) mesaj += T(" Hemen uygulandı: ", " Applied right away: ") + string.Join(", ", anlik) + ".";
+                if (yeniden) mesaj += T(" Diğer değişiklikler sunucu yeniden başlatılınca geçerli olur.", " The other changes take effect when the server restarts.");
+                if (!calisiyor) mesaj += T(" Sunucu açılınca geçerli olur.", " They take effect when the server starts.");
                 var r = Sonuc(true, mesaj);
                 r["yenidenGerekli"] = yeniden;
                 return r;
@@ -2876,11 +3042,11 @@ namespace SunucuPaneli
         // Sunucuya "gamerule" gönderir ve kayıtta çıkan tek satırlık listeyi okur.
         static Dictionary<string, object> OyunKurallari()
         {
-            if (!SunucuHazir()) return Sonuc(false, "Sunucu çalışmıyor.");
+            if (!SunucuHazir()) return Sonuc(false, SunucuCalismiyor);
             lock (kuralKilidi)
             {
                 var yol = AktifLogYolu();
-                if (yol == null || !File.Exists(yol)) return Sonuc(false, "Sunucu kaydı bulunamadı.");
+                if (yol == null || !File.Exists(yol)) return Sonuc(false, T("Sunucu kaydı bulunamadı.", "The server log was not found."));
                 long bas = new FileInfo(yol).Length;
                 KomutDosyasiYaz("gamerule");
                 var bitis = DateTime.UtcNow.AddSeconds(5);
@@ -2895,7 +3061,8 @@ namespace SunucuPaneli
                     r["kurallar"] = k;
                     return r;
                 }
-                return Sonuc(false, "Oyun kuralları okunamadı; sunucu yanıt vermedi.");
+                return Sonuc(false, T("Oyun kuralları okunamadı; sunucu yanıt vermedi.", "Could not read the game rules; the server did not respond."));
+
             }
         }
 
@@ -2924,19 +3091,51 @@ namespace SunucuPaneli
 
         static readonly int[] OtoKapanmaSecenekleri = { 0, 30, 60, 90, 120, 180, 240 };   // dakika; 0 = kapalı
         const int VarsayilanOtoKapanma = 60;
-        const string VarsayilanHosgeldin = "Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.";
-        static readonly string[] YonetimAnahtarlari = { "OtoKapanmaDakika", "HosgeldinAcik", "HosgeldinMetni", "InternetAcik", "TelefonErisimi", "PinOzet" };
+        // Hoş geldin mesajının iki dildeki varsayılanı (ortak.ps1 $VarsayilanHosgeldin / $VarsayilanHosgeldinEn ile aynı).
+        // Kayıtlı metin yoksa, geçersizse ya da bu ikisinden biriyse ayardaki dilin varsayılanı kullanılır; kullanıcının
+        // kendi yazdığı metin olduğu gibi kalır.
+        const string VarsayilanHosgeldinTr = "Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.";
+        const string VarsayilanHosgeldinEn = "Welcome, {ad}! Players online: {sayi}.";
+        static readonly string[] YonetimAnahtarlari = {
+            "OtoKapanmaDakika", "HosgeldinAcik", "HosgeldinMetni", "InternetAcik", "TelefonErisimi", "PinOzet", "Dil", "GucPlaniDegistir"
+        };
+
+        static string VarsayilanHosgeldin(string dil) { return dil == "en" ? VarsayilanHosgeldinEn : VarsayilanHosgeldinTr; }
+
+        static bool VarsayilanHosgeldinMi(string m)
+        {
+            return string.Equals(m, VarsayilanHosgeldinTr, StringComparison.Ordinal) || string.Equals(m, VarsayilanHosgeldinEn, StringComparison.Ordinal);
+        }
+
+        // Yönetim ayarlarındaki dil ("tr" ya da "en"; Dil yoksa ya da geçersizse "tr").
+        static string AyarDili(Dictionary<string, object> a) { return Ceviri.DilDegeri(Deger(a, "Dil")); }
+
+        // GucPlaniDegistir: sunucu açılınca Yüksek performans planına geçilsin ve prizdeyken kapak kapatılınca uyunmasın mı
+        // (sunucu-host.ps1 uygular)? Yoksa ya da geçersizse kapalı.
+        static bool GucPlaniDegistirilsin(Dictionary<string, object> a)
+        {
+            var o = Deger(a, "GucPlaniDegistir");
+            return o is bool && (bool)o;
+        }
+
+        static string HosgeldinUzunlukHatasi
+        {
+            get { return T("Hoş geldin mesajı 1 ile 200 karakter arasında olmalı.", "The welcome message must be 1 to 200 characters long."); }
+        }
 
         // Geçersizse hata metni döner; geçerliyse null döner ve m temizlenmiş metni taşır.
         static string HosgeldinDogrula(ref string m)
         {
             m = (m ?? "").Trim();
-            if (m.Length == 0 || m.Length > 200) return "Hoş geldin mesajı 1 ile 200 karakter arasında olmalı.";
-            if (m.Any(char.IsControl)) return "Hoş geldin mesajı tek satır olmalı.";
+            if (m.Length == 0 || m.Length > 200) return HosgeldinUzunlukHatasi;
+            if (m.Any(char.IsControl)) return T("Hoş geldin mesajı tek satır olmalı.", "The welcome message must be a single line.");
             return null;
         }
 
         // Bilinen anahtarlar her zaman bulunur (eksik ya da geçersizse varsayılanla); dosyadaki diğer anahtarlar korunur.
+        // Dil ve GucPlaniDegistir ise yalnızca dosyada varsa bulunur (geçersizse "tr" ve false olarak düzeltilir); yoksa
+        // eklenmez ve "tr" / kapalı sayılır (bkz. AyarDili, GucPlaniDegistirilsin). Böylece panel, güncellenen eski bir
+        // kurulumda eksik GucPlaniDegistir'i kendiliğinden false yazmaz (kurulum güncellemesi o durumda true yazar).
         // Dosyayı değiştirenler oku-değiştir-yaz sırasında yonetimAyarKilidi'ni tutar ve YonetimAyarlariYazmakIcin'i kullanır.
         static Dictionary<string, object> YonetimAyarlari()
         {
@@ -2957,8 +3156,13 @@ namespace SunucuPaneli
             a["OtoKapanmaDakika"] = dk.HasValue && OtoKapanmaSecenekleri.Contains(dk.Value) ? dk.Value : VarsayilanOtoKapanma;
             object o = Deger(ham, "HosgeldinAcik");
             a["HosgeldinAcik"] = o is bool ? (bool)o : true;
+            o = Deger(ham, "Dil");
+            if (o != null) a["Dil"] = Ceviri.DilDegeri(o);
+            o = Deger(ham, "GucPlaniDegistir");
+            if (o != null) a["GucPlaniDegistir"] = o is bool && (bool)o;
             var metin = Deger(ham, "HosgeldinMetni") as string;
-            a["HosgeldinMetni"] = metin != null && HosgeldinDogrula(ref metin) == null ? metin : VarsayilanHosgeldin;
+            a["HosgeldinMetni"] = metin != null && HosgeldinDogrula(ref metin) == null && !VarsayilanHosgeldinMi(metin)
+                ? metin : VarsayilanHosgeldin(AyarDili(a));
             o = Deger(ham, "InternetAcik");
             a["InternetAcik"] = o is bool ? (bool)o : false;
             // Telefondan erişim yalnızca geçerli bir PIN özeti varken açık sayılır (PIN'in kendisi hiçbir yerde saklanmaz).
@@ -2973,14 +3177,17 @@ namespace SunucuPaneli
         }
 
         // Atomik yazar (önce .tmp, sonra değiştirme). ASCII dışı karakterler kaçırılır; PowerShell dosyayı hangi
-        // kodlamayla okursa okusun "Hoş geldin" gibi metinler bozulmaz.
+        // kodlamayla okursa okusun "Hoş geldin" gibi metinler bozulmaz. Yazılan dil panelde hemen geçerli olur.
         static void YonetimAyarYaz(Dictionary<string, object> a)
         {
             var s = new JavaScriptSerializer();
             s.MaxJsonLength = int.MaxValue;
             MetinYazTekrarla(YonetimAyarDosya, AsciiJson(s.Serialize(a)));
+            DilAyarla(AyarDili(a));
         }
 
+        // GET /api/yonetim. Dil ve güç planı ayarı hem panelin diğer anahtarları gibi (dil, gucPlaniDegistir) hem de ayar
+        // dosyasındaki adlarıyla (Dil, GucPlaniDegistir) verilir; POST ikisini de kabul eder.
         static Dictionary<string, object> YonetimBilgisi()
         {
             var a = YonetimAyarlari();
@@ -2989,6 +3196,12 @@ namespace SunucuPaneli
             d["hosgeldinAcik"] = a["HosgeldinAcik"];
             d["hosgeldinMetni"] = a["HosgeldinMetni"];
             d["internetAcik"] = a["InternetAcik"];
+            var dil = AyarDili(a);
+            bool guc = GucPlaniDegistirilsin(a);
+            d["dil"] = dil;
+            d["Dil"] = dil;
+            d["gucPlaniDegistir"] = guc;
+            d["GucPlaniDegistir"] = guc;
             var r = new Dictionary<string, object>();
             r["degerler"] = d;
             return r;
@@ -3000,8 +3213,11 @@ namespace SunucuPaneli
             lock (yonetimAyarKilidi)
             {
                 var gelen = Deger(g, "degerler") as Dictionary<string, object>;
-                if (gelen == null || gelen.Count == 0) return Sonuc(false, "Değişiklik yok.");
+                if (gelen == null || gelen.Count == 0) return Sonuc(false, DegisiklikYok);
                 var a = YonetimAyarlariYazmakIcin();
+                bool gucDegisti = false;
+                // Yalnızca güç planı ayarı gönderildiyse "birkaç saniye içinde" denmez (o ayar sonraki açılışta geçerli olur).
+                bool baskaAyar = gelen.Keys.Any(k => k != "gucPlaniDegistir" && k != "GucPlaniDegistir");
                 foreach (var kv in gelen)
                 {
                     switch (kv.Key)
@@ -3009,21 +3225,22 @@ namespace SunucuPaneli
                         case "otoKapanmaDakika":
                             {
                                 int? dk = TamSayi(kv.Value);
-                                if (!dk.HasValue || !OtoKapanmaSecenekleri.Contains(dk.Value)) return Sonuc(false, "Otomatik kapanma süresi geçersiz.");
+                                if (!dk.HasValue || !OtoKapanmaSecenekleri.Contains(dk.Value))
+                                    return Sonuc(false, T("Otomatik kapanma süresi geçersiz.", "Invalid automatic shutdown time."));
                                 a["OtoKapanmaDakika"] = dk.Value;
                                 break;
                             }
                         case "hosgeldinAcik":
                             {
                                 bool? acik = Mantiksal(kv.Value);
-                                if (!acik.HasValue) return Sonuc(false, "Geçersiz değer.");
+                                if (!acik.HasValue) return Sonuc(false, GecersizDeger);
                                 a["HosgeldinAcik"] = acik.Value;
                                 break;
                             }
                         case "hosgeldinMetni":
                             {
                                 var metin = kv.Value as string;
-                                var hata = metin == null ? "Hoş geldin mesajı 1 ile 200 karakter arasında olmalı." : HosgeldinDogrula(ref metin);
+                                var hata = metin == null ? HosgeldinUzunlukHatasi : HosgeldinDogrula(ref metin);
                                 if (hata != null) return Sonuc(false, hata);
                                 a["HosgeldinMetni"] = metin;
                                 break;
@@ -3033,15 +3250,38 @@ namespace SunucuPaneli
                                 // İnternetten katılım kendi bölümünden açılıp kapatılır; aynı değer gelirse yok sayılır.
                                 bool? acik = Mantiksal(kv.Value);
                                 if (acik.HasValue && acik.Value == (bool)a["InternetAcik"]) break;
-                                return Sonuc(false, "İnternetten katılım bu bölümden değiştirilemez.");
+                                return Sonuc(false, T("İnternetten katılım bu bölümden değiştirilemez.", "Online play can't be changed from this section."));
+                            }
+                        case "dil":
+                        case "Dil":
+                            {
+                                // Yalnızca "tr" ya da "en" (birebir).
+                                var dil = kv.Value as string;
+                                if (dil != "tr" && dil != "en") return Sonuc(false, T("Dil \"tr\" ya da \"en\" olmalı.", "The language must be \"tr\" or \"en\"."));
+                                a["Dil"] = dil;
+                                break;
+                            }
+                        case "gucPlaniDegistir":
+                        case "GucPlaniDegistir":
+                            {
+                                bool? acik = Mantiksal(kv.Value);
+                                if (!acik.HasValue) return Sonuc(false, GecersizDeger);
+                                if (acik.Value != GucPlaniDegistirilsin(a)) gucDegisti = true;
+                                a["GucPlaniDegistir"] = acik.Value;
+                                break;
                             }
                         default:
-                            return Sonuc(false, "\"" + kv.Key + "\" panelden değiştirilemez.");
+                            return Sonuc(false, DegistirilemezAyar(kv.Key));
                     }
                 }
-                YonetimAyarYaz(a);
-                var mesaj = "Kaydedildi.";
-                if (HostCalisiyor()) mesaj += " Sunucu birkaç saniye içinde yeni ayarı kullanır.";
+                YonetimAyarYaz(a);   // dil değiştiyse bundan sonraki metinler (bu yanıt dahil) yeni dilde
+                var mesaj = T("Kaydedildi.", "Saved.");
+                if (HostCalisiyor())
+                {
+                    if (baskaAyar) mesaj += T(" Sunucu birkaç saniye içinde yeni ayarı kullanır.", " The server picks up the new setting in a few seconds.");
+                    if (gucDegisti)
+                        mesaj += T(" Güç planı ayarı sunucunun bir sonraki açılışında geçerli olur.", " The power plan setting takes effect the next time the server starts.");
+                }
                 return Sonuc(true, mesaj);
             }
         }
@@ -3070,8 +3310,15 @@ namespace SunucuPaneli
         static string KurulumDosya { get { return Path.Combine(internetVeri, "kurulum.json"); } }
         static string IptalIsareti { get { return Path.Combine(internetVeri, "iptal"); } }
 
-        const string InternetMesgul = "Başka bir internet işlemi sürüyor.";
-        const string IzinListesiGerekli = "İnternetten katılım için önce 'İzinli oyuncular' listesini açın ve en az bir oyuncu ekleyin.";
+        static string InternetMesgul { get { return T("Başka bir internet işlemi sürüyor.", "Another online play operation is in progress."); } }
+        static string IzinListesiGerekli
+        {
+            get
+            {
+                return T("İnternetten katılım için önce 'İzinli oyuncular' listesini açın ve en az bir oyuncu ekleyin.",
+                    "To use online play, first turn on the allowlist and add at least one player.");
+            }
+        }
         static readonly TimeSpan InternetIlkKayitSiniri = TimeSpan.FromSeconds(10);
         static readonly TimeSpan SifirlamaSiniri = TimeSpan.FromSeconds(30);
 
@@ -3159,24 +3406,24 @@ namespace SunucuPaneli
         static Dictionary<string, object> InternetAyarla(Dictionary<string, object> g)
         {
             bool? acik = Mantiksal(Deger(g, "acik"));
-            if (!acik.HasValue) return Sonuc(false, "Geçersiz istek.");
+            if (!acik.HasValue) return Sonuc(false, GecersizIstek);
             lock (islemKilidi)
             {
                 if (!acik.Value)
                 {
                     InternetAyariniYaz(false);
-                    return Sonuc(true, "Kapatıldı.");
+                    return Sonuc(true, T("Kapatıldı.", "Turned off."));
                 }
                 if (InternetIslemiSuruyor()) return Sonuc(false, InternetMesgul);
-                if (!AracHazir() || !HesapVar()) return Sonuc(false, "Önce kurulum adımlarını tamamlayın.");
+                if (!AracHazir() || !HesapVar()) return Sonuc(false, T("Önce kurulum adımlarını tamamlayın.", "Complete the setup steps first."));
                 if (AyarOku("allow-list") != "true") return Sonuc(false, IzinListesiGerekli);
                 var liste = IzinListesiOku();
                 if (liste == null) return Sonuc(false, IzinOkunamadi);
                 if (!liste.Any(e => IzinAdi(e).Length > 0)) return Sonuc(false, IzinListesiGerekli);
                 InternetAyariniYaz(true);
                 return Sonuc(true, HostCalisiyor()
-                    ? "Açıldı. Adres birkaç saniye içinde burada görünür."
-                    : "Açıldı. Sunucu açılınca internetten katılım da başlar.");
+                    ? T("Açıldı. Adres birkaç saniye içinde burada görünür.", "Turned on. The address appears here in a few seconds.")
+                    : T("Açıldı. Sunucu açılınca internetten katılım da başlar.", "Turned on. Online play starts when the server starts."));
             }
         }
 
@@ -3184,7 +3431,7 @@ namespace SunucuPaneli
         static string InternetEngeli()
         {
             if (InternetIslemiSuruyor()) return InternetMesgul;
-            if (!File.Exists(InternetBetik)) return "İnternet betiği (internet.ps1) bulunamadı; uygulamayı yeniden kurun.";
+            if (!File.Exists(InternetBetik)) return T("İnternet betiği (internet.ps1) bulunamadı; uygulamayı yeniden kurun.", "The online play script (internet.ps1) was not found; reinstall the app.");
             return null;
         }
 
@@ -3239,7 +3486,7 @@ namespace SunucuPaneli
             catch (Exception e)
             {
                 HataYaz(e);
-                return Sonuc(false, "İnternet işlemi başlatılamadı.");
+                return Sonuc(false, T("İnternet işlemi başlatılamadı.", "The online play operation could not be started."));
             }
             ilkKayit = KurulumKaydiniBekle(s, baslangic, DateTime.UtcNow.Add(InternetIlkKayitSiniri), false);
             bool bitti;
@@ -3256,7 +3503,7 @@ namespace SunucuPaneli
             catch { }
             s.Dispose();
             if (kod == 3) return Sonuc(false, InternetMesgul);   // internet.ps1: kilit başka bir işlemde, hiçbir şey yazılmadı
-            return Sonuc(false, "İnternet işlemi başlatılamadı (çıkış kodu " + kod + ").");
+            return Sonuc(false, T("İnternet işlemi başlatılamadı (çıkış kodu " + kod + ").", "The online play operation could not be started (exit code " + kod + ")."));
         }
 
         // İndirme ve hesap bağlama arka planda sürer: betik başladıysa başlama mesajı döner (hemen başarıyla bitse de; sonuç,
@@ -3270,7 +3517,7 @@ namespace SunucuPaneli
             if (hata != null) return hata;
             p.Dispose();
             var asama = Internet.AsamaAdi(ilk);
-            if (asama == "hata" || asama == "iptal") return KurulumSonucu(ilk, null, "İnternet işlemi tamamlanamadı.");
+            if (asama == "hata" || asama == "iptal") return KurulumSonucu(ilk, null, T("İnternet işlemi tamamlanamadı.", "The online play operation could not be completed."));
             return Sonuc(true, baslamaMesaji);
         }
 
@@ -3281,7 +3528,7 @@ namespace SunucuPaneli
             {
                 var engel = InternetEngeli();
                 if (engel != null) return Sonuc(false, engel);
-                return KurulumBaslat("Indir", "İndirme başladı.");
+                return KurulumBaslat("Indir", T("İndirme başladı.", "Download started."));
             }
         }
 
@@ -3292,9 +3539,10 @@ namespace SunucuPaneli
             {
                 var engel = InternetEngeli();
                 if (engel != null) return Sonuc(false, engel);
-                if (!AracHazir()) return Sonuc(false, "Önce playit aracını indirin.");
-                if (HesapVar()) return Sonuc(false, "Bu bilgisayar zaten bir playit.gg hesabına bağlı. Önce bağlantıyı kaldırın.");
-                return KurulumBaslat("Bagla", "Hesap bağlama başladı.");
+                if (!AracHazir()) return Sonuc(false, T("Önce playit aracını indirin.", "Download the playit agent first."));
+                if (HesapVar())
+                    return Sonuc(false, T("Bu bilgisayar zaten bir playit.gg hesabına bağlı. Önce bağlantıyı kaldırın.", "This computer is already linked to a playit.gg account. Unlink it first."));
+                return KurulumBaslat("Bagla", T("Hesap bağlama başladı.", "Account linking started."));
             }
         }
 
@@ -3302,7 +3550,7 @@ namespace SunucuPaneli
         // döngüde bakar, işareti siler ve "iptal" ile biter.
         static Dictionary<string, object> InternetIptal()
         {
-            if (!InternetIslemiSuruyor()) return Sonuc(true, "Sürmekte olan bir internet işlemi yok.");
+            if (!InternetIslemiSuruyor()) return Sonuc(true, T("Sürmekte olan bir internet işlemi yok.", "No online play operation is in progress."));
             try
             {
                 Directory.CreateDirectory(internetVeri);
@@ -3311,9 +3559,9 @@ namespace SunucuPaneli
             catch (Exception e)
             {
                 HataYaz(e);
-                return Sonuc(false, "İptal edilemedi; yeniden deneyin.");
+                return Sonuc(false, T("İptal edilemedi; yeniden deneyin.", "Could not cancel; please try again."));
             }
-            return Sonuc(true, "İptal ediliyor…");
+            return Sonuc(true, T("İptal ediliyor…", "Cancelling…"));
         }
 
         // POST /api/internet/sifirla (yalnızca yerel): önce InternetAcik kapatılır, sonra internet.ps1 -Islem Sifirla çalışan
@@ -3338,15 +3586,18 @@ namespace SunucuPaneli
                 // İlk kayıt zaten sonuçsa hemen döner.
                 var k = KurulumKaydiniBekle(p, baslangic, bitis, true);
                 var asama = Internet.AsamaAdi(k);
-                if (asama != null && asama != "calisiyor") return KurulumSonucu(k, "Bağlantı kaldırıldı.", "Bağlantı kaldırılamadı.");
+                if (asama != null && asama != "calisiyor")
+                    return KurulumSonucu(k, T("Bağlantı kaldırıldı.", "Account unlinked."), T("Bağlantı kaldırılamadı.", "Could not unlink the account."));
                 bool bitti;
                 try { bitti = p.HasExited; }
                 catch { bitti = true; }
-                if (!bitti) return Sonuc(false, "Bağlantı kaldırma 30 saniyede bitmedi; işlem arka planda sürüyor olabilir.");
+                if (!bitti)
+                    return Sonuc(false, T("Bağlantı kaldırma 30 saniyede bitmedi; işlem arka planda sürüyor olabilir.",
+                        "Unlinking did not finish within 30 seconds; it may still be running in the background."));
                 int kod = -1;
                 try { kod = p.ExitCode; }
                 catch { }
-                return Sonuc(false, "Bağlantı kaldırılamadı (çıkış kodu " + kod + ").");
+                return Sonuc(false, T("Bağlantı kaldırılamadı (çıkış kodu " + kod + ").", "Could not unlink the account (exit code " + kod + ")."));
             }
         }
 
@@ -3356,9 +3607,9 @@ namespace SunucuPaneli
         {
             lock (islemKilidi)
             {
-                if (!HostCalisiyor()) return Sonuc(false, "Sunucu kapalı.");
+                if (!HostCalisiyor()) return Sonuc(false, T("Sunucu kapalı.", "The server is stopped."));
                 KomutDosyasiYaz("__INTERNET_YENIDEN__");
-                return Sonuc(true, "Yeniden deneniyor…");
+                return Sonuc(true, T("Yeniden deneniyor…", "Retrying…"));
             }
         }
 
@@ -3367,13 +3618,14 @@ namespace SunucuPaneli
         // uzar). Bu bilgisayardan (127.0.0.1) gelen istekler PIN istemez. Açmak için güvenlik duvarı kuralları gerekir (yoksa bir
         // kez yönetici izniyle oluşturulur). Açıkken panel kendiliğinden kapanmaz ve Windows açılışında arka planda başlar.
 
-        // GET /api/oturum
+        // GET /api/oturum (oturum gerekmez). dil: arayüz dili ("tr" ya da "en"); giriş ekranı da bu dilde gösterilir.
         static Dictionary<string, object> OturumBilgisi(Istek i)
         {
             var r = new Dictionary<string, object>();
             r["yerel"] = i.Yerel;
             r["girisGerekli"] = !i.Yerel && !OturumGecerli(i);
             r["telefonErisimi"] = telefonErisimi;
+            r["dil"] = Ceviri.Dil;
             return r;
         }
 
@@ -3402,21 +3654,21 @@ namespace SunucuPaneli
             var ayarlar = YonetimAyarlari();
             var ozet = ayarlar["PinOzet"] as string;
             if (!telefonErisimi || !(bool)ayarlar["TelefonErisimi"] || ozet == null)
-                return JsonYanit(Sonuc(false, "Telefondan erişim kapalı. Sunucu bilgisayarındaki panelden açılabilir."), 403);
+                return JsonYanit(Sonuc(false, TelefonErisimiKapali), 403);
             var pin = (Str(g, "pin") ?? "").Trim();
             lock (girisKilidi)
             {
                 var simdi = DateTime.UtcNow;
                 if (denemeSiniri.Engelli(i.UzakIP, simdi))
                 {
-                    var y = JsonYanit(Sonuc(false, "Çok fazla hatalı deneme. 10 dakika sonra yeniden deneyin."), 429);
+                    var y = JsonYanit(Sonuc(false, T("Çok fazla hatalı deneme. 10 dakika sonra yeniden deneyin.", "Too many wrong attempts. Try again in 10 minutes.")), 429);
                     y.EkBasliklar.Add("Retry-After: 600");
                     return y;
                 }
                 if (!Erisim.PinBicimiGecerli(pin) || !Erisim.PinDogrula(pin, ozet))
                 {
                     denemeSiniri.HataEkle(i.UzakIP, simdi);
-                    return JsonYanit(Sonuc(false, "PIN hatalı."));
+                    return JsonYanit(Sonuc(false, T("PIN hatalı.", "Wrong PIN.")));
                 }
                 denemeSiniri.Temizle(i.UzakIP);
             }
@@ -3425,12 +3677,17 @@ namespace SunucuPaneli
             i.Basliklar.TryGetValue("User-Agent", out tarayici);
             if (!OturumAc(Erisim.JetonOzeti(jeton), Erisim.CihazOzeti(tarayici), nesil))
             {
-                if (!telefonErisimi) return JsonYanit(Sonuc(false, "Telefondan erişim kapalı. Sunucu bilgisayarındaki panelden açılabilir."), 403);
-                return JsonYanit(Sonuc(false, "Oturum açılamadı; yeniden deneyin."));
+                if (!telefonErisimi) return JsonYanit(Sonuc(false, TelefonErisimiKapali), 403);
+                return JsonYanit(Sonuc(false, T("Oturum açılamadı; yeniden deneyin.", "Could not sign in; please try again.")));
             }
-            var yanit = JsonYanit(Sonuc(true, "Giriş yapıldı."));
+            var yanit = JsonYanit(Sonuc(true, T("Giriş yapıldı.", "Signed in.")));
             yanit.EkBasliklar.Add(Erisim.CerezBasligi(jeton));
             return yanit;
+        }
+
+        static string TelefonErisimiKapali
+        {
+            get { return T("Telefondan erişim kapalı. Sunucu bilgisayarındaki panelden açılabilir.", "Phone access is off. It can be turned on in the panel on the server computer."); }
         }
 
         // GET /api/telefon (yalnızca bu bilgisayardan)
@@ -3460,16 +3717,16 @@ namespace SunucuPaneli
             if (pinDegeri != null)
             {
                 pin = (Convert.ToString(pinDegeri, CultureInfo.InvariantCulture) ?? "").Trim();
-                if (!Erisim.PinBicimiGecerli(pin)) return Sonuc(false, "PIN 6 ile 10 arasında rakamdan oluşmalı.");
+                if (!Erisim.PinBicimiGecerli(pin)) return Sonuc(false, T("PIN 6 ile 10 arasında rakamdan oluşmalı.", "The PIN must be 6 to 10 digits."));
             }
             bool? acik = null;
             var acikDegeri = Deger(g, "acik");
             if (acikDegeri != null)
             {
                 acik = Mantiksal(acikDegeri);
-                if (!acik.HasValue) return Sonuc(false, "Geçersiz istek.");
+                if (!acik.HasValue) return Sonuc(false, GecersizIstek);
             }
-            if (pin == null && !acik.HasValue) return Sonuc(false, "Değişiklik yok.");
+            if (pin == null && !acik.HasValue) return Sonuc(false, DegisiklikYok);
             lock (telefonKilidi)
             {
                 string onEk = null;
@@ -3485,8 +3742,11 @@ namespace SunucuPaneli
                     }
                     pinKaydedildi = true;
                     oturumlarKaldi = !OturumlariKapat();
-                    onEk = oturumlarKaldi ? "PIN kaydedildi, ancak eski telefon oturumları kalıcı olarak kapatılamadı (oturumlar.json yazılamadı). " + OturumYazmaUyarisi
-                        : telefonErisimi ? "PIN kaydedildi; telefonlarda yeniden giriş yapılması gerekir." : "PIN kaydedildi.";
+                    onEk = oturumlarKaldi
+                        ? T("PIN kaydedildi, ancak eski telefon oturumları kalıcı olarak kapatılamadı (oturumlar.json yazılamadı). ",
+                            "PIN saved, but the old phone sessions could not be closed permanently (oturumlar.json could not be written). ") + OturumYazmaUyarisi
+                        : telefonErisimi ? T("PIN kaydedildi; telefonlarda yeniden giriş yapılması gerekir.", "PIN saved; phones need to sign in again.")
+                        : T("PIN kaydedildi.", "PIN saved.");
                 }
                 Dictionary<string, object> r;
                 try { r = !acik.HasValue ? Sonuc(true, onEk) : acik.Value ? TelefonuAc(onEk) : TelefonuKapat(onEk); }
@@ -3495,7 +3755,7 @@ namespace SunucuPaneli
                     // PIN kaydedildiyse sonraki adımın hatası da bu yanıtla bildirilir (pinKaydedildi ile); yoksa Isle'ye kalır.
                     if (!pinKaydedildi) throw;
                     HataYaz(e);
-                    r = Sonuc(false, Birlestir(onEk, e is OkunamadiHatasi ? e.Message : "Beklenmeyen hata: " + e.Message));
+                    r = Sonuc(false, Birlestir(onEk, e is OkunamadiHatasi ? e.Message : BeklenmeyenHata(e)));
                 }
                 // Arayüz PIN alanlarını buna göre boşaltır: PIN yazıldıysa sonraki adımlar başarısız olsa da true.
                 if (pinKaydedildi) r["pinKaydedildi"] = true;
@@ -3504,38 +3764,59 @@ namespace SunucuPaneli
             }
         }
 
-        const string OturumYazmaUyarisi = "Panel kaydetmeyi arka planda yeniden deniyor; o zamana kadar panel yeniden başlarsa eski oturumlar geri gelebilir.";
+        static string OturumYazmaUyarisi
+        {
+            get
+            {
+                return T("Panel kaydetmeyi arka planda yeniden deniyor; o zamana kadar panel yeniden başlarsa eski oturumlar geri gelebilir.",
+                    "The panel keeps trying to save in the background; if the panel restarts before then, the old sessions may come back.");
+            }
+        }
+
+        static string PinGerekli { get { return T("Önce bir PIN belirleyin (6-10 rakam).", "Set a PIN first (6-10 digits)."); } }
 
         // Sıra: PIN var mı → güvenlik duvarı kuralları (gerekirse UAC) → kaydet → ağa aç → Windows açılışı kısayolu.
         static Dictionary<string, object> TelefonuAc(string onEk)
         {
-            if (YonetimAyarlariYazmakIcin()["PinOzet"] == null) return Sonuc(false, Birlestir(onEk, "Önce bir PIN belirleyin (6-10 rakam)."));
+            if (YonetimAyarlariYazmakIcin()["PinOzet"] == null) return Sonuc(false, Birlestir(onEk, PinGerekli));
             if (!PanelKurallariVar(true))
             {
                 var hata = PanelKurallariniOlustur();
                 if (hata != null) return Sonuc(false, Birlestir(onEk, hata));
-                if (!PanelKurallariVar(true)) return Sonuc(false, Birlestir(onEk, "Güvenlik duvarı kuralları oluşturulamadı; telefondan erişim açılamadı."));
+                if (!PanelKurallariVar(true))
+                    return Sonuc(false, Birlestir(onEk, T("Güvenlik duvarı kuralları oluşturulamadı; telefondan erişim açılamadı.",
+                        "The firewall rules could not be created; phone access was not turned on.")));
             }
             TelefonAyariniYaz(true);
-            if (!telefonErisimi) return Sonuc(false, Birlestir(onEk, "Önce bir PIN belirleyin (6-10 rakam)."));
+            if (!telefonErisimi) return Sonuc(false, Birlestir(onEk, PinGerekli));
             var dinlemeHatasi = dinleyici != null ? dinleyici.Ayarla(true) : null;
             if (dinlemeHatasi != null)
             {
                 try { TelefonAyariniYaz(false); }
                 catch (Exception e) { HataYaz(e); telefonErisimi = false; }
-                return Sonuc(false, Birlestir(onEk, "Panel ağa açılamadı (" + Port + " numaralı bağlantı noktası): " + dinlemeHatasi));
+                return Sonuc(false, Birlestir(onEk, T("Panel ağa açılamadı (" + Port + " numaralı bağlantı noktası): ",
+                    "The panel could not open on the network (port " + Port + "): ") + dinlemeHatasi));
             }
             string kisayolHatasi = null;
             try { BaslangicKisayoluOlustur(); }
             catch (Exception e) { HataYaz(e); kisayolHatasi = e.Message; }
-            var mesaj = "Telefondan erişim açıldı.";
+            var mesaj = T("Telefondan erişim açıldı.", "Phone access is on.");
             mesaj += kisayolHatasi == null
-                ? " Panel artık arka planda açık kalır ve Windows açılınca kendiliğinden başlar."
-                : " Panel arka planda açık kalır, ancak Windows açılışı için kısayol oluşturulamadı (" + kisayolHatasi + ").";
+                ? T(" Panel artık arka planda açık kalır ve Windows açılınca kendiliğinden başlar.",
+                    " The panel now stays open in the background and starts automatically with Windows.")
+                : T(" Panel arka planda açık kalır, ancak Windows açılışı için kısayol oluşturulamadı (" + kisayolHatasi + ").",
+                    " The panel stays open in the background, but the Windows startup shortcut could not be created (" + kisayolHatasi + ").");
             var adresler = TelefonAdresleri();
-            if (adresler.Count == 0) mesaj += " Bilgisayarın yerel ağ adresi şu an bulunamadı; Wi-Fi'ye bağlanınca adres burada görünür.";
-            else if (adresler.Count == 1) mesaj += " Telefon bu bilgisayarla aynı Wi-Fi ağındayken tarayıcıda şu adresi açın: " + adresler[0];
-            else mesaj += " Telefon bu bilgisayarla aynı Wi-Fi ağındayken tarayıcıda şu adreslerden birini açın: " + string.Join(" ya da ", adresler);
+            if (adresler.Count == 0)
+                mesaj += T(" Bilgisayarın yerel ağ adresi şu an bulunamadı; Wi-Fi'ye bağlanınca adres burada görünür.",
+                    " This computer's local network address can't be found right now; it appears here once you connect to Wi-Fi.");
+            else if (adresler.Count == 1)
+                mesaj += T(" Telefon bu bilgisayarla aynı Wi-Fi ağındayken tarayıcıda şu adresi açın: ",
+                    " With the phone on the same Wi-Fi network as this computer, open this address in its browser: ") + adresler[0];
+            else
+                mesaj += T(" Telefon bu bilgisayarla aynı Wi-Fi ağındayken tarayıcıda şu adreslerden birini açın: ",
+                    " With the phone on the same Wi-Fi network as this computer, open one of these addresses in its browser: ")
+                    + string.Join(T(" ya da ", " or "), adresler);
             var r = Sonuc(true, Birlestir(onEk, mesaj));
             r["adresler"] = adresler;
             return r;
@@ -3554,13 +3835,16 @@ namespace SunucuPaneli
             try { BaslangicKisayoluSil(); }
             catch (Exception e) { HataYaz(e); kisayolHatasi = e.Message; }
             bool oturumlarKapandi = OturumlariKapat();
-            var mesaj = "Telefondan erişim kapatıldı; panel artık yalnızca bu bilgisayardan açılır. Telefon oturumları kapatıldı.";
-            if (dinlemeHatasi != null) mesaj += " (Panelin bağlantı noktası yeniden açılırken sorun oluştu; panel birkaç saniye içinde yeniden dener.)";
-            if (kisayolHatasi != null) mesaj += " (Windows açılış kısayolu silinemedi: " + kisayolHatasi + ")";
-            if (!oturumlarKapandi) mesaj += " (Oturumlar oturumlar.json'a kaydedilemedi; panel yeniden deniyor.)";
+            var mesaj = T("Telefondan erişim kapatıldı; panel artık yalnızca bu bilgisayardan açılır. Telefon oturumları kapatıldı.",
+                "Phone access is off; the panel now opens only on this computer. Phone sessions were closed.");
+            if (dinlemeHatasi != null)
+                mesaj += T(" (Panelin bağlantı noktası yeniden açılırken sorun oluştu; panel birkaç saniye içinde yeniden dener.)",
+                    " (There was a problem reopening the panel's port; the panel tries again in a few seconds.)");
+            if (kisayolHatasi != null) mesaj += T(" (Windows açılış kısayolu silinemedi: ", " (The Windows startup shortcut could not be deleted: ") + kisayolHatasi + ")";
+            if (!oturumlarKapandi) mesaj += T(" (Oturumlar oturumlar.json'a kaydedilemedi; panel yeniden deniyor.)", " (The sessions could not be saved to oturumlar.json; the panel keeps trying.)");
             if (kayitHatasi != null)
-                return Sonuc(false, Birlestir(onEk, "Telefondan erişim şimdilik kapatıldı, ancak ayar kaydedilemedi: " + kayitHatasi
-                    + " Panel yeniden başlarsa erişim yeniden açık olabilir."));
+                return Sonuc(false, Birlestir(onEk, T("Telefondan erişim şimdilik kapatıldı, ancak ayar kaydedilemedi: ", "Phone access is off for now, but the setting could not be saved: ")
+                    + kayitHatasi + T(" Panel yeniden başlarsa erişim yeniden açık olabilir.", " If the panel restarts, access may be on again.")));
             return Sonuc(true, Birlestir(onEk, mesaj));
         }
 
@@ -3568,8 +3852,9 @@ namespace SunucuPaneli
         static Dictionary<string, object> TelefonOturumlariniKapat()
         {
             if (!OturumlariKapat())
-                return Sonuc(false, "Telefon oturumları kapatıldı, ancak oturumlar.json yazılamadı. " + OturumYazmaUyarisi);
-            return Sonuc(true, "Telefon oturumları kapatıldı; telefonlarda yeniden PIN girilmesi gerekir.");
+                return Sonuc(false, T("Telefon oturumları kapatıldı, ancak oturumlar.json yazılamadı. ", "Phone sessions were closed, but oturumlar.json could not be written. ")
+                    + OturumYazmaUyarisi);
+            return Sonuc(true, T("Telefon oturumları kapatıldı; telefonlarda yeniden PIN girilmesi gerekir.", "Phone sessions were closed; phones need to enter the PIN again."));
         }
 
         // TelefonErisimi ayarını kaydeder (PIN yoksa açık kaydedilmez) ve bellekteki değeri günceller. Ayar dosyası okunamazsa
@@ -3768,13 +4053,14 @@ namespace SunucuPaneli
                     if (!p.WaitForExit(60000))
                     {
                         try { p.Kill(); } catch { }
-                        HataYaz("Güvenlik duvarı kuralları 60 saniyede okunamadı.");
+                        HataYaz(T("Güvenlik duvarı kuralları 60 saniyede okunamadı.", "The firewall rules could not be read within 60 seconds."));
                         return false;
                     }
                     var metin = cikti.Wait(5000) ? cikti.Result : null;
                     // Denetim sonuna kadar çalışmadıysa (HATA satırı ya da hiç çıktı yok) kural yok sayılır; nedeni günlüğe yazılır.
                     if (metin == null || !metin.Contains("BITTI"))
-                        HataYaz("Güvenlik duvarı kuralları okunamadı (çıkış kodu " + p.ExitCode + "): " + (metin ?? "").Trim());
+                        HataYaz(T("Güvenlik duvarı kuralları okunamadı (çıkış kodu " + p.ExitCode + "): ", "The firewall rules could not be read (exit code " + p.ExitCode + "): ")
+                            + (metin ?? "").Trim());
                     return Erisim.KuralCiktisiUygun(metin, Port);
                 }
             }
@@ -3823,14 +4109,15 @@ namespace SunucuPaneli
             try { p = Process.Start(psi); }
             catch (System.ComponentModel.Win32Exception e)
             {
-                if (e.NativeErrorCode == 1223) return "Bilgisayardaki izin penceresine 'Evet' demeden telefondan erişim açılamaz.";   // ERROR_CANCELLED
+                if (e.NativeErrorCode == 1223)   // ERROR_CANCELLED
+                    return T("Bilgisayardaki izin penceresine 'Evet' demeden telefondan erişim açılamaz.", "Phone access can't be turned on unless you answer 'Yes' in the permission prompt on the computer.");
                 HataYaz(e);
-                return "Güvenlik duvarı kuralları için yönetici izni istenemedi: " + e.Message;
+                return T("Güvenlik duvarı kuralları için yönetici izni istenemedi: ", "Could not ask for administrator permission for the firewall rules: ") + e.Message;
             }
             if (p == null) return null;
             using (p)
             {
-                if (!p.WaitForExit(120000)) return "Güvenlik duvarı kuralları 2 dakikada oluşturulamadı.";
+                if (!p.WaitForExit(120000)) return T("Güvenlik duvarı kuralları 2 dakikada oluşturulamadı.", "The firewall rules could not be created within 2 minutes.");
             }
             return null;
         }
@@ -3859,9 +4146,9 @@ namespace SunucuPaneli
 
         static void BaslangicKisayoluOlustur()
         {
-            if (baslangicKisayolu == null) throw new InvalidOperationException("Başlangıç klasörü bulunamadı.");
+            if (baslangicKisayolu == null) throw new InvalidOperationException(T("Başlangıç klasörü bulunamadı.", "The Startup folder was not found."));
             Erisim.KisayolOlustur(baslangicKisayolu, PanelExe, "--tarayici-yok", Yonetim,
-                "Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.", PanelExe + ",0");
+                T("Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.", "Bedrock Server Panel: runs in the background for phone access."), PanelExe + ",0");
         }
 
         static void BaslangicKisayoluSil()
@@ -3898,7 +4185,7 @@ namespace SunucuPaneli
                 var sonuc = kok.TryGetValue("result", out sonucNesnesi) ? sonucNesnesi as Dictionary<string, object> : kok;
                 linkler = Dizi(sonuc, "links");
             }
-            if (linkler == null) throw new Exception("Beklenmeyen yanıt biçimi.");
+            if (linkler == null) throw new Exception(T("Beklenmeyen yanıt biçimi.", "Unexpected response format."));
             var r = new Dictionary<string, string>();
             foreach (var o in linkler)
             {
@@ -3911,7 +4198,7 @@ namespace SunucuPaneli
                 if (tur == "serverBedrockWindows") r["kararli"] = m.Groups[1].Value;
                 else if (tur == "serverBedrockPreviewWindows") r["onizleme"] = m.Groups[1].Value;
             }
-            if (!r.ContainsKey("kararli")) throw new Exception("Windows sunucu sürümü bulunamadı.");
+            if (!r.ContainsKey("kararli")) throw new Exception(T("Windows sunucu sürümü bulunamadı.", "The Windows server version was not found."));
             return r;
         }
 
@@ -3949,7 +4236,7 @@ namespace SunucuPaneli
                     }
                     catch (Exception e)
                     {
-                        hata = "En son sürüm öğrenilemedi (internet bağlantısını kontrol edin): " + e.Message;
+                        hata = T("En son sürüm öğrenilemedi (internet bağlantısını kontrol edin): ", "Could not check for the latest version (check your internet connection): ") + e.Message;
                     }
                 }
             }
@@ -3982,14 +4269,14 @@ namespace SunucuPaneli
         {
             lock (islemKilidi)
             {
-                if (GuncellemeSuruyor()) return Sonuc(true, "Güncelleme zaten sürüyor.");
-                if (BakimSuruyor()) return Sonuc(false, "Yedek geri yükleniyor; bitince güncelleyebilirsiniz.");
-                if (!SunucuKapali()) return Sonuc(false, "Güncellemek için önce sunucuyu kapatın.");
-                if (!File.Exists(GuncelleBetik)) return Sonuc(false, "Güncelleme betiği bulunamadı.");
+                if (GuncellemeSuruyor()) return Sonuc(true, T("Güncelleme zaten sürüyor.", "An update is already running."));
+                if (BakimSuruyor()) return Sonuc(false, T("Yedek geri yükleniyor; bitince güncelleyebilirsiniz.", "A backup is being restored; you can update when it finishes."));
+                if (!SunucuKapali()) return Sonuc(false, T("Güncellemek için önce sunucuyu kapatın.", "Stop the server before updating."));
+                if (!File.Exists(GuncelleBetik)) return Sonuc(false, T("Güncelleme betiği bulunamadı.", "The update script was not found."));
                 using (GizliPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + GuncelleBetik + "\" -Panel")) { }
                 var bitis = DateTime.UtcNow.AddSeconds(10);
                 while (DateTime.UtcNow < bitis && !GuncellemeSuruyor()) Thread.Sleep(200);
-                return Sonuc(true, "Güncelleme başladı.");
+                return Sonuc(true, T("Güncelleme başladı.", "Update started."));
             }
         }
 
@@ -4099,21 +4386,21 @@ namespace SunucuPaneli
         // 15 dakikada yanıtlanmazsa bekleme arka planda sürer.
         static Dictionary<string, object> GeriYukle(string ad, string dunya)
         {
-            if (ad == null || !YedekAdiDeseni.IsMatch(ad)) return Sonuc(false, "Geçersiz yedek adı.");
-            if (!GeriYuklenebilirDunyaAdi(dunya)) return Sonuc(false, "Geçersiz dünya adı.");
+            if (ad == null || !YedekAdiDeseni.IsMatch(ad)) return Sonuc(false, T("Geçersiz yedek adı.", "Invalid backup name."));
+            if (!GeriYuklenebilirDunyaAdi(dunya)) return Sonuc(false, T("Geçersiz dünya adı.", "Invalid world name."));
             Process p = null;
             Task<string> cikti;
             string secilen;
             lock (islemKilidi)
             {
-                if (BakimSuruyor()) return Sonuc(false, "Bir geri yükleme zaten sürüyor.");
-                if (GuncellemeSuruyor()) return Sonuc(false, "Güncelleme sürüyor; bitince geri yükleyebilirsiniz.");
-                if (!SunucuKapali()) return Sonuc(false, "Geri yüklemek için önce sunucuyu kapatın.");
+                if (BakimSuruyor()) return Sonuc(false, T("Bir geri yükleme zaten sürüyor.", "A restore is already running."));
+                if (GuncellemeSuruyor()) return Sonuc(false, T("Güncelleme sürüyor; bitince geri yükleyebilirsiniz.", "An update is running; you can restore when it finishes."));
+                if (!SunucuKapali()) return Sonuc(false, T("Geri yüklemek için önce sunucuyu kapatın.", "Stop the server before restoring."));
                 var dosya = new FileInfo(Path.Combine(Yedekler, ad));
-                if (!dosya.Exists || !AltindaMi(dosya.FullName, Yedekler)) return Sonuc(false, "Yedek bulunamadı.");
+                if (!dosya.Exists || !AltindaMi(dosya.FullName, Yedekler)) return Sonuc(false, T("Yedek bulunamadı.", "Backup not found."));
                 secilen = YedekOzetiGetir(dosya).Dunyalar.FirstOrDefault(x => string.Equals(x, dunya, StringComparison.OrdinalIgnoreCase));
-                if (secilen == null) return Sonuc(false, "Bu yedekte \"" + dunya + "\" adlı dünya yok.");
-                if (!File.Exists(GeriYukleBetik)) return Sonuc(false, "Geri yükleme betiği (geri-yukle.ps1) bulunamadı.");
+                if (secilen == null) return Sonuc(false, T("Bu yedekte \"" + dunya + "\" adlı dünya yok.", "This backup has no world named \"" + dunya + "\"."));
+                if (!File.Exists(GeriYukleBetik)) return Sonuc(false, T("Geri yükleme betiği (geri-yukle.ps1) bulunamadı.", "The restore script (geri-yukle.ps1) was not found."));
                 // Betik level-name'i geri yüklenen dünyaya çevirir; o an seçili dünyanın oyun modu ve zorluğu önce saklanır
                 // (dünya değiştirmedeki gibi), geri dönüldüğünde kaybolmasın. Başka bir dünyaya geçiliyorsa o dünyanın kayıtlı
                 // oyun modu ve zorluğu (kaydı yoksa server.properties'teki değerler kalır) betiğe verilir; betik bunları
@@ -4167,7 +4454,8 @@ namespace SunucuPaneli
                         t.IsBackground = true;
                         t.Start();
                         devredildi = true;
-                        return Sonuc(false, "Geri yükleme 15 dakikada bitmedi; arka planda sürüyor olabilir. Bitince sunucuyu başlatabilirsiniz; ayrıntılar loglar klasöründeki geri-yukleme kaydında.");
+                        return Sonuc(false, T("Geri yükleme 15 dakikada bitmedi; arka planda sürüyor olabilir. Bitince sunucuyu başlatabilirsiniz; ayrıntılar loglar klasöründeki geri-yukleme kaydında.",
+                            "The restore did not finish within 15 minutes; it may still be running in the background. You can start the server when it finishes; details are in the geri-yukleme log in the loglar folder."));
                     }
                 }
                 return GeriYuklemeSonucu(p, CiktiMetni(cikti));
@@ -4213,7 +4501,7 @@ namespace SunucuPaneli
                     else if (cikisSuresi.Elapsed > TimeSpan.FromSeconds(30)) break;
                 }
                 var r = GeriYuklemeSonucu(p, CiktiMetni(cikti));
-                HataYaz("Süresi aşan geri yükleme bitti: " + Str(r, "mesaj"));
+                HataYaz(T("Süresi aşan geri yükleme bitti: ", "The restore that ran over time has finished: ") + Str(r, "mesaj"));
             }
             catch (Exception e) { HataYaz(e); }
             finally
@@ -4240,9 +4528,10 @@ namespace SunucuPaneli
             }
             var tamam = Deger(sonuc, "Tamam") as bool?;
             if (!tamam.HasValue)
-                return Sonuc(false, "Geri yükleme betiği sonuç bildirmedi (çıkış kodu " + kod + "). Ayrıntılar loglar klasöründeki geri-yukleme kaydında.");
+                return Sonuc(false, T("Geri yükleme betiği sonuç bildirmedi (çıkış kodu " + kod + "). Ayrıntılar loglar klasöründeki geri-yukleme kaydında.",
+                    "The restore script did not report a result (exit code " + kod + "). Details are in the geri-yukleme log in the loglar folder."));
             var mesaj = DegerMetni(sonuc, "Mesaj");
-            if (string.IsNullOrWhiteSpace(mesaj)) mesaj = tamam.Value ? "Dünya yedekten geri yüklendi." : "Geri yükleme yapılamadı.";
+            if (string.IsNullOrWhiteSpace(mesaj)) mesaj = tamam.Value ? T("Dünya yedekten geri yüklendi.", "The world was restored from the backup.") : T("Geri yükleme yapılamadı.", "The restore failed.");
             var r = Sonuc(tamam.Value, mesaj);
             r["guvenlikYedegi"] = DegerMetni(sonuc, "GuvenlikYedegi");
             return r;
@@ -4258,7 +4547,8 @@ namespace SunucuPaneli
                 case "loglar": yol = Loglar; break;
                 case "sunucu": yol = Kok; break;
             }
-            if (yol == null || !Directory.Exists(yol)) return Sonuc(false, "Klasör bulunamadı.");
+            if (yol == null || !Directory.Exists(yol)) return Sonuc(false, T("Klasör bulunamadı.", "Folder not found."));
+
             Process.Start("explorer.exe", "\"" + yol + "\"");
             return Sonuc(true, "");
         }

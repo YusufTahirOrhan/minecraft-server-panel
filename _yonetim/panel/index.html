@@ -3,26 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sunucu Paneli</title>
+<title data-i18n="sayfa.ad">Sunucu Paneli</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/ikon-180.png">
 <meta name="theme-color" content="#2e7d32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Sunucu Paneli">
+<meta name="apple-mobile-web-app-title" content="Sunucu Paneli" id="uygulamaAdi">
 <link rel="stylesheet" href="/panel.css">
 </head>
 <body>
 <div class="giris gizli" id="giris">
   <form class="giris-kutu" id="formGiris" novalidate>
     <img src="/favicon.svg" alt="" class="giris-logo">
-    <h1>Sunucu Paneli</h1>
-    <p class="giris-aciklama" id="girisAciklama">Bilgisayardaki panelde belirlenen PIN'i girin.</p>
+    <h1 data-i18n="sayfa.ad">Sunucu Paneli</h1>
+    <p class="giris-aciklama" id="girisAciklama" data-i18n="giris.kisa">Bilgisayardaki panelde belirlenen PIN'i girin.</p>
     <input id="girPin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="current-password" maxlength="10" required aria-label="PIN" aria-describedby="girisAciklama girisHata" placeholder="PIN">
     <p class="giris-hata" id="girisHata" role="alert"></p>
-    <button class="dugme birincil" id="btnGiris">Giriş</button>
-    <p class="not">PIN'i unuttuysanız bilgisayardaki panelde <b>Telefondan erişim</b> bölümünden yenisini belirleyin.</p>
+    <button class="dugme birincil" id="btnGiris" data-i18n="giris.dugme">Giriş</button>
+    <p class="not" data-i18n-zengin="giris.unuttum">PIN'i unuttuysanız bilgisayardaki panelde <b>Telefondan erişim</b> bölümünden yenisini belirleyin.</p>
   </form>
 </div>
 
@@ -30,14 +30,14 @@
   <div class="marka">
     <img src="/favicon.svg" alt="" class="logo">
     <div>
-      <h1>Minecraft Sunucusu</h1>
-      <div class="adres" id="ustAdres">Bağlanıyor…</div>
+      <h1 data-i18n="ust.baslik">Minecraft Sunucusu</h1>
+      <div class="adres" id="ustAdres" data-i18n="genel.baglaniyor">Bağlanıyor…</div>
     </div>
   </div>
   <div class="ust-sag">
-    <span class="rozet" id="rozet"><span class="nokta"></span><span id="rozetMetin">Bağlanıyor…</span></span>
-    <button class="dugme birincil" id="btnBaslat" disabled>Başlat</button>
-    <button class="dugme tehlike" id="btnKapat" disabled>Kapat</button>
+    <span class="rozet" id="rozet"><span class="nokta"></span><span id="rozetMetin" data-i18n="genel.baglaniyor">Bağlanıyor…</span></span>
+    <button class="dugme birincil" id="btnBaslat" disabled data-i18n="dugme.baslat">Başlat</button>
+    <button class="dugme tehlike" id="btnKapat" disabled data-i18n="dugme.kapat">Kapat</button>
   </div>
 </header>
 
@@ -45,172 +45,180 @@
 
 <main class="izgara">
   <section class="kart" id="kartDurum" aria-labelledby="bDurum">
-    <h2 id="bDurum">Durum</h2>
+    <h2 id="bDurum" data-i18n="durum.baslik">Durum</h2>
     <dl class="bilgiler">
-      <div><dt>Durum</dt><dd id="dDurum">—</dd></div>
-      <div><dt>Telefonlardan bağlanma adresi</dt><dd><span id="dAdres" class="mono">—</span> <button class="baglanti gizli" id="btnKopyala" title="Adresi panoya kopyala" aria-label="Bağlanma adresini kopyala">Kopyala</button><span class="alt" id="dPort"></span><span class="alt gizli" id="dDigerAdres"></span></dd></div>
-      <div><dt>Dünya</dt><dd id="dDunya">—</dd></div>
-      <div><dt>Oyuncular</dt><dd id="dOyuncu">—</dd></div>
-      <div><dt>Sunucu sürümü</dt><dd id="dSurum">—</dd></div>
-      <div><dt>İşlemci · bellek</dt><dd id="dKaynak">—</dd></div>
-      <div class="tam"><dt>Son kapanış</dt><dd id="dSonKapanis">—</dd></div>
+      <div><dt data-i18n="durum.baslik">Durum</dt><dd id="dDurum">—</dd></div>
+      <div><dt data-i18n="durum.adres">Telefonlardan bağlanma adresi</dt><dd><span id="dAdres" class="mono">—</span> <button class="baglanti gizli" id="btnKopyala" title="Adresi panoya kopyala" aria-label="Bağlanma adresini kopyala" data-i18n="genel.kopyala" data-i18n-title="genel.adresiKopyala" data-i18n-aria-label="durum.adresiKopyalaEtiket">Kopyala</button><span class="alt" id="dPort"></span><span class="alt gizli" id="dDigerAdres"></span></dd></div>
+      <div><dt data-i18n="durum.dunya">Dünya</dt><dd id="dDunya">—</dd></div>
+      <div><dt data-i18n="oyuncu.baslik">Oyuncular</dt><dd id="dOyuncu">—</dd></div>
+      <div><dt data-i18n="durum.surum">Sunucu sürümü</dt><dd id="dSurum">—</dd></div>
+      <div><dt data-i18n="durum.kaynak">İşlemci · bellek</dt><dd id="dKaynak">—</dd></div>
+      <div class="tam"><dt data-i18n="durum.sonKapanis">Son kapanış</dt><dd id="dSonKapanis">—</dd></div>
     </dl>
   </section>
 
   <section class="kart" id="kartOyuncular" aria-labelledby="bOyuncular">
-    <h2 id="bOyuncular">Oyuncular <span class="sayac" id="oyuncuSayac"></span></h2>
-    <h3>Şu an bağlı</h3>
+    <h2 id="bOyuncular"><span data-i18n="oyuncu.baslik">Oyuncular</span> <span class="sayac" id="oyuncuSayac"></span></h2>
+    <h3 data-i18n="oyuncu.bagli">Şu an bağlı</h3>
     <ul class="liste" id="bagliListe"></ul>
-    <h3>Bağlı olmayanlar</h3>
+    <h3 data-i18n="oyuncu.bagliOlmayan">Bağlı olmayanlar</h3>
     <ul class="liste" id="gecmisListe"></ul>
   </section>
 
   <section class="kart" id="kartKomutlar" aria-labelledby="bKomutlar">
-    <h2 id="bKomutlar">Hızlı komutlar</h2>
-    <p class="not ust-not gizli" id="komutBilgi">Sunucu çalışırken kullanılabilir.</p>
+    <h2 id="bKomutlar" data-i18n="komut.baslik">Hızlı komutlar</h2>
+    <p class="not ust-not gizli" id="komutBilgi" data-i18n="komut.calisirken">Sunucu çalışırken kullanılabilir.</p>
     <div class="hizli">
       <div>
-        <h3>Zaman</h3>
+        <h3 data-i18n="komut.zaman">Zaman</h3>
         <div class="dugme-satir">
-          <button type="button" class="dugme ikincil kucuk" data-komut="time set sunrise" data-bildirim="Zaman: sabah">Sabah</button>
-          <button type="button" class="dugme ikincil kucuk" data-komut="time set noon" data-bildirim="Zaman: öğle">Öğle</button>
-          <button type="button" class="dugme ikincil kucuk" data-komut="time set sunset" data-bildirim="Zaman: akşam">Akşam</button>
-          <button type="button" class="dugme ikincil kucuk" data-komut="time set midnight" data-bildirim="Zaman: gece">Gece</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="time set sunrise" data-bildirim="komut.zamanSabahBildirim" data-i18n="komut.zamanSabah">Sabah</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="time set noon" data-bildirim="komut.zamanOgleBildirim" data-i18n="komut.zamanOgle">Öğle</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="time set sunset" data-bildirim="komut.zamanAksamBildirim" data-i18n="komut.zamanAksam">Akşam</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="time set midnight" data-bildirim="komut.zamanGeceBildirim" data-i18n="komut.zamanGece">Gece</button>
         </div>
       </div>
       <div>
-        <h3>Hava</h3>
+        <h3 data-i18n="komut.hava">Hava</h3>
         <div class="dugme-satir">
-          <button type="button" class="dugme ikincil kucuk" data-komut="weather clear" data-bildirim="Hava açtı">Açık</button>
-          <button type="button" class="dugme ikincil kucuk" data-komut="weather rain" data-bildirim="Yağmur başladı">Yağmur</button>
-          <button type="button" class="dugme ikincil kucuk" data-komut="weather thunder" data-bildirim="Fırtına başladı">Fırtına</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="weather clear" data-bildirim="komut.havaAcikBildirim" data-i18n="komut.havaAcik">Açık</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="weather rain" data-bildirim="komut.havaYagmurBildirim" data-i18n="komut.havaYagmur">Yağmur</button>
+          <button type="button" class="dugme ikincil kucuk" data-komut="weather thunder" data-bildirim="komut.havaFirtinaBildirim" data-i18n="komut.havaFirtina">Fırtına</button>
         </div>
       </div>
       <div>
-        <h3>Zorluk</h3>
+        <h3 data-i18n="ayar.zorluk">Zorluk</h3>
         <div class="dugme-satir" id="hzZorluk">
-          <button type="button" class="dugme ikincil kucuk" data-zorluk="peaceful">Barışçıl</button>
-          <button type="button" class="dugme ikincil kucuk" data-zorluk="easy">Kolay</button>
-          <button type="button" class="dugme ikincil kucuk" data-zorluk="normal">Normal</button>
-          <button type="button" class="dugme ikincil kucuk" data-zorluk="hard">Zor</button>
+          <button type="button" class="dugme ikincil kucuk" data-zorluk="peaceful" data-i18n="zorluk.peaceful">Barışçıl</button>
+          <button type="button" class="dugme ikincil kucuk" data-zorluk="easy" data-i18n="zorluk.easy">Kolay</button>
+          <button type="button" class="dugme ikincil kucuk" data-zorluk="normal" data-i18n="zorluk.normal">Normal</button>
+          <button type="button" class="dugme ikincil kucuk" data-zorluk="hard" data-i18n="zorluk.hard">Zor</button>
         </div>
       </div>
       <div>
-        <h3>Herkes için</h3>
+        <h3 data-i18n="komut.herkes">Herkes için</h3>
         <div class="dugme-satir">
-          <button type="button" class="dugme ikincil kucuk" data-oyuncu data-komut="effect @a instant_health 1 4 true|effect @a saturation 1 10 true" data-bildirim="Herkes iyileştirildi ve doyuruldu">İyileştir ve doyur</button>
-          <button type="button" class="dugme ikincil kucuk" data-oyuncu data-komut="gamemode survival @a" data-bildirim="Herkes hayatta kalma modunda">Hayatta kalma moduna al</button>
+          <button type="button" class="dugme ikincil kucuk" data-oyuncu data-komut="effect @a instant_health 1 4 true|effect @a saturation 1 10 true" data-bildirim="komut.herkesIyilestiBildirim" data-i18n="oyuncu.iyilestir">İyileştir ve doyur</button>
+          <button type="button" class="dugme ikincil kucuk" data-oyuncu data-komut="gamemode survival @a" data-bildirim="komut.herkesHayattaBildirim" data-i18n="komut.herkesHayatta">Hayatta kalma moduna al</button>
         </div>
       </div>
     </div>
-    <h3 class="kural-baslik">Oyun kuralları <button type="button" class="baglanti" id="btnKuralYenile">Yenile</button></h3>
+    <h3 class="kural-baslik"><span data-i18n="kural.baslik">Oyun kuralları</span> <button type="button" class="baglanti" id="btnKuralYenile" data-i18n="genel.yenile">Yenile</button></h3>
     <ul class="liste sikisik kurallar" id="kuralListe"></ul>
-    <p class="not">Oyuncuya özel işlemler (ışınlama, oyun modu, iyileştirme) için Oyuncular bölümünde adın altındaki <b>İşlemler</b>'i açın.</p>
+    <p class="not" data-i18n-zengin="komut.oyuncuyaOzelNot">Oyuncuya özel işlemler (ışınlama, oyun modu, iyileştirme) için Oyuncular bölümünde adın altındaki <b>İşlemler</b>'i açın.</p>
   </section>
 
   <section class="kart" id="kartAyarlar" aria-labelledby="bAyarlar">
-    <h2 id="bAyarlar">Sunucu ayarları</h2>
+    <h2 id="bAyarlar" data-i18n="ayar.baslik">Sunucu ayarları</h2>
     <form id="formAyar" class="form ayar-form" novalidate>
-      <label class="tam">Sunucu adı (oyundaki listede görünen)<input name="server-name" maxlength="50" required></label>
-      <label>Yeni oyuncuların oyun modu
+      <label class="tam"><span data-i18n="ayar.sunucuAdi">Sunucu adı (oyundaki listede görünen)</span><input name="server-name" maxlength="50" required></label>
+      <label><span data-i18n="ayar.yeniMod">Yeni oyuncuların oyun modu</span>
         <select name="gamemode">
-          <option value="survival">Hayatta kalma</option>
-          <option value="creative">Yaratıcı</option>
-          <option value="adventure">Macera</option>
+          <option value="survival" data-i18n="mod.survival">Hayatta kalma</option>
+          <option value="creative" data-i18n="mod.creative">Yaratıcı</option>
+          <option value="adventure" data-i18n="mod.adventure">Macera</option>
         </select>
       </label>
-      <label>Zorluk
+      <label><span data-i18n="ayar.zorluk">Zorluk</span>
         <select name="difficulty">
-          <option value="peaceful">Barışçıl</option>
-          <option value="easy">Kolay</option>
-          <option value="normal">Normal</option>
-          <option value="hard">Zor</option>
+          <option value="peaceful" data-i18n="zorluk.peaceful">Barışçıl</option>
+          <option value="easy" data-i18n="zorluk.easy">Kolay</option>
+          <option value="normal" data-i18n="zorluk.normal">Normal</option>
+          <option value="hard" data-i18n="zorluk.hard">Zor</option>
         </select>
       </label>
-      <label>En fazla oyuncu<input name="max-players" type="number" min="1" max="30" required></label>
-      <label>Hareketsiz kalanı çıkar (dk, 0 = hiç)<input name="player-idle-timeout" type="number" min="0" max="1440" required></label>
-      <label>Görüş mesafesi (5–32)<input name="view-distance" type="number" min="5" max="32" required></label>
-      <label>Simülasyon mesafesi (4–12)<input name="tick-distance" type="number" min="4" max="12" required></label>
-      <label class="tam">Yeni oyuncuların yetkisi
+      <label><span data-i18n="ayar.enFazla">En fazla oyuncu</span><input name="max-players" type="number" min="1" max="30" required></label>
+      <label><span data-i18n="ayar.hareketsiz">Hareketsiz kalanı çıkar (dk, 0 = hiç)</span><input name="player-idle-timeout" type="number" min="0" max="1440" required></label>
+      <label><span data-i18n="ayar.gorus">Görüş mesafesi (5–32)</span><input name="view-distance" type="number" min="5" max="32" required></label>
+      <label><span data-i18n="ayar.simulasyon">Simülasyon mesafesi (4–12)</span><input name="tick-distance" type="number" min="4" max="12" required></label>
+      <label class="tam"><span data-i18n="ayar.yetki">Yeni oyuncuların yetkisi</span>
         <select name="default-player-permission-level">
-          <option value="visitor">Ziyaretçi (yalnızca gezer, blok kıramaz)</option>
-          <option value="member">Üye (normal oyuncu)</option>
-          <option value="operator">Yönetici (herkes komut kullanabilir)</option>
+          <option value="visitor" data-i18n="ayar.yetkiZiyaretci">Ziyaretçi (yalnızca gezer, blok kıramaz)</option>
+          <option value="member" data-i18n="ayar.yetkiUye">Üye (normal oyuncu)</option>
+          <option value="operator" data-i18n="ayar.yetkiYonetici">Yönetici (herkes komut kullanabilir)</option>
         </select>
       </label>
-      <label class="kutu tam"><input type="checkbox" name="force-gamemode"> Oyun modu her girişte herkese yeniden uygulansın</label>
-      <label class="kutu tam"><input type="checkbox" name="allow-cheats"> Oyun içinden komut kullanılabilsin (hileler)</label>
+      <label class="kutu tam"><input type="checkbox" name="force-gamemode"> <span data-i18n="ayar.modZorla">Oyun modu her girişte herkese yeniden uygulansın</span></label>
+      <label class="kutu tam"><input type="checkbox" name="allow-cheats"> <span data-i18n="ayar.hileler">Oyun içinden komut kullanılabilsin (hileler)</span></label>
       <div class="tam dugme-satir">
-        <button class="dugme birincil" id="btnAyarKaydet" disabled>Kaydet</button>
-        <button type="button" class="dugme ikincil" id="btnAyarGeriAl" disabled>Geri al</button>
+        <button class="dugme birincil" id="btnAyarKaydet" disabled data-i18n="genel.kaydet">Kaydet</button>
+        <button type="button" class="dugme ikincil" id="btnAyarGeriAl" disabled data-i18n="genel.geriAl">Geri al</button>
       </div>
-      <p class="not">Zorluk ve yeni oyuncuların oyun modu hemen uygulanır. Diğerleri sunucu yeniden başlatılınca geçerli olur. Görüş mesafesini yükseltmek bilgisayarı yorar; 10 oyuncu için 10–12 iyidir.</p>
+      <p class="not" data-i18n="ayar.not">Zorluk ve yeni oyuncuların oyun modu hemen uygulanır. Diğerleri sunucu yeniden başlatılınca geçerli olur. Görüş mesafesini yükseltmek bilgisayarı yorar; 10 oyuncu için 10–12 iyidir.</p>
     </form>
 
     <details class="bolum" id="yonetimBolum">
-      <summary>Yönetim <span class="ozet" id="yonetimOzet"></span></summary>
+      <summary><span data-i18n="yonetim.baslik">Yönetim</span> <span class="ozet" id="yonetimOzet"></span></summary>
       <form id="formYonetim" class="form" novalidate>
-        <label class="tam">Kimse yokken otomatik kapat
-          <select name="otoKapanmaDakika">
-            <option value="0">Kapalı</option>
-            <option value="30">30 dk</option>
-            <option value="60" selected>1 saat</option>
-            <option value="90">1,5 saat</option>
-            <option value="120">2 saat</option>
-            <option value="180">3 saat</option>
-            <option value="240">4 saat</option>
+        <label class="tam gizli" id="satirDil"><span data-i18n="yonetim.dil">Dil (Language)</span>
+          <select name="Dil" id="secDil">
+            <option value="tr" lang="tr">Türkçe</option>
+            <option value="en" lang="en">English</option>
           </select>
         </label>
-        <p class="not">Süre, son oyuncu çıkınca ya da sunucu açılınca başlar. Kapanırken dünya kaydedilir ve yedek alınır; tam o sırada biri girerse kapanma iptal edilir.</p>
-        <label class="kutu tam"><input type="checkbox" name="hosgeldinAcik" checked> Girenlere hoş geldin mesajı</label>
-        <label class="tam">Mesaj metni (en fazla 200 karakter)<input name="hosgeldinMetni" maxlength="200" required autocomplete="off" placeholder="örn. Hoş geldin {ad}!"></label>
-        <p class="not"><b>{ad}</b> yerine girenin adı, <b>{sayi}</b> yerine o an sunucudaki kişi sayısı yazılır. Mesajı yalnızca giren oyuncu görür.</p>
+        <label class="tam"><span data-i18n="yonetim.otoKapat">Kimse yokken otomatik kapat</span>
+          <select name="otoKapanmaDakika">
+            <option value="0" data-i18n="genel.kapali">Kapalı</option>
+            <option value="30" data-i18n="yonetim.dk30">30 dk</option>
+            <option value="60" selected data-i18n="yonetim.dk60">1 saat</option>
+            <option value="90" data-i18n="yonetim.dk90">1,5 saat</option>
+            <option value="120" data-i18n="yonetim.dk120">2 saat</option>
+            <option value="180" data-i18n="yonetim.dk180">3 saat</option>
+            <option value="240" data-i18n="yonetim.dk240">4 saat</option>
+          </select>
+        </label>
+        <p class="not" data-i18n="yonetim.otoKapatNot">Süre, son oyuncu çıkınca ya da sunucu açılınca başlar. Kapanırken dünya kaydedilir ve yedek alınır; tam o sırada biri girerse kapanma iptal edilir.</p>
+        <label class="kutu tam gizli" id="satirGuc"><input type="checkbox" name="GucPlaniDegistir"> <span data-i18n="yonetim.guc">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
+        <p class="not gizli" id="notGuc" data-i18n="yonetim.gucNot">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
+        <label class="kutu tam"><input type="checkbox" name="hosgeldinAcik" checked> <span data-i18n="yonetim.hosgeldin">Girenlere hoş geldin mesajı</span></label>
+        <label class="tam"><span data-i18n="yonetim.hosgeldinMetni">Mesaj metni (en fazla 200 karakter)</span><input name="hosgeldinMetni" maxlength="200" required autocomplete="off" placeholder="örn. Hoş geldin {ad}!" data-i18n-placeholder="yonetim.hosgeldinOrnek"></label>
+        <p class="not" data-i18n-zengin="yonetim.hosgeldinNot"><b>{ad}</b> yerine girenin adı, <b>{sayi}</b> yerine o an sunucudaki kişi sayısı yazılır. Mesajı yalnızca giren oyuncu görür.</p>
         <div class="tam dugme-satir">
-          <button class="dugme birincil" id="btnYonetimKaydet" disabled>Kaydet</button>
-          <button type="button" class="dugme ikincil" id="btnYonetimGeriAl" disabled>Geri al</button>
+          <button class="dugme birincil" id="btnYonetimKaydet" disabled data-i18n="genel.kaydet">Kaydet</button>
+          <button type="button" class="dugme ikincil" id="btnYonetimGeriAl" disabled data-i18n="genel.geriAl">Geri al</button>
         </div>
       </form>
     </details>
   </section>
 
   <section class="kart" id="kartIzinler" aria-labelledby="bIzinler">
-    <h2 id="bIzinler">İzinli oyuncular <span class="sayac" id="izinSayac"></span></h2>
+    <h2 id="bIzinler"><span data-i18n="izin.baslik">İzinli oyuncular</span> <span class="sayac" id="izinSayac"></span></h2>
     <label class="anahtar-satir">
       <input type="checkbox" class="anahtar" id="izinAcik" role="switch" disabled>
-      <span>Yalnızca listedekiler girebilsin<span class="alt" id="izinDurum"></span></span>
+      <span><span data-i18n="izin.anahtar">Yalnızca listedekiler girebilsin</span><span class="alt" id="izinDurum"></span></span>
     </label>
-    <p class="not">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. İnternetten katılım için bu ayarın açık olması gerekir. Ad, oyuncunun oyunda görünen Xbox adıyla (gamertag) aynı olmalı.</p>
-    <h3>Listedekiler</h3>
+    <p class="not" data-i18n="izin.not">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. İnternetten katılım için bu ayarın açık olması gerekir. Ad, oyuncunun oyunda görünen Xbox adıyla (gamertag) aynı olmalı.</p>
+    <h3 data-i18n="izin.listedekiler">Listedekiler</h3>
     <ul class="liste izin-liste" id="izinListe"></ul>
     <form class="satir izin-ekle" id="formIzin">
-      <input id="girIzin" placeholder="Xbox oyuncu adı (gamertag)" autocomplete="off" spellcheck="false" maxlength="32" aria-label="Listeye eklenecek oyuncu adı">
-      <button class="dugme ikincil">Ekle</button>
+      <input id="girIzin" placeholder="Xbox oyuncu adı (gamertag)" autocomplete="off" spellcheck="false" maxlength="32" aria-label="Listeye eklenecek oyuncu adı" data-i18n-placeholder="izin.girisYer" data-i18n-aria-label="izin.girisEtiket">
+      <button class="dugme ikincil" data-i18n="izin.ekle">Ekle</button>
     </form>
     <div class="gizli" id="izinBilinenKutu">
-      <h3 class="satir-baslik">Tanınan oyuncular <button type="button" class="baglanti" id="btnHepsiniEkle">Hepsini ekle</button></h3>
+      <h3 class="satir-baslik"><span data-i18n="izin.taninan">Tanınan oyuncular</span> <button type="button" class="baglanti" id="btnHepsiniEkle" data-i18n="izin.hepsiniEkle">Hepsini ekle</button></h3>
       <div class="cipler" id="bilinenListe"></div>
     </div>
   </section>
 
   <section class="kart" id="kartInternet" aria-labelledby="bInternet">
-    <h2><span id="bInternet">İnternetten katılım (playit.gg)</span> <span class="rozet ufak" id="internetRozet" data-durum="kapali"><span class="nokta"></span><span id="internetRozetMetin">Kapalı</span></span></h2>
-    <p class="not ust-not">Farklı ağdaki arkadaşlarınız (mobil veri, kendi evleri) da katılabilir. Ücretsiz playit.gg hizmetiyle çalışır; modeminizde ayar gerekmez. İsteğe bağlıdır; kapalıyken hiçbir şey çalışmaz.</p>
+    <h2><span id="bInternet" data-i18n="internet.baslik">İnternetten katılım (playit.gg)</span> <span class="rozet ufak" id="internetRozet" data-durum="kapali"><span class="nokta"></span><span id="internetRozetMetin" data-i18n="internet.durum.kapali">Kapalı</span></span></h2>
+    <p class="not ust-not" data-i18n="internet.not">Farklı ağdaki arkadaşlarınız (mobil veri, kendi evleri) da katılabilir. Ücretsiz playit.gg hizmetiyle çalışır; modeminizde ayar gerekmez. İsteğe bağlıdır; kapalıyken hiçbir şey çalışmaz.</p>
     <div class="kosul" id="internetKosul">
-      <span id="internetKosulMetin">İzin listesi okunuyor…</span>
-      <button type="button" class="dugme ikincil kucuk gizli" id="btnIzinlereGit">İzin listesine git</button>
+      <span id="internetKosulMetin" data-i18n="internet.kosulOkunuyor">İzin listesi okunuyor…</span>
+      <button type="button" class="dugme ikincil kucuk gizli" id="btnIzinlereGit" data-i18n="internet.izinlereGit">İzin listesine git</button>
     </div>
     <ol class="adimlar">
       <li data-yerel>
         <span class="adim-no" id="aracNo" aria-hidden="true">1</span>
         <div class="adim-govde">
           <div class="adim-ust">
-            <span class="adim-baslik" id="aracBaslik">playit aracını indir</span>
-            <button type="button" class="dugme birincil kucuk" id="btnAracIndir" disabled>İndir</button>
+            <span class="adim-baslik" id="aracBaslik" data-i18n="internet.aracIndirBaslik">playit aracını indir</span>
+            <button type="button" class="dugme birincil kucuk" id="btnAracIndir" disabled data-i18n="internet.indir">İndir</button>
           </div>
-          <p class="not" id="aracAciklama">GitHub'dan playit'in resmî, imzalı aracı (playitd <span id="aracSurum">2.1.0</span>, <span id="aracBoyut">7,5 MB</span>) indirilir; dosya özeti ve imzası doğrulanır.</p>
+          <p class="not" id="aracAciklama"><span data-i18n="internet.aracAciklamaBas">GitHub'dan playit'in resmî, imzalı aracı (playitd </span><span id="aracSurum">2.1.0</span>, <span id="aracBoyut" data-i18n="internet.aracBoyut">7,5 MB</span><span data-i18n="internet.aracAciklamaSon">) indirilir; dosya özeti ve imzası doğrulanır.</span></p>
           <div class="adim-ilerleme gizli" id="aracIlerleme">
-            <div class="ilerleme-ust"><span id="aracAdim">Başlatılıyor…</span><button type="button" class="baglanti" id="btnAracIptal">İptal</button></div>
-            <progress max="100" id="aracCubuk" aria-label="playit aracının indirilme ilerlemesi"></progress>
+            <div class="ilerleme-ust"><span id="aracAdim" data-i18n="genel.baslatiliyor">Başlatılıyor…</span><button type="button" class="baglanti" id="btnAracIptal" data-i18n="genel.iptal">İptal</button></div>
+            <progress max="100" id="aracCubuk" aria-label="playit aracının indirilme ilerlemesi" data-i18n-aria-label="internet.indirmeIlerleme"></progress>
           </div>
           <p class="mesaj hata gizli" id="aracSonuc"></p>
         </div>
@@ -219,18 +227,18 @@
         <span class="adim-no" id="hesapNo" aria-hidden="true">2</span>
         <div class="adim-govde">
           <div class="adim-ust">
-            <span class="adim-baslik" id="hesapBaslik">playit.gg hesabına bağla</span>
-            <button type="button" class="dugme birincil kucuk" id="btnHesapBagla" disabled>Bağla</button>
-            <button type="button" class="dugme ikincil kucuk gizli" id="btnBaglantiKaldir">Bağlantıyı kaldır</button>
+            <span class="adim-baslik" id="hesapBaslik" data-i18n="internet.hesapBagla">playit.gg hesabına bağla</span>
+            <button type="button" class="dugme birincil kucuk" id="btnHesapBagla" disabled data-i18n="internet.bagla">Bağla</button>
+            <button type="button" class="dugme ikincil kucuk gizli" id="btnBaglantiKaldir" data-i18n="internet.baglantiKaldir">Bağlantıyı kaldır</button>
           </div>
-          <p class="not" id="hesapAciklama">Ücretsiz bir playit.gg hesabı gerekir; onayı tarayıcıda siz verirsiniz.</p>
+          <p class="not" id="hesapAciklama" data-i18n="internet.hesapAciklama">Ücretsiz bir playit.gg hesabı gerekir; onayı tarayıcıda siz verirsiniz.</p>
           <div class="talep gizli" id="hesapTalep">
-            <p>Açılan sayfada playit.gg'ye giriş yapın (hesabınız yoksa ücretsiz oluşturun) ve bu bilgisayarı onaylayın. Bu bağlantıyı kimseyle paylaşmayın.</p>
+            <p data-i18n="internet.talepNot">Açılan sayfada playit.gg'ye giriş yapın (hesabınız yoksa ücretsiz oluşturun) ve bu bilgisayarı onaylayın. Bu bağlantıyı kimseyle paylaşmayın.</p>
             <span class="buyuk-adres mono talep-baglanti gizli" id="hesapBaglanti"></span>
             <div class="dugme-satir">
-              <button type="button" class="dugme birincil kucuk" id="btnTalepAc" disabled>Aç</button>
-              <button type="button" class="dugme ikincil kucuk" id="btnTalepKopyala" aria-label="Hesap bağlama bağlantısını kopyala" disabled>Kopyala</button>
-              <button type="button" class="dugme ikincil kucuk" id="btnTalepIptal" disabled>İptal</button>
+              <button type="button" class="dugme birincil kucuk" id="btnTalepAc" disabled data-i18n="genel.ac">Aç</button>
+              <button type="button" class="dugme ikincil kucuk" id="btnTalepKopyala" aria-label="Hesap bağlama bağlantısını kopyala" disabled data-i18n="genel.kopyala" data-i18n-aria-label="internet.talepKopyalaEtiket">Kopyala</button>
+              <button type="button" class="dugme ikincil kucuk" id="btnTalepIptal" disabled data-i18n="genel.iptal">İptal</button>
             </div>
             <p class="talep-adim" id="hesapAdim" aria-live="polite"></p>
           </div>
@@ -241,108 +249,108 @@
         <span class="adim-no" aria-hidden="true" data-yerel>3</span>
         <label class="anahtar-satir">
           <input type="checkbox" class="anahtar" id="internetAcik" role="switch" disabled>
-          <span>İnternetten katılım<span class="alt" id="internetDurum"></span></span>
+          <span><span data-i18n="internet.anahtar">İnternetten katılım</span><span class="alt" id="internetDurum"></span></span>
         </label>
       </li>
     </ol>
     <div class="internet-adres gizli" id="internetAdresKutu">
       <dl>
-        <div><dt>Sunucu adresi</dt><dd><span class="buyuk-adres mono" id="internetAdres"></span><button type="button" class="dugme ikincil kucuk" id="btnAdresKopyala" aria-label="Sunucu adresini kopyala">Kopyala</button></dd></div>
-        <div><dt>Bağlantı noktası</dt><dd><span class="buyuk-adres mono" id="internetPort">19132</span><button type="button" class="dugme ikincil kucuk" id="btnPortKopyala" aria-label="Bağlantı noktasını kopyala">Kopyala</button></dd></div>
+        <div><dt data-i18n="internet.sunucuAdresi">Sunucu adresi</dt><dd><span class="buyuk-adres mono" id="internetAdres"></span><button type="button" class="dugme ikincil kucuk" id="btnAdresKopyala" aria-label="Sunucu adresini kopyala" data-i18n="genel.kopyala" data-i18n-aria-label="internet.adresKopyalaEtiket">Kopyala</button></dd></div>
+        <div><dt data-i18n="genel.baglantiNoktasi">Bağlantı noktası</dt><dd><span class="buyuk-adres mono" id="internetPort">19132</span><button type="button" class="dugme ikincil kucuk" id="btnPortKopyala" aria-label="Bağlantı noktasını kopyala" data-i18n="genel.kopyala" data-i18n-aria-label="internet.portKopyalaEtiket">Kopyala</button></dd></div>
       </dl>
-      <p class="not">Arkadaşlarınız: Minecraft &gt; Oyna &gt; Sunucular &gt; Sunucu Ekle; bu iki bilgiyi yazsın. İzin listesinde olmayan kimse giremez.</p>
+      <p class="not" data-i18n="internet.arkadasNot">Arkadaşlarınız: Minecraft &gt; Oyna &gt; Sunucular &gt; Sunucu Ekle; bu iki bilgiyi yazsın. İzin listesinde olmayan kimse giremez.</p>
     </div>
     <p class="not gizli" id="internetSonAdres"></p>
     <p class="mesaj gizli" id="internetMesaj" role="status"></p>
     <div class="dugme-satir internet-dugmeler gizli" id="internetDugmeler">
-      <button type="button" class="dugme ikincil kucuk gizli" id="btnTunelSite">playit.gg'de tünel oluştur</button>
-      <button type="button" class="dugme ikincil kucuk gizli" id="btnInternetYeniden">Yeniden dene</button>
+      <button type="button" class="dugme ikincil kucuk gizli" id="btnTunelSite" data-i18n="internet.tunelSite">playit.gg'de tünel oluştur</button>
+      <button type="button" class="dugme ikincil kucuk gizli" id="btnInternetYeniden" data-i18n="genel.yenidenDene">Yeniden dene</button>
     </div>
-    <p class="not">Yeni bir özellik: ilk kez kullanırken bir arkadaşınızla mobil veriden deneyin.</p>
+    <p class="not" data-i18n="internet.yeniOzellik">Yeni bir özellik: ilk kez kullanırken bir arkadaşınızla mobil veriden deneyin.</p>
   </section>
 
   <section class="kart" id="kartKonsol" aria-labelledby="bKonsol">
-    <h2 id="bKonsol">Konsol <button class="baglanti" data-klasor="loglar" data-yerel>Kayıt klasörünü aç</button></h2>
+    <h2 id="bKonsol"><span data-i18n="konsol.baslik">Konsol</span> <button class="baglanti" data-klasor="loglar" data-yerel data-i18n="konsol.klasor">Kayıt klasörünü aç</button></h2>
     <div class="konsol" id="konsol" role="log" aria-live="off" tabindex="0"></div>
     <div class="iki">
       <form class="satir" id="formKomut">
-        <input id="girKomut" placeholder="Sunucu komutu (örn. list)" autocomplete="off" maxlength="400" aria-label="Sunucu komutu">
-        <button class="dugme ikincil">Gönder</button>
+        <input id="girKomut" placeholder="Sunucu komutu (örn. list)" autocomplete="off" maxlength="400" aria-label="Sunucu komutu" data-i18n-placeholder="konsol.komutYer" data-i18n-aria-label="konsol.komutEtiket">
+        <button class="dugme ikincil" data-i18n="konsol.gonder">Gönder</button>
       </form>
       <form class="satir" id="formMesaj">
-        <input id="girMesaj" placeholder="Tüm oyunculara mesaj" autocomplete="off" maxlength="250" aria-label="Oyunculara mesaj">
-        <button class="dugme ikincil">Mesaj gönder</button>
+        <input id="girMesaj" placeholder="Tüm oyunculara mesaj" autocomplete="off" maxlength="250" aria-label="Oyunculara mesaj" data-i18n-placeholder="konsol.mesajYer" data-i18n-aria-label="konsol.mesajEtiket">
+        <button class="dugme ikincil" data-i18n="konsol.mesajGonder">Mesaj gönder</button>
       </form>
     </div>
   </section>
 
   <section class="kart" id="kartDunya" aria-labelledby="bDunya">
-    <h2 id="bDunya">Dünyalar <button class="baglanti" data-klasor="dunyalar" data-yerel>Klasörü aç</button></h2>
+    <h2 id="bDunya"><span data-i18n="dunya.baslik">Dünyalar</span> <button class="baglanti" data-klasor="dunyalar" data-yerel data-i18n="genel.klasorAc">Klasörü aç</button></h2>
     <p class="not ust-not gizli" id="dunyaBilgi"></p>
     <ul class="liste" id="dunyaListe"></ul>
     <details id="yeniDunya">
-      <summary>Yeni dünya oluştur</summary>
+      <summary data-i18n="dunya.yeni">Yeni dünya oluştur</summary>
       <form id="formDunya" class="form">
-        <label>Ad<input name="ad" maxlength="40" required placeholder="örn. Ada Macerasi"></label>
-        <label>Tohum (isteğe bağlı)<input name="tohum" maxlength="40" placeholder="Boşsa rastgele"></label>
-        <label>Oyun modu
+        <label><span data-i18n="dunya.ad">Ad</span><input name="ad" maxlength="40" required placeholder="örn. Ada Macerasi" data-i18n-placeholder="dunya.adOrnek"></label>
+        <label><span data-i18n="dunya.tohum">Tohum (isteğe bağlı)</span><input name="tohum" maxlength="40" placeholder="Boşsa rastgele" data-i18n-placeholder="dunya.tohumYer"></label>
+        <label><span data-i18n="dunya.mod">Oyun modu</span>
           <select name="mod">
-            <option value="survival">Hayatta kalma</option>
-            <option value="creative">Yaratıcı</option>
-            <option value="adventure">Macera</option>
+            <option value="survival" data-i18n="mod.survival">Hayatta kalma</option>
+            <option value="creative" data-i18n="mod.creative">Yaratıcı</option>
+            <option value="adventure" data-i18n="mod.adventure">Macera</option>
           </select>
         </label>
-        <label>Zorluk
+        <label><span data-i18n="ayar.zorluk">Zorluk</span>
           <select name="zorluk">
-            <option value="peaceful">Barışçıl</option>
-            <option value="easy" selected>Kolay</option>
-            <option value="normal">Normal</option>
-            <option value="hard">Zor</option>
+            <option value="peaceful" data-i18n="zorluk.peaceful">Barışçıl</option>
+            <option value="easy" selected data-i18n="zorluk.easy">Kolay</option>
+            <option value="normal" data-i18n="zorluk.normal">Normal</option>
+            <option value="hard" data-i18n="zorluk.hard">Zor</option>
           </select>
         </label>
-        <button class="dugme birincil">Oluştur</button>
-        <p class="not">Dünya, sunucu bir sonraki başlatılışında oluşturulur. Eski dünyalar silinmez; listeden yeniden açabilirsiniz.</p>
+        <button class="dugme birincil" data-i18n="dunya.olustur">Oluştur</button>
+        <p class="not" data-i18n="dunya.not">Dünya, sunucu bir sonraki başlatılışında oluşturulur. Eski dünyalar silinmez; listeden yeniden açabilirsiniz.</p>
       </form>
     </details>
   </section>
 
   <section class="kart" id="kartSurum" aria-labelledby="bSurum">
-    <h2 id="bSurum">Sürüm <button class="baglanti" id="btnSurumKontrol">Şimdi kontrol et</button></h2>
+    <h2 id="bSurum"><span data-i18n="surum.baslik">Sürüm</span> <button class="baglanti" id="btnSurumKontrol" data-i18n="surum.kontrol">Şimdi kontrol et</button></h2>
     <dl class="bilgiler">
-      <div><dt>Kurulu sürüm</dt><dd id="sKurulu">—</dd></div>
-      <div><dt>En son sürüm</dt><dd id="sKararli">—</dd></div>
-      <div><dt>Önizleme (Preview)</dt><dd id="sOnizleme">—</dd></div>
-      <div><dt>Son kontrol</dt><dd id="sKontrol">—</dd></div>
+      <div><dt data-i18n="surum.kurulu">Kurulu sürüm</dt><dd id="sKurulu">—</dd></div>
+      <div><dt data-i18n="surum.enSon">En son sürüm</dt><dd id="sKararli">—</dd></div>
+      <div><dt data-i18n="surum.onizleme">Önizleme (Preview)</dt><dd id="sOnizleme">—</dd></div>
+      <div><dt data-i18n="surum.sonKontrol">Son kontrol</dt><dd id="sKontrol">—</dd></div>
     </dl>
     <div id="sGuncelle"></div>
     <details>
-      <summary>Görülen sürümler</summary>
+      <summary data-i18n="surum.gorulen">Görülen sürümler</summary>
       <ul class="liste sikisik" id="sGecmis"></ul>
     </details>
-    <p class="not">Telefondaki sürüm oyunun ana ekranında sağ altta yazar. Telefon sunucudan yeniyse sunucuyu güncelleyin. Preview sürümünü kullanan telefonlar bu sunucuya giremez.</p>
+    <p class="not" data-i18n="surum.not">Telefondaki sürüm oyunun ana ekranında sağ altta yazar. Telefon sunucudan yeniyse sunucuyu güncelleyin. Preview sürümünü kullanan telefonlar bu sunucuya giremez.</p>
   </section>
 
   <section class="kart" id="kartYedek" aria-labelledby="bYedek">
-    <h2 id="bYedek">Yedekler <span class="sayac" id="yedekSayac"></span> <button class="baglanti" data-klasor="yedekler" data-yerel>Klasörü aç</button></h2>
+    <h2 id="bYedek"><span data-i18n="yedek.baslik">Yedekler</span> <span class="sayac" id="yedekSayac"></span> <button class="baglanti" data-klasor="yedekler" data-yerel data-i18n="genel.klasorAc">Klasörü aç</button></h2>
     <ul class="liste sikisik" id="yedekListe"></ul>
-    <p class="not">Her kapanışta otomatik alınır; en yeni 10 yedek tutulur. <b>Geri yükle</b>, yedekteki bir dünyayı geri getirir; o dünyanın şu anki hali önce yedeklenir. Yalnızca sunucu kapalıyken yapılabilir.</p>
+    <p class="not" data-i18n-zengin="yedek.not">Her kapanışta otomatik alınır; en yeni 10 yedek tutulur. <b>Geri yükle</b>, yedekteki bir dünyayı geri getirir; o dünyanın şu anki hali önce yedeklenir. Yalnızca sunucu kapalıyken yapılabilir.</p>
   </section>
 
   <section class="kart" id="kartTelefon" aria-labelledby="bTelefon" data-yerel>
-    <h2 id="bTelefon">Telefondan erişim</h2>
+    <h2 id="bTelefon" data-i18n="telefon.baslik">Telefondan erişim</h2>
     <div class="telefon-ic">
       <div>
         <label class="anahtar-satir">
           <input type="checkbox" class="anahtar" id="telefonAcik" role="switch" disabled>
-          <span>Bu panel telefonlardan da açılabilsin<span class="alt" id="telefonDurum"></span></span>
+          <span><span data-i18n="telefon.anahtar">Bu panel telefonlardan da açılabilsin</span><span class="alt" id="telefonDurum"></span></span>
         </label>
-        <p class="not">Yalnızca bu bilgisayarla aynı Wi-Fi ağındaki telefonlar girebilir; girişte PIN sorulur. İlk açışta bu bilgisayarda Windows izin penceresi çıkar, <b>Evet</b> deyin. Açıkken panel arka planda çalışmaya devam eder ve Windows açılınca kendiliğinden başlar.</p>
+        <p class="not" data-i18n-zengin="telefon.not">Yalnızca bu bilgisayarla aynı Wi-Fi ağındaki telefonlar girebilir; girişte PIN sorulur. İlk açışta bu bilgisayarda Windows izin penceresi çıkar, <b>Evet</b> deyin. Açıkken panel arka planda çalışmaya devam eder ve Windows açılınca kendiliğinden başlar.</p>
         <div class="telefon-adres gizli" id="telefonAdresKutu">
           <div>
-            <h3>Telefonun tarayıcısında şu adresi açın</h3>
+            <h3 data-i18n="telefon.adresAc">Telefonun tarayıcısında şu adresi açın</h3>
             <ul class="adres-liste" id="telefonAdresler"></ul>
-            <p class="not gizli" id="telefonAdresNot">Bilgisayarın birden fazla ağ adresi var (ör. VPN ya da kablolu bağlantı): telefonun bağlı olduğu Wi-Fi ağındaki adresi açın. <b>QR kodu</b> düğmesi o adresin kodunu gösterir.</p>
-            <p class="not">Ana ekrana eklemek için iPhone'da Safari'de Paylaş → <b>Ana Ekrana Ekle</b>; Android'de Chrome menüsünde <b>Ana ekrana ekle</b>. Bağlantı şifresiz (http) olduğundan Android bunu uygulama olarak değil kısayol olarak ekler.</p>
+            <p class="not gizli" id="telefonAdresNot" data-i18n-zengin="telefon.adresNot">Bilgisayarın birden fazla ağ adresi var (ör. VPN ya da kablolu bağlantı): telefonun bağlı olduğu Wi-Fi ağındaki adresi açın. <b>QR kodu</b> düğmesi o adresin kodunu gösterir.</p>
+            <p class="not" data-i18n-zengin="telefon.anaEkranNot">Ana ekrana eklemek için iPhone'da Safari'de Paylaş → <b>Ana Ekrana Ekle</b>; Android'de Chrome menüsünde <b>Ana ekrana ekle</b>. Bağlantı şifresiz (http) olduğundan Android bunu uygulama olarak değil kısayol olarak ekler.</p>
           </div>
           <div class="qr gizli" id="telefonQr"></div>
         </div>
@@ -350,15 +358,15 @@
       <div>
         <h3 class="pin-baslik">PIN <span id="pinDurum"></span></h3>
         <form class="form pin-form" id="formPin" novalidate>
-          <label>Yeni PIN (6–10 rakam)<input id="girPin1" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="10"></label>
-          <label>Yeni PIN (tekrar)<input id="girPin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="10"></label>
-          <div class="tam dugme-satir"><button class="dugme ikincil" id="btnPinKaydet" disabled>PIN belirle</button></div>
-          <p class="not">PIN değişince telefonlardaki oturumlar kapanır. Ev ağındaki bağlantı şifrelenmez; banka kartı ya da telefon kilidi gibi önemli bir yerde kullandığınız bir şifreyi PIN yapmayın.</p>
+          <label><span data-i18n="telefon.yeniPin">Yeni PIN (6–10 rakam)</span><input id="girPin1" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="10"></label>
+          <label><span data-i18n="telefon.yeniPinTekrar">Yeni PIN (tekrar)</span><input id="girPin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="10"></label>
+          <div class="tam dugme-satir"><button class="dugme ikincil" id="btnPinKaydet" disabled data-i18n="telefon.pinBelirle">PIN belirle</button></div>
+          <p class="not" data-i18n="telefon.pinNot">PIN değişince telefonlardaki oturumlar kapanır. Ev ağındaki bağlantı şifrelenmez; banka kartı ya da telefon kilidi gibi önemli bir yerde kullandığınız bir şifreyi PIN yapmayın.</p>
         </form>
-        <h3>Telefon oturumları</h3>
+        <h3 data-i18n="telefon.oturumlar">Telefon oturumları</h3>
         <div class="oturum-satir">
           <span id="telefonOturum">—</span>
-          <button type="button" class="dugme ikincil kucuk" id="btnOturumKapat" disabled>Telefon oturumlarını kapat</button>
+          <button type="button" class="dugme ikincil kucuk" id="btnOturumKapat" disabled data-i18n="telefon.oturumKapat">Telefon oturumlarını kapat</button>
         </div>
       </div>
     </div>
@@ -366,18 +374,18 @@
 </main>
 
 <footer class="alt-bilgi">
-  <span>Bu pencereyi kapatmak sunucuyu kapatmaz.</span>
+  <span data-i18n="alt.pencere">Bu pencereyi kapatmak sunucuyu kapatmaz.</span>
   <span aria-hidden="true" data-yerel>·</span>
-  <button class="baglanti" data-klasor="sunucu" data-yerel>Sunucu klasörünü aç</button>
+  <button class="baglanti" data-klasor="sunucu" data-yerel data-i18n="alt.sunucuKlasoru">Sunucu klasörünü aç</button>
 </footer>
 
 <div class="bildirimler" id="bildirimler" aria-live="polite"></div>
 
 <div class="perde gizli" id="perde">
   <div class="perde-kutu">
-    <h2><span data-yerel>Panel kapandı</span><span data-uzak>Panele ulaşılamıyor</span></h2>
-    <p data-yerel>Masaüstündeki <b>Sunucu Paneli</b> kısayoluyla yeniden açabilirsiniz. Minecraft sunucusu bundan etkilenmez.</p>
-    <p data-uzak>Bilgisayar kapalı ya da uykuda olabilir, telefon aynı Wi-Fi ağında olmayabilir ya da telefondan erişim kapatılmış olabilir. Bağlantı gelince sayfa kendiliğinden düzelir.</p>
+    <h2><span data-yerel data-i18n="perde.kapandi">Panel kapandı</span><span data-uzak data-i18n="perde.ulasilamiyor">Panele ulaşılamıyor</span></h2>
+    <p data-yerel data-i18n-zengin="perde.yerelNot">Masaüstündeki <b>Sunucu Paneli</b> kısayoluyla yeniden açabilirsiniz. Minecraft sunucusu bundan etkilenmez.</p>
+    <p data-uzak data-i18n="perde.uzakNot">Bilgisayar kapalı ya da uykuda olabilir, telefon aynı Wi-Fi ağında olmayabilir ya da telefondan erişim kapatılmış olabilir. Bağlantı gelince sayfa kendiliğinden düzelir.</p>
   </div>
 </div>
 
@@ -387,8 +395,8 @@
     <p id="soruMetin"></p>
     <label class="soru-secim gizli" id="soruSecimKutu"><span id="soruSecimEtiket"></span><select id="soruSecim"></select></label>
     <div class="dugmeler">
-      <button value="hayir" class="dugme ikincil">Vazgeç</button>
-      <button value="evet" class="dugme birincil" id="soruEvet">Evet</button>
+      <button value="hayir" class="dugme ikincil" data-i18n="genel.vazgec">Vazgeç</button>
+      <button value="evet" class="dugme birincil" id="soruEvet" data-i18n="genel.evet">Evet</button>
     </div>
   </form>
 </dialog>

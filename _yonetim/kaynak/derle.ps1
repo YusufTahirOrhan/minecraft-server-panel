@@ -2,6 +2,8 @@
 # PNG simgelerini de yazar: _yonetim\panel\ikon-180.png, ikon-192.png, ikon-512.png.
 # Windows'ta yerleşik gelen .NET Framework derleyicisini kullanır; ek kurulum gerekmez. Kurulum klasörü serbesttir:
 # yollar bu betiğin konumundan (<kurulum klasörü>\_yonetim\kaynak) bulunur.
+# -Dil: çıktı satırlarının dili ('tr' ya da 'en'; kurulum.ps1 kurulum dilini verir). Verilmezse Türkçe.
+param([ValidateSet('tr', 'en')][string]$Dil = 'tr')
 $ErrorActionPreference = 'Stop'
 $kaynak  = $PSScriptRoot
 $yonetim = Split-Path $kaynak -Parent
@@ -73,6 +75,10 @@ foreach ($boyut in 180, 192, 512) {
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:$ico /out:$exe `
   /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
   (Join-Path $kaynak 'SunucuPaneli.cs')
-if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız (çıkış kodu $LASTEXITCODE)." }
-Write-Host "Derlendi: $exe"
-Write-Host ("Telefon simgeleri: " + (Join-Path $arayuz 'ikon-180.png') + ", ikon-192.png, ikon-512.png")
+$en = ($Dil -ceq 'en')
+if ($LASTEXITCODE -ne 0) {
+  if ($en) { throw "Build failed (exit code $LASTEXITCODE)." } else { throw "Derleme başarısız (çıkış kodu $LASTEXITCODE)." }
+}
+if ($en) { Write-Host "Built: $exe" } else { Write-Host "Derlendi: $exe" }
+if ($en) { $s = 'Phone icons: ' } else { $s = 'Telefon simgeleri: ' }
+Write-Host ($s + (Join-Path $arayuz 'ikon-180.png') + ", ikon-192.png, ikon-512.png")

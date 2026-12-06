@@ -23,9 +23,73 @@ $PanelExe           = Join-Path $Yonetim 'SunucuPaneli.exe'
 $PanelPort          = 19150                                       # panelin HTTP bağlantı noktası (SunucuPaneli.cs Port ile aynı)
 $YonetimAyarDosya   = Join-Path $Yonetim 'yonetim-ayarlari.json'   # panelin yazdığı yönetim ayarları
 $OtoKapanmaSecenekleri = @(0, 30, 60, 90, 120, 180, 240)          # dakika; 0 = otomatik kapanma kapalı
-$VarsayilanHosgeldin   = 'Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.'
+$VarsayilanHosgeldin   = 'Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.'   # Türkçe varsayılan (panel de aynısını kullanır)
+$VarsayilanHosgeldinEn = 'Welcome, {ad}! Players online: {sayi}.'            # İngilizce varsayılan
 $YedekSayisi = 10
 $LogSayisi   = 20
+
+# --- Dil: yonetim-ayarlari.json "Dil" = "tr" ya da "en" (yoksa ya da başka bir değerse "tr") ---
+# Betiklerin kullanıcıya gösterdiği ve loga yazdığı her metin Dil-Metni 'Türkçe' 'English' ile seçilir. Ayar dosyasına
+# en sık saniyede bir bakılır; dosya değişmediyse (yazılma zamanı ve boyutu aynı) yeniden okunmaz. Panelde dil
+# değişince çalışan betikler de en geç bir saniye içinde yeni dile geçer.
+$script:DilOnbellek = $null   # @{ Dil; Damga; Zaman }
+
+function Dil-Damgasi {
+  try {
+    $f = New-Object IO.FileInfo($YonetimAyarDosya)
+    if ($f.Exists) { return ([string]$f.LastWriteTimeUtc.Ticks + '|' + [string]$f.Length) }
+  } catch { }
+  return ''
+}
+
+# Dosyadaki dil: 'en' ya da 'tr'. Dosya okunamadıysa (panel o an yazıyor) $null.
+function Dil-Oku {
+  try {
+    if (-not [IO.File]::Exists($YonetimAyarDosya)) { return 'tr' }
+    $metin = [IO.File]::ReadAllText($YonetimAyarDosya, [Text.Encoding]::UTF8)
+    if ([string]::IsNullOrWhiteSpace($metin)) { return 'tr' }
+    $j = ConvertFrom-Json -InputObject $metin
+    if ($j -is [Management.Automation.PSCustomObject]) {
+      $p = $j.PSObject.Properties['Dil']
+      if ($p -and $p.Value -is [string] -and [string]$p.Value -ceq 'en') { return 'en' }
+    }
+    return 'tr'
+  } catch { return $null }
+}
+
+# Geçerli dil ('tr' ya da 'en'); hiç hata fırlatmaz.
+function Gecerli-Dil {
+  try {
+    $simdi = [DateTime]::UtcNow
+    $o = $script:DilOnbellek
+    if ($o -and $simdi -ge $o.Zaman -and ($simdi - $o.Zaman).TotalMilliseconds -lt 1000) { return $o.Dil }
+    $damga = Dil-Damgasi
+    # Panel dosyayı yenisiyle değiştirirken ad bir an yok görünebilir (yalnızca dosya az önce varken beklenir).
+    for ($i = 0; $i -lt 3 -and $damga -eq '' -and $o -and $o.Damga -ne ''; $i++) { Start-Sleep -Milliseconds 50; $damga = Dil-Damgasi }
+    if ($o -and $o.Damga -ceq $damga) { $o.Zaman = $simdi; return $o.Dil }
+    $dil = 'tr'
+    if ($damga -ne '') { $dil = Dil-Oku }
+    if ($null -eq $dil) {
+      # Okunamadı: eski değer kalır, kısa süre sonra yeniden denenir.
+      if ($o) { return $o.Dil }
+      return 'tr'
+    }
+    $script:DilOnbellek = @{ Dil = $dil; Damga = $damga; Zaman = $simdi }
+    return $dil
+  } catch { return 'tr' }
+}
+
+# Geçerli dile göre metnin Türkçesini ya da İngilizcesini döndürür.
+function Dil-Metni([string]$tr, [string]$en) {
+  if ((Gecerli-Dil) -ceq 'en') { return $en }
+  return $tr
+}
+
+# Hoş geldin mesajının geçerli dildeki varsayılanı.
+function Varsayilan-Hosgeldin {
+  if ((Gecerli-Dil) -ceq 'en') { return $VarsayilanHosgeldinEn }
+  return $VarsayilanHosgeldin
+}
 
 # --- İnternetten katılım (playit.gg) — panel (C#) aynı adları ve yolları kullanır ---
 # playitd.exe uygulama klasöründe durur; gizli anahtar ve durum dosyaları kullanıcıya özel klasördedir (paylaşılan
@@ -60,7 +124,7 @@ $PlayitAdres       = 'https://github.com/playit-cloud/playit-agent/releases/down
 $PlayitBoyut       = 7868512
 $PlayitSha256      = '0D41B44091894FA9F4648264BF6A5DD3E11D17BA2EBCB9EBF7F5F5E0D7613FD6'
 $PlayitImzaci      = 'O=Developed Methods LLC'
-$PlayitProgramAdi  = 'MC Sunucu Paneli 2.0'                          # playit.gg'de "Program" olarak görünür (ASCII, en çok 30: API daha uzununu reddeder)
+$PlayitProgramAdi  = 'Bedrock Server Panel 2.1'                      # playit.gg'de "Program" olarak görünür (ASCII, en çok 30: API daha uzununu reddeder)
 $PlayitTunelAdi    = 'Minecraft Bedrock'                              # yalnızca ASCII
 $PlayitApi         = 'https://api.playit.gg'
 $InternetPort      = 19132                                            # oyuncuların yazdığı bağlantı noktası (playit bu türde hep 19132)
@@ -114,10 +178,10 @@ namespace McSunucu {
 
 function Plan-Adi([string]$guid) {
   switch ($guid) {
-    '381b4222-f694-41f0-9685-ff5bb260df2e' { 'Dengeli' }
-    '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' { 'Yüksek performans' }
-    'a1841308-3541-4fab-bc81-f71556f20b4a' { 'Güç tasarrufu' }
-    'e9a42b02-d5df-448d-aa00-03f14749eb61' { 'Nihai performans' }
+    '381b4222-f694-41f0-9685-ff5bb260df2e' { Dil-Metni 'Dengeli' 'Balanced' }
+    '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' { Dil-Metni 'Yüksek performans' 'High performance' }
+    'a1841308-3541-4fab-bc81-f71556f20b4a' { Dil-Metni 'Güç tasarrufu' 'Power saver' }
+    'e9a42b02-d5df-448d-aa00-03f14749eb61' { Dil-Metni 'Nihai performans' 'Ultimate Performance' }
     default { $guid }
   }
 }
@@ -179,12 +243,12 @@ function Ayar-Yaz {
   if ($Anahtar -is [Collections.IDictionary]) {
     foreach ($k in $Anahtar.Keys) { $degerler[[string]$k] = [string]$Anahtar[$k] }
   } else {
-    if (-not $PSBoundParameters.ContainsKey('Deger')) { throw 'Ayar-Yaz: değer verilmedi.' }
+    if (-not $PSBoundParameters.ContainsKey('Deger')) { throw (Dil-Metni 'Ayar-Yaz: değer verilmedi.' 'Ayar-Yaz: no value given.') }
     $degerler[[string]$Anahtar] = $Deger
   }
   foreach ($k in $degerler.Keys) {
-    if ($k -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw ('Geçersiz ayar adı: ' + $k) }
-    if ($degerler[$k].IndexOfAny([char[]]@([char]13, [char]10)) -ge 0) { throw ('Ayar değeri tek satır olmalı: ' + $k) }
+    if ($k -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw ((Dil-Metni 'Geçersiz ayar adı: ' 'Invalid setting name: ') + $k) }
+    if ($degerler[$k].IndexOfAny([char[]]@([char]13, [char]10)) -ge 0) { throw ((Dil-Metni 'Ayar değeri tek satır olmalı: ' 'Setting value must be a single line: ') + $k) }
   }
   if ($degerler.Count -eq 0) { return }
 
@@ -259,18 +323,33 @@ function Ayar-Yaz {
 }
 
 # Panelin yazdığı yönetim ayarları (yonetim-ayarlari.json). Dosya ya da anahtar yoksa, değer geçersizse o anahtar
-# için varsayılan kullanılır; hiçbir durumda hata fırlatmaz. Dönen değer 5 anahtarlı bir hashtable'dır
+# için varsayılan kullanılır; hiçbir durumda hata fırlatmaz. Dönen değer 7 anahtarlı bir hashtable'dır
 # (PinOzet gibi yalnızca panelin kullandığı anahtarlar burada okunmaz).
+# Hoş geldin metni yoksa, geçersizse ya da iki dildeki varsayılanlardan biriyse geçerli dilin varsayılanı kullanılır;
+# kullanıcının kendi yazdığı metin olduğu gibi kalır.
 # -Kesin: dosya var ama okunamadıysa (panel o an yazıyor) varsayılanlar yerine $null döner; çağıran eski ayarları
 # korur ve sonra yeniden dener (ör. internetten katılım bir anlık okuma hatası yüzünden kapanmasın).
 function Yonetim-Ayarlari([switch]$Kesin) {
   $a = @{
     OtoKapanmaDakika = 60                     # 0 (kapalı), 30, 60, 90, 120, 180, 240
     HosgeldinAcik    = $true
-    HosgeldinMetni   = $VarsayilanHosgeldin   # 1-200 karakter, tek satır; {ad} ve {sayi} yer tutucuları
+    HosgeldinMetni   = $null                  # 1-200 karakter, tek satır; {ad} ve {sayi} yer tutucuları
     InternetAcik     = $false                 # yalnızca allow-list=true iken açılabilir (panel denetler)
     TelefonErisimi   = $false                 # panel telefondan (yerel ağdan) açılabilir; yalnızca PIN varken (panel denetler)
+    Dil              = 'tr'                   # 'tr' ya da 'en'; başka her değer 'tr'
+    GucPlaniDegistir = $false                 # sunucu açıkken Yüksek performans planı ve kapak ayarı (yoksa kapalı)
   }
+  $a = Yonetim-Ayarlari-Oku $a ([bool]$Kesin.IsPresent)
+  if ($null -ne $a) {
+    $m = [string]$a.HosgeldinMetni
+    if (-not $m -or $m -ceq $VarsayilanHosgeldin -or $m -ceq $VarsayilanHosgeldinEn) {
+      if ($a.Dil -ceq 'en') { $a.HosgeldinMetni = $VarsayilanHosgeldinEn } else { $a.HosgeldinMetni = $VarsayilanHosgeldin }
+    }
+  }
+  return $a
+}
+
+function Yonetim-Ayarlari-Oku($a, [bool]$Kesin) {
   try {
     # Panel dosyayı yenisiyle değiştirirken ad bir an yok görünebilir: "yok" demeden önce birkaç kez bakılır.
     $var = Test-Path -LiteralPath $YonetimAyarDosya
@@ -302,8 +381,63 @@ function Yonetim-Ayarlari([switch]$Kesin) {
     if ($p -and $p.Value -is [bool]) { $a.InternetAcik = [bool]$p.Value }
     $p = $o['TelefonErisimi']
     if ($p -and $p.Value -is [bool]) { $a.TelefonErisimi = [bool]$p.Value }
+    $p = $o['Dil']
+    if ($p -and $p.Value -is [string] -and [string]$p.Value -ceq 'en') { $a.Dil = 'en' }
+    $p = $o['GucPlaniDegistir']
+    if ($p -and $p.Value -is [bool]) { $a.GucPlaniDegistir = [bool]$p.Value }
   } catch { }
   return $a
+}
+
+# yonetim-ayarlari.json'da yalnızca verilen anahtarları yazar (oku-değiştir-yaz): diğer anahtarlar (PinOzet dahil)
+# korunur. Kullanım: Yonetim-Ayari-Yaz @{ Dil = 'en'; GucPlaniDegistir = $false }
+# -YalnizcaYoksa: dosyada zaten bulunan anahtara dokunulmaz (ör. güncellemede eksik ayarı eklemek için).
+# Metin geçici dosyaya yazılıp diske işlenir, sonra eskisinin yerine konur (dosya hiçbir an eksik ya da yarım kalmaz);
+# ASCII dışı karakterler \uXXXX olarak yazılır (panelin yazdığı gibi). Dosya var ama okunamıyor ya da bir JSON nesnesi
+# değilse hiçbir şey yazmadan fırlatır (içindeki ayarlar kaybolmasın). Dosya değiştiyse $true, gerek yoksa $false döner.
+function Yonetim-Ayari-Yaz([Collections.IDictionary]$Degerler, [switch]$YalnizcaYoksa) {
+  $j = $null
+  if ([IO.File]::Exists($YonetimAyarDosya)) {
+    $metin = $null
+    for ($i = 0; $null -eq $metin; $i++) {
+      try { $metin = [IO.File]::ReadAllText($YonetimAyarDosya, [Text.Encoding]::UTF8) } catch { if ($i -ge 9) { throw }; Start-Sleep -Milliseconds 100 }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($metin)) {
+      $j = ConvertFrom-Json -InputObject $metin
+      if ($j -isnot [Management.Automation.PSCustomObject]) {
+        throw ((Dil-Metni 'Yönetim ayarları dosyası okunamadı (beklenmeyen biçim): ' 'Could not read the management settings file (unexpected format): ') + $YonetimAyarDosya)
+      }
+    }
+  }
+  if ($null -eq $j) { $j = New-Object PSObject }
+  $degisti = $false
+  foreach ($k in @($Degerler.Keys)) {
+    $p = $j.PSObject.Properties[[string]$k]
+    if ($p) {
+      if ($YalnizcaYoksa) { continue }
+      $p.Value = $Degerler[$k]
+    } else {
+      $j | Add-Member -NotePropertyName ([string]$k) -NotePropertyValue $Degerler[$k]
+    }
+    $degisti = $true
+  }
+  if (-not $degisti) { return $false }
+  $json = ConvertTo-Json -InputObject $j -Depth 10
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in $json.ToCharArray()) {
+    if ([int]$ch -gt 126) { [void]$sb.Append('\u' + ([int]$ch).ToString('x4')) } else { [void]$sb.Append($ch) }
+  }
+  $klasor = Split-Path -Parent $YonetimAyarDosya
+  if (-not (Test-Path -LiteralPath $klasor)) { New-Item -ItemType Directory -Path $klasor -Force | Out-Null }
+  $gecici = $YonetimAyarDosya + '.' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
+  try {
+    Dosya-Kalici-Yaz $gecici $sb.ToString()
+    Dosya-Yerine-Koy $gecici $YonetimAyarDosya
+  } finally {
+    if ([IO.File]::Exists($gecici)) { Remove-Item -LiteralPath $gecici -Force -ErrorAction SilentlyContinue }
+  }
+  $script:DilOnbellek = $null   # dil değiştiyse hemen geçerli olsun
+  return $true
 }
 
 function Panel-Calisiyor {
@@ -373,9 +507,13 @@ function Kapak-Plani($durum) {
   return $PlanYuksekPerformans
 }
 
-function Guc-GeriYukle($durum) {
+# Önceki güç planını ve kapak ayarını geri yükler (durum.json OncekiPlan / OncekiKapakAC / KapakPlani). GucPlaniDegistir
+# ayarına bakılmaz: önceden yapılmış bir değişiklik her zaman geri alınır. Dönen: kullanıcıya gösterilecek satırlar.
+# $sayac (isteğe bağlı hashtable): $sayac.Hata = geri alınamayan ayar sayısı.
+function Guc-GeriYukle($durum, $sayac = $null) {
   Guc-Hazirla
   $sonuc = New-Object System.Collections.Generic.List[string]
+  $hata = 0
   $kapakPlani = Kapak-Plani $durum
   $planDegismedi = $false   # Yüksek performans yoktu: plan hiç değiştirilmedi, yalnızca o planın kapak ayarı
   if ($kapakPlani -ne $PlanYuksekPerformans -and $durum.OncekiPlan) {
@@ -388,15 +526,16 @@ function Guc-GeriYukle($durum) {
       if ($kapakPlani -ne $PlanYuksekPerformans) {
         try { if ([McSunucu.Guc]::AktifPlan() -eq $kapakPlani) { [McSunucu.Guc]::PlanSec($kapakPlani) } } catch { }
       }
-      $sonuc.Add('Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).')
-    } catch { $sonuc.Add('UYARI: kapak ayarı geri alınamadı: ' + $_.Exception.Message) }
+      $sonuc.Add((Dil-Metni 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).' 'Lid setting restored (closing the lid while plugged in will put the computer to sleep again).'))
+    } catch { $hata++; $sonuc.Add((Dil-Metni 'UYARI: kapak ayarı geri alınamadı: ' 'WARNING: could not restore the lid setting: ') + $_.Exception.Message) }
   }
   if ($durum.OncekiPlan -and -not $planDegismedi) {
     try {
       [McSunucu.Guc]::PlanSec([Guid]$durum.OncekiPlan)
-      $sonuc.Add('Güç planı eski haline döndü: ' + (Plan-Adi $durum.OncekiPlan) + '.')
-    } catch { $sonuc.Add('UYARI: güç planı geri alınamadı: ' + $_.Exception.Message) }
+      $sonuc.Add((Dil-Metni 'Güç planı eski haline döndü: ' 'Power plan restored: ') + (Plan-Adi $durum.OncekiPlan) + '.')
+    } catch { $hata++; $sonuc.Add((Dil-Metni 'UYARI: güç planı geri alınamadı: ' 'WARNING: could not restore the power plan: ') + $_.Exception.Message) }
   }
+  if ($sayac -is [hashtable]) { $sayac.Hata = $hata }
   return , $sonuc
 }
 
@@ -469,7 +608,7 @@ function Yerel-IP {
 
 function Satir-Yaz([string]$s) {
   $renk = 'Gray'
-  if ($s -like '`[Yönetim*') { $renk = 'Cyan' }
+  if ($s -like '`[Yönetim*' -or $s -like '`[Manager *') { $renk = 'Cyan' }   # yönetim sürecinin satırları (iki dilde)
   elseif ($s -match '\bERROR\b|\bHATA\b') { $renk = 'Red' }
   elseif ($s -match '\bWARN') { $renk = 'Yellow' }
   elseif ($s -match 'Player connected|Server started') { $renk = 'Green' }
@@ -491,7 +630,7 @@ function Log-Bosalt($okuyucu) {
 
 function Pencereyi-Kapat([int]$saniye = 30) {
   Write-Host ''
-  Write-Host ('Bu pencere {0} saniye sonra kapanacak (hemen kapatmak için bir tuşa basın).' -f $saniye) -ForegroundColor DarkGray
+  Write-Host ((Dil-Metni 'Bu pencere {0} saniye sonra kapanacak (hemen kapatmak için bir tuşa basın).' 'This window will close in {0} seconds (press any key to close it now).') -f $saniye) -ForegroundColor DarkGray
   $bitis = (Get-Date).AddSeconds($saniye)
   while ((Get-Date) -lt $bitis) {
     try { if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); break } } catch { }
