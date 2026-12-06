@@ -1,0 +1,20 @@
+# Metin dosyaları depoda LF, çalışma klasöründe CRLF olarak tutulur (Windows betikleri CRLF ister).
+# Git UTF-8 BOM baytlarına dokunmaz; .ps1 dosyalarındaki BOM korunur.
+* text=auto
+
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+*.cs   text eol=crlf
+*.html text eol=crlf
+*.js   text eol=crlf
+*.css  text eol=crlf
+*.md   text eol=crlf
+*.svg  text eol=crlf
+*.webmanifest text eol=crlf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary

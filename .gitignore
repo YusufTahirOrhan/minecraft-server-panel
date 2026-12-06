@@ -1,0 +1,72 @@
+# Bu depoda yalnızca uygulama bulunur. Kurulum klasöründe oluşan çalışma verileri (dünyalar, yedekler,
+# ayarlar, kayıtlar, oyuncu bilgileri) ve Minecraft sunucusunun kendi dosyaları depoya girmemelidir;
+# canlı bir kurulum bu klasöre kopyalansa bile.
+
+# --- Yönetim uygulamasının çalışma verileri ---
+_yonetim/*.json
+_yonetim/*.exe
+_yonetim/*.log
+_yonetim/*.txt
+_yonetim/*.tmp
+_yonetim/loglar/
+_yonetim/komutlar/
+_yonetim/guncelleme/
+_yonetim/geri-yukleme/
+_yonetim/playit/
+_yonetim/panel/ikon-*.png
+_yonetim/kaynak/panel.ico
+_yonetim/kaynak/*.exe
+_yonetim/kaynak/*.pdb
+
+# --- Minecraft Bedrock Dedicated Server (kurulumda minecraft.net'ten indirilir) ---
+/bedrock_server.exe
+/bedrock_server_how_to.html
+/release-notes.txt
+/server.properties
+/allowlist.json
+/whitelist.json
+/permissions.json
+/packetlimitconfig.json
+/profanity_filter.wlist
+/packet-statistics.txt
+/valid_known_packs.json
+/worlds/
+/yedekler/
+/behavior_packs/
+/resource_packs/
+/development_behavior_packs/
+/development_resource_packs/
+/development_skin_packs/
+/world_templates/
+/config/
+/definitions/
+/data/
+/premium_cache/
+/treatments/
+/minecraftpe/
+# Sunucunun ileride ekleyebileceği diğer kök dosyaları
+/*.exe
+/*.dll
+/*.pdb
+/*.json
+/*.txt
+/*.html
+/*.properties
+/*.wlist
+/*.log
+/*.zip
+
+# --- Genel ---
+# playit (internet paylaşımı) gizli anahtarı ve aracı hiçbir zaman depoya girmez
+playit.toml
+playitd*.exe
+*.tmp
+*.part
+*.zip
+*.exe
+*.mcworld
+*.mcpack
+*.mcaddon
+*.mctemplate
+Thumbs.db
+desktop.ini
