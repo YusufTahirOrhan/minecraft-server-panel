@@ -210,13 +210,40 @@ function Start-Sleeper([string]$asPath) {
   for ($i = 0; $i -lt 50 -and @(Get-Process -Id $p.Id -ErrorAction SilentlyContinue).Count -eq 0; $i++) { Start-Sleep -Milliseconds 50 }
   return $p
 }
-function Stop-Sleeper($p) {
+# Ends the sleeper started by Start-Sleeper and waits until its image file is left alone, so the next setup run's
+# pre-flight check (it opens every file exclusively) cannot see it "in use by another program".
+# Why the wait is needed: shortly after a program exits, Windows services open its .exe to inventory it (seen:
+# "Connected User Experiences and Telemetry" (DiagTrack) ~0.6 s and "Inventory and Compatibility Appraisal"
+# (InventorySvc) ~2.6 s after the exit, in about 1 of 3 runs). They open it by path, so a file put back at the same
+# path (-restoreBytes) is hit as well. Steps: the process with this PID is killed and must exit (10 s); leftover
+# processes running from the same path are killed too; the file is restored if asked; then the file must open
+# exclusively, at least 5 s after the exit and with no failed exclusive open in the last 2 s (bounded: 30 s).
+function Stop-Sleeper($p, [byte[]]$restoreBytes = $null) {
   if (-not $p) { return }
-  $exe = $null; try { $exe = $p.StartInfo.FileName } catch { }
-  try { if (-not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(5000) } } catch { }
-  # the image file can stay locked for a moment after the exit (e.g. an antivirus scan): wait until it can be opened exclusively
-  if ($exe -and [IO.File]::Exists($exe)) {
-    for ($i = 0; $i -lt 100; $i++) { try { $fs = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None'); $fs.Dispose(); break } catch { Start-Sleep -Milliseconds 50 } }
+  $exe = $p.StartInfo.FileName
+  $procId = $p.Id
+  try { if (-not $p.HasExited) { $p.Kill() } } catch [InvalidOperationException] { } catch [ComponentModel.Win32Exception] { }   # it exited meanwhile
+  if (-not $p.WaitForExit(10000)) { throw ('Stop-Sleeper: the fake program (PID ' + $procId + ') did not exit within 10 s: ' + $exe) }
+  $exited = [Diagnostics.Stopwatch]::StartNew()
+  foreach ($q in @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue)) {
+    $qp = $null; try { $qp = $q.Path } catch { }
+    if ($qp -and [string]::Equals($qp, $exe, [StringComparison]::OrdinalIgnoreCase)) {
+      try { $q.Kill() } catch { }
+      if (-not $q.WaitForExit(10000)) { throw ('Stop-Sleeper: a leftover process (PID ' + $q.Id + ') running ' + $exe + ' did not exit within 10 s') }
+      $exited.Restart()
+    }
+  }
+  if ($null -ne $restoreBytes) {
+    $err = $null
+    for ($i = 0; $i -lt 200; $i++) { try { [IO.File]::WriteAllBytes($exe, $restoreBytes); $err = $null; break } catch { $err = $_.Exception; Start-Sleep -Milliseconds 50 } }
+    if ($err) { throw ('Stop-Sleeper: could not restore ' + $exe + ' within 10 s: ' + $err.Message) }
+  }
+  if (-not [IO.File]::Exists($exe)) { return }   # setup moved it away (e.g. the 2.x panel during a migration)
+  $quiet = [Diagnostics.Stopwatch]::StartNew(); $last = ''
+  while ($exited.ElapsedMilliseconds -lt 5000 -or $quiet.ElapsedMilliseconds -lt 2000) {
+    if ($exited.ElapsedMilliseconds -gt 30000) { throw ('Stop-Sleeper: ' + $exe + ' was still opened by another program 30 s after the fake program ended (last error: ' + $last + ')') }
+    try { $fs = [IO.File]::Open($exe, 'Open', 'Read', 'None'); $fs.Dispose() } catch { $last = $_.Exception.Message; $quiet.Restart() }
+    Start-Sleep -Milliseconds 25
   }
 }
 function New-Lnk([string]$path, [string]$target, [string]$arguments, [string]$workDir) {
@@ -599,7 +626,7 @@ Test-Refusal 'running 2.x update (guncelleme.json Durum=calisiyor with a live Pi
 # playitd.exe must run from _yonetim\playit\playitd.exe itself: the fixture's exe is swapped for the sleeper, then restored
 $pdx = [IO.Path]::Combine($e0.Root, '_yonetim\playit\playitd.exe')
 $pdxBytes = [IO.File]::ReadAllBytes($pdx)
-Test-Refusal 'running 2.x playitd.exe (_yonetim\playit\playitd.exe)' { Start-Sleeper $pdx } { param($p) Stop-Sleeper $p; Start-Sleep -Milliseconds 200; [IO.File]::WriteAllBytes($pdx, $pdxBytes) } '*İnternet paylaşımı (playit) çalışıyor*'
+Test-Refusal 'running 2.x playitd.exe (_yonetim\playit\playitd.exe)' { Start-Sleeper $pdx } { param($p) Stop-Sleeper $p $pdxBytes } '*İnternet paylaşımı (playit) çalışıyor*'
 Check (-not (Compare-State $pristineE (Get-State $e0))) 'E fixture restored after the process tests'
 Test-Refusal 'declined at "Yeni klasör düzenine taşınsın mı?"' { $script:replies.Enqueue('h') } $null 'Taşıma yapılmadı; hiçbir değişiklik yapılmadı. Kurulum 2.x haliyle çalışmaya devam eder.' $true
 Test-Refusal 'declined at "Devam edilsin mi?"' { $script:replies.Enqueue(''); $script:replies.Enqueue('h') } $null 'Kurulum yapılmadı; hiçbir değişiklik yapılmadı.' $true
