@@ -334,7 +334,7 @@ function Write-ServerProperty {
 # caller keeps its old settings and retries later (e.g. so online play is not turned off by a momentary read error).
 function Get-ManagementSettings([switch]$Strict) {
   $a = @{
-    AutoShutdownMinutes = 60                     # 0 (off), 30, 60, 90, 120, 180, 240
+    AutoShutdownMinutes = 60                     # 0 (off), 30, 60, 90, 120, 180, 240; 60 only if the key is missing (installs from before 3.x keep their old default; setup writes 120 for new installs)
     WelcomeEnabled    = $true
     WelcomeText   = $null                  # 1-200 characters, single line; {ad} and {sayi} placeholders
     InternetEnabled     = $false                 # can only be turned on while allow-list=true (checked by the panel)

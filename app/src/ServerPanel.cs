@@ -3091,6 +3091,8 @@ namespace ServerPanel
         // Written by the panel, read by server-host.ps1. If the file or a key is missing or a value is invalid, the default is used.
 
         static readonly int[] AutoShutdownOptions = { 0, 30, 60, 90, 120, 180, 240 };   // minutes; 0 = off
+        // Used only when the key is missing or invalid: installs from before 3.x never stored it and keep their old default (60).
+        // New installs get 120 written by setup (setup.ps1 $NewInstallAutoShutdown).
         const int DefaultAutoShutdown = 60;
         // Default welcome message in both languages (same as common.ps1 $DefaultWelcome / $DefaultWelcomeEn).
         // If there is no saved text, it is invalid or it is one of these two, the default of the configured language is used; text

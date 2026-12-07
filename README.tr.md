@@ -12,7 +12,7 @@ bir panelden yönetilir.
 ## Neler yapabilir?
 
 - **Tek tıkla başlatma ve kapatma.** Kapatırken içerideki oyuncular 30 saniye önceden uyarılır, dünya kaydedilir ve (Windows kapanmıyorsa) otomatik yedek alınır.
-- **Kimse yokken otomatik kapanma.** Sunucuda bir süre kimse olmazsa kendiliğinden kapanır. Varsayılan 1 saattir; panelden 30 dakika ile 4 saat arasında seçilebilir ya da tamamen kapatılabilir.
+- **Kimse yokken otomatik kapanma.** Sunucuda bir süre kimse olmazsa kendiliğinden kapanır. Yeni kurulumlarda varsayılan 2 saattir; panelden 30 dakika ile 4 saat arasında seçilebilir ya da tamamen kapatılabilir.
 - **Bilgisayarı uyanık tutar.** Sunucu açıkken bilgisayar uykuya geçmez. İsterseniz (isteğe bağlı, varsayılan kapalı) sunucu açılınca Yüksek Performans güç planına da geçilir ve prize takılı dizüstü bilgisayarın kapağı kapansa da sunucu çalışmaya devam eder; sunucu kapanınca güç ayarları eski haline döner. Ayrıntılar aşağıda.
 - **İki dil.** Kurulum ve panel Türkçe ya da İngilizce kullanılabilir; dil kurulumda seçilir, sonra panelden değiştirilebilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
@@ -177,6 +177,8 @@ ayarlar ve kayıtlar olduğu gibi kalır.
   panel o dille devam eder.
 - 2.1'den önceki sürümler güç planını hep değiştiriyordu. Böyle bir kurulumu güncellediğinizde güç planı
   ayarı **açık** kalır (önceki davranış); istemiyorsanız panelden kapatın.
+- Otomatik kapanma süresi korunur. Süreyi hiç değiştirmemiş kurulumlar eski varsayılan olan 1 saatte kalır
+  (yeni kurulumlar 2 saatle başlar); panelden değiştirebilirsiniz.
 - Masaüstü kısayolları panelin dilindeki adlarla yeniden oluşturulur (panel ve betikler kısayolları bu adlarla
   anar). Bu kuruluma ait eski kısayollar (öbür dildeki adlarla ya da yeniden adlandırılmış olsalar da)
   kaldırılır; masaüstünde iki kopya kalmaz.

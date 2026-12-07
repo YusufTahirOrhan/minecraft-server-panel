@@ -12,7 +12,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 ## What it does
 
 - **One-click start and stop.** When stopping, players are warned 30 seconds in advance, the world is saved and (unless Windows is shutting down) a backup is made automatically.
-- **Automatic shutdown when nobody is playing.** If the server stays empty for a while, it stops by itself. The default is 1 hour; in the panel you can choose between 30 minutes and 4 hours, or turn it off.
+- **Automatic shutdown when nobody is playing.** If the server stays empty for a while, it stops by itself. The default is 2 hours for new installations; in the panel you can choose between 30 minutes and 4 hours, or turn it off.
 - **Keeps the computer awake.** The computer does not go to sleep while the server is running. Optionally (off by default) the computer also switches to the High Performance power plan while the server runs, and the server keeps running when you close the lid of a plugged-in laptop; the power settings are restored when the server stops. See below.
 - **Two languages.** Setup and the panel are available in English and Turkish; you pick the language during setup and can change it later in the panel.
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
@@ -184,6 +184,8 @@ settings and logs stay as they are.
   you choose a language during setup, the panel continues in that language.
 - Versions before 2.1 always changed the power plan. When you update such an installation, the power plan
   option stays **on** (the previous behaviour); turn it off in the panel if you do not want it.
+- The automatic shutdown time is kept. Installations that never changed it keep the old default of 1 hour
+  (new installations start with 2 hours); you can change it in the panel.
 - The desktop shortcuts are recreated with names in the panel's language (the scripts and the panel refer to
   them by these names). This installation's old shortcuts (in the other language, or even if you renamed them)
   are removed, so no duplicates are left.

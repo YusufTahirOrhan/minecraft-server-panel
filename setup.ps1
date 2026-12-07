@@ -7,7 +7,8 @@
 #      worlds, backups, settings, logs and status files are left untouched. A 2.x installation is first moved to the 3.0
 #      layout (app\, bedrock\) once, after confirmation (app\migrate.ps1; resumable and undoable).
 #   3. Copies the app files (app) to the install folder (byte for byte, encoding unchanged) and writes the panel's
-#      language and power plan settings (on a new install; on an update only the missing ones).
+#      language and power plan settings (on a new install; on an update only the missing ones) and, on a new install
+#      only, the automatic shutdown time (2 hours; existing installations keep theirs).
 #   4. If the Minecraft server (Bedrock Dedicated Server) is missing, downloads it from minecraft.net into bedrock\ after the license is accepted.
 #   5. Builds the panel (ServerPanel.exe) with the .NET Framework compiler that ships with Windows.
 #   6. Checks the firewall rules; adds them with a single administrator prompt if needed.
@@ -68,6 +69,7 @@ $EulaUrl              = 'https://www.minecraft.net/eula'
 $PrivacyUrl           = 'https://go.microsoft.com/fwlink/?LinkId=521839'
 $MinFreeSpace         = 2GB
 $LongPathLimit        = 80     # keep server file paths well below the 260-character limit
+$NewInstallAutoShutdown = 120  # minutes; written for new installs only (a missing key means 60, the default before 3.x)
 $RepoDir              = $PSScriptRoot
 $SourceDir            = [IO.Path]::Combine($RepoDir, 'app')
 $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
@@ -523,16 +525,22 @@ function Read-ManagementSettingsKeys([string]$targetManagement) {
   return $h
 }
 
-# Settings that setup writes ($current: keys in the file; $previousSetup: app\common.ps1 existed before copying).
-#  New install: Language = setup language, ChangePowerPlan = false (power plan untouched; can be turned on in the panel).
+# Settings that setup writes ($current: keys in the file; $previousSetup: app\common.ps1 existed before copying;
+# $migrated: a 2.x installation was moved to the 3.0 layout in this run).
+#  New install: Language = setup language, ChangePowerPlan = false (power plan untouched; can be turned on in the panel),
+#    AutoShutdownMinutes = $NewInstallAutoShutdown (2 hours).
 #  Update: an existing Language is kept; if it is missing (before 2.1, Turkish) the setup language is written only if
 #    it was chosen explicitly. If ChangePowerPlan is missing, true is written: older versions always switched the power
 #    plan, so that installation keeps working as before.
-function Get-SettingsToWrite([hashtable]$current, [bool]$previousSetup) {
+#  AutoShutdownMinutes is never written on an update or for a migrated 2.x installation (even one without a settings
+#    file): a stored value stays as it is, and a missing key keeps meaning 60 minutes (the old default, see
+#    Get-ManagementSettings), so the behaviour of an existing installation does not change silently.
+function Get-SettingsToWrite([hashtable]$current, [bool]$previousSetup, [bool]$migrated = $false) {
   $write = [ordered]@{}
   if (-not $previousSetup) {
     $write['Language'] = $script:SetupLanguage
     $write['ChangePowerPlan'] = $false
+    if (-not $migrated) { $write['AutoShutdownMinutes'] = $NewInstallAutoShutdown }
     return $write
   }
   if (-not $current.ContainsKey('Language') -and $script:LanguageChosen) { $write['Language'] = $script:SetupLanguage }
@@ -551,12 +559,12 @@ function Save-ManagementSettings([string]$targetManagement, [Collections.IDictio
   } (Join-PathString $targetManagement 'common.ps1') $values
 }
 
-function Invoke-SettingsStep([string]$targetManagement, [bool]$previousSetup) {
+function Invoke-SettingsStep([string]$targetManagement, [bool]$previousSetup, [bool]$migrated = $false) {
   $script:panelLanguage = $null
   $current = $null
   try {
     $current = Read-ManagementSettingsKeys $targetManagement
-    $write = Get-SettingsToWrite $current $previousSetup
+    $write = Get-SettingsToWrite $current $previousSetup $migrated
     if ($write.Count -gt 0) {
       Save-ManagementSettings $targetManagement $write
       $current = Read-ManagementSettingsKeys $targetManagement
@@ -1326,7 +1334,7 @@ function Invoke-Setup {
   $list = Get-AppFileList
   Copy-AppFiles $management $list
   Write-Ok ((Get-SetupText ($list.Count.ToString() + ' dosya kopyalandı ve doğrulandı: ') ($list.Count.ToString() + ' files copied and verified: ')) + $management)
-  Invoke-SettingsStep $management $previousApp
+  Invoke-SettingsStep $management $previousApp ([bool]$script:migrationResult)
 
   Write-Step 4 (Get-SetupText 'Minecraft sunucusu' 'Minecraft server')
   $downloaded = $false
