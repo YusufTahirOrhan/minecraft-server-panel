@@ -41,7 +41,8 @@ static class ProbeMinimap
         if (!InsideTestWork(Work)) { Console.WriteLine("safety: " + Work); return 2; }
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
-        var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests };
+        var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests,
+            DecoderTests, RenderTests, WorkerCommandTests, PerfSmoke };
         foreach (var t in tests)
         {
             try { t(); }
@@ -380,5 +381,365 @@ static class ProbeMinimap
             && text.Contains("manifest unknown tags: none") && text.Contains("(not used by the map): 49: 1") && text.Contains("16  minecraft:grass_block"), "inspect report on a synthetic world" + (code == 0 ? "" : ": " + text));
         o = new StringWriter();
         Check(MinimapInspect.Run(new[] { "--minimap-inspect", Path.Combine(Work, "does-not-exist") }, o) == 2, "inspect: missing folder -> exit 2");
+    }
+
+    // ---------------------------------------------------------------- rendering (phase 2)
+    // A synthetic world: SubChunkPrefix records + other keys, written as one L1 table (raw deflate).
+    class World
+    {
+        public readonly List<Tuple<byte[], ulong, byte, byte[]>> E = new List<Tuple<byte[], ulong, byte, byte[]>>();
+        ulong seq = 1;
+        public World Sub(int cx, int cz, int sub, SubChunkBuilder s) { s.YIndex = sub; E.Add(DbBuilder.Put(Fx.SubKey(cx, cz, sub), seq++, s.ToArray())); return this; }
+        public World Raw(byte[] k, byte[] v) { E.Add(DbBuilder.Put(k, seq++, v)); return this; }
+        public World Without(int cx, int cz)
+        {
+            var w = new World();
+            var prefix = Fx.ChunkKey(cx, cz, 0, 47, int.MinValue).Take(8).ToArray();
+            foreach (var e in E) if (!(e.Item1.Length == 10 && e.Item1.Take(8).SequenceEqual(prefix))) w.E.Add(e);
+            w.seq = seq;
+            return w;
+        }
+        public World Copy() { var w = new World(); w.E.AddRange(E); w.seq = seq; return w; }
+        public string Write(string dir, ulong tableNumber)
+        {
+            var db = new DbBuilder(dir);
+            db.Table(1, tableNumber, E, new SstWriter { Compression = 4, BlockSize = 8192 });
+            db.Finish();
+            return dir;
+        }
+    }
+
+    // A subchunk of air with one layer of `block` at local y (more layers via extra calls).
+    static SubChunkBuilder Layer(string block, int y)
+    {
+        var s = new SubChunkBuilder("minecraft:air", block);
+        s.Layer(y, 1);
+        return s;
+    }
+
+    static uint Px(string png, int x, int z)
+    {
+        using (var ms = new MemoryStream(File.ReadAllBytes(png)))
+        using (var b = new System.Drawing.Bitmap(ms))
+            return (uint)b.GetPixel(x, z).ToArgb();
+    }
+    static int R(uint c) { return (int)((c >> 16) & 0xFF); }
+    static int G(uint c) { return (int)((c >> 8) & 0xFF); }
+    static int Bl(uint c) { return (int)(c & 0xFF); }
+    static string H(uint c) { return "0x" + c.ToString("X8"); }
+
+    static WorkerResult Render(string db, string outDir, long budget, bool force)
+    {
+        return MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir, MemoryBudget = budget, Force = force });
+    }
+
+    static string Tile(string outDir, int level, int x, int z) { return MinimapWorker.TilePath(outDir, level, x, z, ".png"); }
+
+    static void DecoderTests()
+    {
+        var rnd = new Random(9);
+        foreach (int bits in new[] { 1, 2, 3, 4, 5, 6, 8, 16 })
+        {
+            int size = Math.Min(1 << bits, 300);
+            var s = new SubChunkBuilder();
+            for (int i = 0; i < size; i++) s.Add("minecraft:b" + i, null);
+            s.BitsPerBlock = bits;
+            for (int i = 0; i < 4096; i++) s.Blocks[i] = rnd.Next(size);
+            var d = SubChunkDecoder.Decode(s.ToArray(), true);
+            bool same = d.BitsPerBlock == bits && d.Palette.Length == size;
+            for (int i = 0; same && i < 4096; i++) same = d.Indices[i] == s.Blocks[i];
+            Check(same && d.Palette[size - 1].FullName == "minecraft:b" + (size - 1), "decode bits per block " + bits + (bits == 3 || bits == 5 || bits == 6 ? " (word padding)" : ""));
+        }
+        foreach (int version in new[] { 1, 8, 9 })
+        {
+            var s = Layer("minecraft:stone", 5);
+            s.Version = version;
+            s.YIndex = -2;
+            var d = SubChunkDecoder.Decode(s.ToArray(), true);
+            Check(d.Version == version && d.Indices[SubChunkDecoder.BlockIndex(3, 5, 7)] == 1 && d.Indices[SubChunkDecoder.BlockIndex(3, 6, 7)] == 0
+                && (version != 9 || d.YIndex == -2), "subchunk version " + version + " decoded");
+        }
+        {
+            var s = new SubChunkBuilder("minecraft:stone");
+            s.Waterlog = new SubChunkBuilder("minecraft:air", "minecraft:water");
+            s.Waterlog.Layer(3, 1);
+            var d = SubChunkDecoder.Decode(s.ToArray(), true);
+            Check(d.StorageCount == 2 && d.StorageBits[0] == 0 && d.OtherPalettes.Count == 1 && d.OtherPalettes[0][1].Name == "water" && d.Indices.All(i => i == 0),
+                "two storages: storage 0 = blocks, storage 1 read past correctly");
+        }
+        {
+            var s = new SubChunkBuilder("minecraft:stone") { NoCountForSingle = true };
+            var d = SubChunkDecoder.Decode(s.ToArray(), true);
+            Check(d.BitsPerBlock == 0 && d.Palette.Length == 1 && d.Palette[0].Name == "stone", "bits per block 0 without a palette count");
+            var bad = s.ToArray().Take(5).ToArray();
+            Throws<InvalidDataException>(() => SubChunkDecoder.Decode(bad, true), "truncated subchunk -> InvalidDataException");
+            var s7 = new SubChunkBuilder("minecraft:stone", "minecraft:dirt") { BitsPerBlock = 7 };
+            Throws<InvalidDataException>(() => SubChunkDecoder.Decode(s7.ToArray(), true), "bits per block 7 rejected");
+        }
+        {
+            var b = new BlockState { Name = "wool", FullName = "minecraft:wool", States = new SortedDictionary<string, string> { { "color", "red" } } };
+            uint c, c2;
+            bool known;
+            MinimapColors.Classify(b, out c, out known);
+            var modern = new BlockState { Name = "red_wool", FullName = "minecraft:red_wool", States = new SortedDictionary<string, string>() };
+            MinimapColors.Classify(modern, out c2, out known);
+            Check(known && c == c2 && c == 0xFFA12722u, "legacy wool|color=red = modern red_wool");
+            var slab = new BlockState { Name = "oak_slab", FullName = "minecraft:oak_slab", States = new SortedDictionary<string, string>() };
+            Check(MinimapColors.Classify(slab, out c, out known) == MinimapColors.KindOpaque && known && c == 0xFFA2834Fu, "oak_slab takes the oak planks colour");
+            var copper = new BlockState { Name = "waxed_oxidized_cut_copper_stairs", FullName = "minecraft:waxed_oxidized_cut_copper_stairs", States = new SortedDictionary<string, string>() };
+            var infested = new BlockState { Name = "infested_deepslate", FullName = "minecraft:infested_deepslate", States = new SortedDictionary<string, string>() };
+            uint c3;
+            bool k2;
+            MinimapColors.Classify(copper, out c, out known);
+            MinimapColors.Classify(infested, out c3, out k2);
+            Check(known && c == 0xFF52A284u && k2 && c3 == 0xFF505053u, "waxed/oxidized copper and infested_ variants take their base colour");
+            Check(MinimapColors.Count >= 150, "colour table has " + MinimapColors.Count + " entries (>= 150)");
+        }
+        {
+            uint a = MinimapColors.HashColour("minecraft:mystery_block"), a2 = MinimapColors.HashColour("minecraft:mystery_block"), b = MinimapColors.HashColour("minecraft:other_block");
+            int max = Math.Max(R(a), Math.Max(G(a), Bl(a))), min = Math.Min(R(a), Math.Min(G(a), Bl(a)));
+            double l = (max + min) / 510.0, sat = (max - min) / (255.0 - Math.Abs(max + min - 255.0));
+            Check(a == a2 && a != b && (a >> 24) == 0xFF && Math.Abs(l - 0.45) < 0.01 && Math.Abs(sat - 0.35) < 0.02, "hash colour: stable, per name, S 35 % L 45 % (" + H(a) + ")");
+        }
+    }
+
+    static void RenderTests()
+    {
+        var w = new World();
+        // (0,0): stone floor at y 64, a gold block at local (3,0) and a diamond block at local (0,5), both at y 65.
+        var s = Layer("minecraft:stone", 0);
+        int gold = s.Add("minecraft:gold_block", null), diamond = s.Add("minecraft:diamond_block", null);
+        s.Set(3, 1, 0, gold);
+        s.Set(0, 1, 5, diamond);
+        w.Sub(0, 0, 4, s);
+        // (1,0): lowest subchunk (-4) only; (2,0): highest subchunk (19) only.
+        w.Sub(1, 0, -4, Layer("minecraft:stone", 0));
+        w.Sub(2, 0, 19, Layer("minecraft:stone", 15));
+        // (3,0): stone top at y 47 (subchunk 2), subchunk 3 missing, 4 all air, 5 air except grass at column (0,0) y 80.
+        w.Sub(3, 0, 2, Layer("minecraft:stone", 15));
+        w.Sub(3, 0, 4, new SubChunkBuilder("minecraft:air"));
+        var s5 = new SubChunkBuilder("minecraft:air", "minecraft:grass_block");
+        s5.Set(0, 0, 0, 1);
+        w.Sub(3, 0, 5, s5);
+        // (4,0) / (5,0): single-entry palettes (bits per block 0) with and without the count.
+        w.Sub(4, 0, 4, new SubChunkBuilder("minecraft:stone"));
+        w.Sub(5, 0, 4, new SubChunkBuilder("minecraft:stone") { NoCountForSingle = true });
+        // (6,0): stone floor + water in storage 1 (waterlogging layer) -> stone.
+        var s6 = Layer("minecraft:stone", 0);
+        s6.Waterlog = new SubChunkBuilder("minecraft:air", "minecraft:water");
+        s6.Waterlog.Layer(0, 1);
+        s6.Waterlog.Layer(1, 1);
+        w.Sub(6, 0, 4, s6);
+        // (7,0): runtime palette; (8,0): legacy version 0.
+        w.Sub(7, 0, 4, new SubChunkBuilder("minecraft:stone") { Runtime = true });
+        w.Raw(Fx.SubKey(8, 0, 4), new byte[] { 0, 1, 2, 3 });
+        // (9,0): sand at y 64 under 3 blocks of water; (10,0): water from y 79 down 30+ blocks (sand at y 32).
+        var s9 = Layer("minecraft:sand", 0);
+        int water = s9.Add("minecraft:water", null);
+        s9.Layer(1, water); s9.Layer(2, water); s9.Layer(3, water);
+        w.Sub(9, 0, 4, s9);
+        var deep = new SubChunkBuilder("minecraft:water");
+        w.Sub(10, 0, 4, deep);
+        var deep3 = new SubChunkBuilder("minecraft:water");
+        w.Sub(10, 0, 3, deep3);
+        w.Sub(10, 0, 2, Layer("minecraft:sand", 0));
+        // (11,0): short grass on a grass block; (12,0): grass block alone.
+        var s11 = Layer("minecraft:grass_block", 0);
+        int tall = s11.Add("minecraft:short_grass", null);
+        s11.Layer(1, tall);
+        w.Sub(11, 0, 4, s11);
+        w.Sub(12, 0, 4, Layer("minecraft:grass_block", 0));
+        // (13,0): only in the Nether -> nothing in the overworld; plus named keys.
+        w.Raw(Fx.ChunkKey(13, 0, 1, 47, 4), Layer("minecraft:gold_block", 0).ToArray());
+        w.Raw(B("Overworld"), new byte[] { 1, 2 });
+        w.Raw(B("~local_player"), new byte[] { 3 });
+        // (14,0) at y 70 north of (14,1) at y 64: shading across a chunk border.
+        w.Sub(14, 0, 4, Layer("minecraft:stone", 6));
+        w.Sub(14, 1, 4, Layer("minecraft:stone", 0));
+        // (15,0): unknown block -> hash colour, counted.
+        w.Sub(15, 0, 4, Layer("minecraft:mystery_block", 0));
+        // (0,31) at y 70 (region 0,0 bottom row) north of (0,32) at y 64 (region 0,1): shading across a region border.
+        w.Sub(0, 31, 4, Layer("minecraft:stone", 6));
+        w.Sub(0, 32, 4, Layer("minecraft:stone", 0));
+        // (20,10), (21,10): plain chunks used by the incremental tests; (40,5): region 1,0.
+        w.Sub(20, 10, 4, Layer("minecraft:stone", 0));
+        w.Sub(21, 10, 4, Layer("minecraft:stone", 0));
+        w.Sub(40, 5, 4, Layer("minecraft:stone", 0));
+        var db = w.Write(Path.Combine(Work, "r-db1"), 10);
+        var outDir = Path.Combine(Work, "r-out");
+        var r = Render(db, outDir, 32L << 20, false);
+        var t00 = Tile(outDir, 0, 0, 0);
+        Check(!r.Unchanged && r.FullRebuild && r.Chunks == 21 && r.ChunksDecoded == 21 && File.Exists(t00) && File.Exists(Tile(outDir, 0, 0, 1)) && File.Exists(Tile(outDir, 0, 1, 0)),
+            "first render: 21 chunks decoded, region tiles 0,0 / 0,1 / 1,0 (" + r.Chunks + " chunks)");
+        Check(File.Exists(Tile(outDir, 1, 0, 0)) && File.Exists(Tile(outDir, 2, 0, 0)) && File.Exists(Tile(outDir, 3, 0, 0)) && File.Exists(Tile(outDir, 4, 0, 0)) && !File.Exists(Tile(outDir, 5, 0, 0)),
+            "overview levels 1..4 written");
+
+        // Stone at y 64 on flat ground: 0x7D * (0.85 + 0.3 * 128 / 384) = 125 * 0.95 = 118.75 -> 0x77.
+        Check(Px(t00, 5, 3) == 0xFF777777u, "flat stone at y 64 = 0xFF777777 (" + H(Px(t00, 5, 3)) + ")");
+        // Orientation: x to the right, z (south) down, block index (x << 8) | (z << 4) | y.
+        uint g = Px(t00, 3, 0), dm = Px(t00, 0, 5);
+        Check(R(g) > 200 && G(g) > 170 && Bl(g) < 100 && Px(t00, 4, 0) != g && Px(t00, 3, 1) != g, "gold block at local x 3, z 0 -> pixel (3, 0) (" + H(g) + ")");
+        Check(G(dm) > 200 && Bl(dm) > 200 && R(dm) < 150 && Px(t00, 5, 0) != dm, "diamond block at local x 0, z 5 -> pixel (0, 5), not (5, 0) (" + H(dm) + ")");
+        // South of the raised gold block: 1 + (64 - 65) * 0.08 = 0.92 darker.
+        Check(R(Px(t00, 3, 1)) == (int)Math.Round(125 * 0.95 * 0.92), "block south of a higher one is darker (" + H(Px(t00, 3, 1)) + ")");
+        Check(Px(t00, 16 + 4, 4) == 0xFF6A6A6Au, "subchunk -4: y -64 -> 0.85 brightness (" + H(Px(t00, 20, 4)) + ")");
+        Check(Px(t00, 32 + 4, 4) == 0xFF909090u, "subchunk 19: y 319 -> 1.149 brightness (" + H(Px(t00, 36, 4)) + ")");
+        Check(Px(t00, 48 + 4, 4) == 0xFF757575u && Px(t00, 48, 0) == 0xFF6AA242u, "top block across empty/missing subchunks: stone y 47 and grass y 80 (" + H(Px(t00, 52, 4)) + ", " + H(Px(t00, 48, 0)) + ")");
+        Check(Px(t00, 64 + 4, 4) == Px(t00, 80 + 4, 4) && Px(t00, 64 + 4, 4) == 0xFF787878u, "bits per block 0 with and without palette count: stone at y 79 (" + H(Px(t00, 68, 4)) + ")");
+        Check(Px(t00, 96 + 4, 4) == 0xFF777777u, "water in storage 1 ignored: stone (" + H(Px(t00, 100, 4)) + ")");
+        uint rt = Px(t00, 112 + 4, 4), lg = Px(t00, 128 + 4, 4);
+        Check(R(rt) == Bl(rt) && R(rt) > G(rt) && r.Render.RuntimeSubchunks == 1, "runtime palette -> runtime colour, counted (" + H(rt) + ")");
+        Check(R(lg) == G(lg) && G(lg) == Bl(lg) && R(lg) > 60 && r.Render.LegacySubchunks == 1, "legacy subchunk -> grey, counted (" + H(lg) + ")");
+        uint shallow = Px(t00, 144 + 4, 4), deepPx = Px(t00, 160 + 4, 4);
+        Check(Bl(deepPx) > 2 * R(deepPx) && Bl(shallow) > R(shallow) && Bl(shallow) < Bl(deepPx) && R(shallow) > R(deepPx) && G(shallow) > G(deepPx),
+            "water: shallow water shows the sand floor, deep water is plain water (" + H(shallow) + ", " + H(deepPx) + ")");
+        Check(Px(t00, 176 + 4, 4) == Px(t00, 192 + 4, 4), "short grass is transparent: same as bare grass block");
+        Check((Px(t00, 208 + 4, 4) >> 24) == 0, "Nether-only chunk -> transparent in the overworld");
+        Check(R(Px(t00, 224 + 4, 16)) < R(Px(t00, 224 + 4, 17)) && R(Px(t00, 224 + 4, 16)) == (int)Math.Round(125 * 0.95 * 0.75), "shading across a chunk border (6 blocks lower -> 0.75)");
+        Check(r.Render.UnknownBlocks.ContainsKey("minecraft:mystery_block") && Px(t00, 240 + 4, 4) == MinimapColors.Scale(MinimapColors.HashColour("mystery_block"), 0.95),
+            "unknown block: hash colour, counted");
+        var t01 = Tile(outDir, 0, 0, 1);
+        Check(R(Px(t01, 4, 0)) == (int)Math.Round(125 * 0.95 * 0.75) && Px(t01, 4, 1) == 0xFF777777u, "shading across a region border uses the north region's bottom row");
+        Check((Px(t00, 300, 300) >> 24) == 0, "no chunk -> transparent pixel");
+        var state = File.ReadAllText(Path.Combine(outDir, "state.json"));
+        Check(state.Contains("\"generation\": 1,") && state.Contains("\"minecraft:mystery_block\": 256") && state.Contains("\"bounds\": { \"minRx\": 0, \"maxRx\": 1, \"minRz\": 0, \"maxRz\": 1 }"),
+            "state.json: generation, unknown blocks, bounds");
+        // Overview level 1 = the four regions scaled down 2:1: region 0,0 pixel (6,6) -> (3,3), region 0,1 -> lower half.
+        var l1 = Tile(outDir, 1, 0, 0);
+        Check(Px(l1, 3, 3) == 0xFF777777u && Px(l1, 2, 256 + 4) == 0xFF777777u && (Px(l1, 300, 100) >> 24) == 0, "overview level 1 = children scaled 2:1");
+
+        IncrementalTests(w, db, outDir);
+    }
+
+    static Dictionary<string, DateTime> Times(string outDir)
+    {
+        return Directory.GetFiles(Path.Combine(outDir, "tiles"), "*", SearchOption.AllDirectories).ToDictionary(f => f, f => File.GetLastWriteTimeUtc(f));
+    }
+
+    static void IncrementalTests(World w, string db, string outDir)
+    {
+        var before = Times(outDir);
+        System.Threading.Thread.Sleep(30);
+        var r = Render(db, outDir, 32L << 20, false);
+        Check(r.Unchanged && r.Written.Count == 0 && Times(outDir).SequenceEqual(before), "no change: fast path, nothing parsed or written");
+
+        // Compaction-only rewrite: same records in a table with another number -> parsed, nothing decoded or written.
+        var db2 = w.Write(Path.Combine(Work, "r-db2"), 20);
+        r = Render(db2, outDir, 32L << 20, false);
+        Check(!r.Unchanged && !r.FullRebuild && r.Chunks == 21 && r.ChunksDecoded == 0 && r.Written.Count == 0 && Times(outDir).SequenceEqual(before),
+            "compaction-only rewrite: no chunk decoded, no tile rewritten");
+
+        // One changed chunk (20,10): exactly its region tile + one tile per overview level; pixels differ only inside the chunk
+        // (and the row south of it, whose shading depends on it).
+        var old00 = File.ReadAllBytes(Tile(outDir, 0, 0, 0));
+        var w3 = w.Without(20, 10);
+        w3.Sub(20, 10, 4, Layer("minecraft:gold_block", 3));
+        var db3 = w3.Write(Path.Combine(Work, "r-db3"), 30);
+        r = Render(db3, outDir, 32L << 20, false);
+        var expect = new[] { Tile(outDir, 0, 0, 0), Tile(outDir, 1, 0, 0), Tile(outDir, 2, 0, 0), Tile(outDir, 3, 0, 0), Tile(outDir, 4, 0, 0) };
+        Check(r.ChunksDecoded == 1 && r.RegionsWritten == 1 && r.Written.OrderBy(x => x).SequenceEqual(expect.OrderBy(x => x)),
+            "one changed chunk: decoded alone, region tile + 4 overview tiles written (" + string.Join(", ", r.Written.Select(Path.GetFileName)) + ")");
+        int outside = 0, inside = 0;
+        using (var a = new System.Drawing.Bitmap(new MemoryStream(old00)))
+        using (var b = new System.Drawing.Bitmap(new MemoryStream(File.ReadAllBytes(Tile(outDir, 0, 0, 0)))))
+            for (int z = 0; z < 512; z++)
+                for (int x = 0; x < 512; x++)
+                    if (a.GetPixel(x, z) != b.GetPixel(x, z))
+                    {
+                        if (x >= 320 && x < 336 && z >= 160 && z <= 176) inside++; else outside++;
+                    }
+        Check(inside >= 256 && outside == 0, "pixel difference confined to the changed chunk (+ the shading row south of it): " + inside + " inside, " + outside + " outside");
+        var tiles = File.ReadAllText(Path.Combine(outDir, "tiles.txt"));
+        Check(r.Generation == 3 && tiles.Contains("0 0 0 0 3\r\n") && tiles.Contains("0 0 1 0 1\r\n") && tiles.Contains("0 4 0 0 3\r\n"), "tiles.txt: rewritten tiles get the run's generation (3), the others keep 1");
+
+        // A changed chunk in the bottom row of region 0,0: region 0,1 is reshaded (its first row depends on it).
+        var w4 = w3.Without(0, 31);
+        w4.Sub(0, 31, 4, Layer("minecraft:stone", 2));
+        var db4 = w4.Write(Path.Combine(Work, "r-db4"), 40);
+        var t01 = Tile(outDir, 0, 0, 1);
+        uint beforeBorder = Px(t01, 4, 0);
+        r = Render(db4, outDir, 32L << 20, false);
+        Check(r.ChunksDecoded == 1 && r.RegionsWritten == 1 && r.RegionsReshaded == 1 && r.Written.Contains(t01) && Px(t01, 4, 0) != beforeBorder
+            && R(Px(t01, 4, 0)) == (int)Math.Round(125 * 0.95 * (1 - 2 * 0.08)), "bottom-row change reshades the region to the south");
+
+        // Deleted chunk -> cleared; whole region gone -> its tiles removed, the overview tile still exists for the others.
+        var w5 = w4.Without(21, 10).Without(40, 5);
+        var db5 = w5.Write(Path.Combine(Work, "r-db5"), 50);
+        r = Render(db5, outDir, 32L << 20, false);
+        Check(r.ChunksDeleted == 2 && r.RegionsDeleted == 1 && (Px(Tile(outDir, 0, 0, 0), 21 * 16 + 3, 163) >> 24) == 0 && !File.Exists(Tile(outDir, 0, 1, 0))
+            && !File.Exists(MinimapWorker.TilePath(outDir, 0, 1, 0, ".dat")) && File.Exists(Tile(outDir, 1, 0, 0)) && (Px(Tile(outDir, 1, 0, 0), 256 + 40, 40) >> 24) == 0,
+            "deleted chunk cleared; empty region tile removed; overview updated");
+        var tiles5 = File.ReadAllText(Path.Combine(outDir, "tiles.txt"));
+        Check(!tiles5.Contains("0 0 1 0 "), "tiles.txt: removed tile is no longer listed");
+
+        // Restore: lower file numbers than last time -> full rebuild.
+        var db6 = w.Write(Path.Combine(Work, "r-db6"), 7);
+        r = Render(db6, outDir, 32L << 20, false);
+        Check(r.FullRebuild && r.ChunksDecoded == 21 && File.Exists(Tile(outDir, 0, 1, 0)), "restore (file numbers went back): full rebuild");
+
+        // Forced spooling (memory budget of one chunk) gives byte-identical tiles.
+        var outSpool = Path.Combine(Work, "r-out-spool");
+        var rs = Render(db6, outSpool, 1, true);
+        var outPlain = Path.Combine(Work, "r-out-plain");
+        Render(db6, outPlain, 32L << 20, true);
+        var a1 = Directory.GetFiles(Path.Combine(outPlain, "tiles"), "*.png", SearchOption.AllDirectories).Select(f => f.Substring(outPlain.Length)).OrderBy(f => f).ToList();
+        var a2 = Directory.GetFiles(Path.Combine(outSpool, "tiles"), "*.png", SearchOption.AllDirectories).Select(f => f.Substring(outSpool.Length)).OrderBy(f => f).ToList();
+        bool same = a1.SequenceEqual(a2) && a1.All(f => File.ReadAllBytes(outPlain + f).SequenceEqual(File.ReadAllBytes(outSpool + f)));
+        Check(rs.SpooledChunks == 21 && same && !Directory.Exists(Path.Combine(outSpool, "spool")), "forced spool: " + a1.Count + " identical PNGs, spool folder removed");
+    }
+
+    static void WorkerCommandTests()
+    {
+        var w = new World();
+        w.Sub(0, 0, 4, Layer("minecraft:stone", 0));
+        var dir = Path.Combine(Work, "cmd-world");
+        var db = w.Write(Path.Combine(dir, "db"), 10);
+        var o = new StringWriter();
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--source", db, "--out", Path.Combine(dir, "map") }, o) == 2 && !Directory.Exists(Path.Combine(dir, "map")),
+            "worker refuses an output folder inside the world folder");
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--source", db }, new StringWriter()) == 2, "worker without --out -> usage, exit 2");
+        o = new StringWriter();
+        var outDir = Path.Combine(Work, "cmd-out");
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--source", db, "--out", outDir }, o) == 0 && o.ToString().Contains("generation 1 (full rebuild): 1 chunks")
+            && File.Exists(Tile(outDir, 0, 0, 0)), "worker command renders a db folder");
+        o = new StringWriter();
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--source", db, "--out", outDir }, o) == 0 && o.ToString().StartsWith("unchanged"), "worker command: second run unchanged");
+        o = new StringWriter();
+        MinimapInspect.Run(new[] { "--minimap-inspect", db }, o);
+        var text = o.ToString();
+        int at = text.IndexOf("not in the colour table (", StringComparison.Ordinal);
+        Check(at > 0 && text.Substring(at).Contains("; 0 names") && text.Contains("      1  minecraft:stone"), "inspect: names unknown to the colour table listed (none here)");
+    }
+
+    static void PerfSmoke()
+    {
+        // 20,000 chunks (142 x 142 grid minus a few), one subchunk each, written as tables of ~2 MB like Bedrock does.
+        var dir = Path.Combine(Work, "perf-db");
+        var db = new DbBuilder(dir);
+        var s = new SubChunkBuilder("minecraft:air", "minecraft:stone", "minecraft:grass_block", "minecraft:water");
+        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) { s.Set(x, 0, z, 1); s.Set(x, 1, z, (x + z) % 5 == 0 ? 3 : 2); }
+        s.YIndex = 4;
+        var value = s.ToArray();
+        var entries = new List<Tuple<byte[], ulong, byte, byte[]>>();
+        ulong seq = 1;
+        for (int i = 0; i < 20000; i++) entries.Add(DbBuilder.Put(Fx.SubKey(i % 142 - 71, i / 142 - 71, 4), seq++, value));
+        var sorted = DbBuilder.Sort(entries);
+        ulong number = 10;
+        for (int start = 0; start < sorted.Count; start += 1500)
+            db.Table(1, number++, sorted.Skip(start).Take(1500), new SstWriter { Compression = 4, BlockSize = 4096 });
+        db.Finish();
+        var outDir = Path.Combine(Work, "perf-out");
+        var proc = System.Diagnostics.Process.GetCurrentProcess();
+        var cpu0 = proc.TotalProcessorTime;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = Render(dir, outDir, 32L << 20, false);
+        sw.Stop();
+        proc.Refresh();
+        Console.WriteLine("PERF  20000 chunks: full render " + sw.ElapsedMilliseconds + " ms wall, " + (long)(proc.TotalProcessorTime - cpu0).TotalMilliseconds + " ms CPU, "
+            + r.RegionsWritten + " regions, " + r.OverviewsWritten + " overview tiles, peak working set " + (proc.PeakWorkingSet64 >> 20) + " MB");
+        sw.Restart();
+        var r2 = Render(dir, outDir, 32L << 20, true);
+        Console.WriteLine("PERF  20000 chunks: forced re-run (hash check only) " + sw.ElapsedMilliseconds + " ms, decoded " + r2.ChunksDecoded);
+        Check(r.Chunks == 20000 && r.ChunksDecoded == 20000 && r2.ChunksDecoded == 0 && r2.Written.Count == 0, "perf smoke: 20,000 chunks rendered, re-run decodes nothing");
     }
 }

@@ -91,7 +91,7 @@ $versionSource = Join-Path ([IO.Path]::GetTempPath()) ('ServerPanel-version-' + 
   '[assembly: System.Reflection.AssemblyInformationalVersion("' + $appVersion + '")]' + "`r`n"), (New-Object Text.UTF8Encoding($false)))
 try {
   & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:$ico /out:$exe `
-    /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+    /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Drawing.dll `
     $sources $versionSource
 } finally {
   Remove-Item -LiteralPath $versionSource -Force -ErrorAction SilentlyContinue

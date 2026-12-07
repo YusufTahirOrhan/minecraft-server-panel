@@ -1009,6 +1009,11 @@ namespace ServerPanel
                 MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
                 return MinecraftServerPanel.Minimap.MinimapInspect.Run(args, Console.Out);
             }
+            if (args.Length > 0 && args[0] == "--minimap-worker")
+            {
+                MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
+                return MinecraftServerPanel.Minimap.MinimapWorker.Run(args, Console.Out);
+            }
             RefreshLanguage();
             bool browser = !args.Contains("--no-browser") && !args.Contains("--tarayici-yok");   // also accept the 2.x flag (old startup shortcuts)
             bool createdNew;

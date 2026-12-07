@@ -3,9 +3,13 @@
 // no LOCK file is taken and nothing is ever written next to them.
 // This file does not depend on the panel (ServerPanel.cs); the tests compile it on its own.
 //   ServerPanel.exe --minimap-inspect <db dir>   prints what the reader finds (tables, logs, compression, keys, subchunks, blocks).
+//   ServerPanel.exe --minimap-worker --source <db dir> --out <dir> [--force]
+//                                                renders the overworld into tiles\0\<level>\<x>_<z>.png (manual mode).
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -1131,8 +1135,33 @@ namespace MinecraftServerPanel.Minimap
             }
         }
 
-        // Phase 2 lists the names that the colour table does not know.
-        static void WriteUnknownColours(Dictionary<string, long> names, TextWriter o) { }
+        // Block names that the colour table does not know (they get a colour from a hash of the name).
+        static void WriteUnknownColours(Dictionary<string, long> names, TextWriter o)
+        {
+            var unknown = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var kv in names)
+            {
+                var full = kv.Key;
+                int i = full.IndexOf(" [", StringComparison.Ordinal);
+                var b = new BlockState();
+                b.FullName = i < 0 ? full : full.Substring(0, i);
+                b.Name = b.FullName.StartsWith("minecraft:", StringComparison.Ordinal) ? b.FullName.Substring(10) : b.FullName;
+                b.States = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                if (i >= 0)
+                    foreach (var pair in full.Substring(i + 2).TrimEnd(']').Split(','))
+                    {
+                        int eq = pair.IndexOf('=');
+                        if (eq > 0) b.States[pair.Substring(0, eq)] = pair.Substring(eq + 1);
+                    }
+                if (MinimapColors.IsKnown(b)) continue;
+                long n;
+                unknown.TryGetValue(b.FullName, out n);
+                unknown[b.FullName] = n + kv.Value;
+            }
+            o.WriteLine("not in the colour table (" + MinimapColors.Count + " entries; " + unknown.Count + " names, hash colour used):");
+            foreach (var kv in unknown.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal).Take(40))
+                o.WriteLine("  " + kv.Value.ToString(CultureInfo.InvariantCulture).PadLeft(7) + "  " + kv.Key);
+        }
 
         static string BlockKey(BlockState b)
         {
@@ -1167,6 +1196,1172 @@ namespace MinecraftServerPanel.Minimap
             if (ChunkKey.TryParse(u, out c))
                 return "(" + c.X + "," + c.Z + (c.Dimension != 0 ? " d" + c.Dimension : "") + " t" + c.Tag + (u.Length == 10 || u.Length == 14 ? " s" + c.SubIndex : "") + ")";
             return Printable(u);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ colours
+    // Map colours of common blocks (top view), modern names and legacy name|state forms. Unknown blocks get a stable colour from a
+    // hash of their name (counted). Kinds: transparent (scan goes on below), water (blended with the floor), opaque.
+    static class MinimapColors
+    {
+        internal const int KindTransparent = 0, KindOpaque = 1, KindWater = 2;
+        internal const uint LegacyGrey = 0xFF8A8A8A;     // pre-palette subchunks (not decoded)
+        internal const uint RuntimeColour = 0xFF8E6E8E;  // runtime-id palettes (not decoded)
+        internal const uint WaterColour = 0xFF3F76E4;
+
+        static readonly Dictionary<string, uint> colours = new Dictionary<string, uint>(StringComparer.Ordinal);
+        static readonly HashSet<string> transparent = new HashSet<string>(StringComparer.Ordinal);
+        static readonly HashSet<string> water = new HashSet<string>(StringComparer.Ordinal);
+        static readonly string[] stateKeys = { "color", "stone_type", "wood_type", "old_log_type", "new_log_type", "old_leaf_type", "new_leaf_type",
+            "sand_type", "dirt_type", "sponge_type", "sandstone_type", "prismarine_block_type", "chisel_type", "stone_brick_type", "double_plant_type" };
+        static readonly string[] shapeSuffixes = { "_double_slab", "_slab", "_stairs", "_wall", "_fence_gate", "_fence", "_door", "_trapdoor" };
+        static readonly string[] thinSuffixes = { "_button", "_pressure_plate", "_sign", "_sapling", "_carpet_thin", "_torch", "_rail", "_banner", "_head", "_skull", "_candle", "_coral_fan", "_coral_wall_fan" };
+
+        static readonly string[] copperStages = { "exposed_", "weathered_", "oxidized_" };
+        static readonly uint[] copperStageColours = { 0xA17E68, 0x6C9A6E, 0x52A284 };
+
+        static void C(uint rgb, params string[] names) { foreach (var n in names) colours[n] = 0xFF000000u | rgb; }
+
+        static MinimapColors()
+        {
+            foreach (var n in new[] { "air", "cave_air", "void_air", "structure_void", "barrier", "short_grass", "tallgrass", "tall_grass", "fern", "large_fern",
+                "deadbush", "dead_bush", "yellow_flower", "red_flower", "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "red_tulip", "orange_tulip",
+                "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley", "wither_rose", "torchflower", "sunflower", "lilac", "rose_bush",
+                "peony", "double_plant", "sapling", "torch", "soul_torch", "redstone_torch", "unlit_redstone_torch", "rail", "golden_rail", "detector_rail",
+                "activator_rail", "redstone_wire", "tripwire", "tripwire_hook", "glow_lichen", "leaf_litter", "pink_petals", "wildflowers", "short_dry_grass",
+                "tall_dry_grass", "bush", "firefly_bush", "lever", "ladder", "web", "cobweb", "brown_mushroom", "red_mushroom", "crimson_roots", "warped_roots",
+                "nether_sprouts", "hanging_roots", "spore_blossom", "cave_vines", "cave_vines_head_with_berries", "cave_vines_body_with_berries", "sculk_vein",
+                "vine", "weeping_vines", "twisting_vines", "frog_spawn", "snow_layer_none", "string", "standing_sign", "wall_sign", "pointed_dripstone",
+                "small_amethyst_bud", "medium_amethyst_bud", "large_amethyst_bud", "amethyst_cluster", "end_rod", "lightning_rod", "chain", "item_frame",
+                "glow_frame", "flower_pot", "pitcher_plant", "pitcher_crop", "torchflower_crop", "big_dripleaf", "small_dripleaf_block", "resin_clump", "eyeblossom",
+                "open_eyeblossom", "closed_eyeblossom", "cactus_flower", "fire", "soul_fire", "cocoa", "trip_wire", "iron_chain", "candle", "sculk_vein" })
+                transparent.Add(n);
+            foreach (var n in new[] { "water", "flowing_water", "seagrass", "kelp", "kelp_plant", "tall_seagrass", "bubble_column" }) water.Add(n);
+
+            // Terrain
+            C(0x6EA845, "grass_block", "grass");
+            C(0x866043, "dirt", "dirt|dirt_type=normal"); C(0x77553B, "coarse_dirt", "dirt|dirt_type=coarse"); C(0x5A3F1D, "podzol"); C(0x6F6265, "mycelium");
+            C(0x90684D, "rooted_dirt", "dirt_with_roots"); C(0x3C3A3D, "mud"); C(0x948650, "dirt_path", "grass_path"); C(0x6B4A2B, "farmland");
+            C(0x7D7D7D, "stone", "stone|stone_type=stone", "smooth_stone", "stone_bricks", "stonebrick");
+            C(0x7A7A7A, "cobblestone"); C(0x6E7D5E, "mossy_cobblestone", "mossy_stone_bricks");
+            C(0x9A6C5A, "granite", "stone|stone_type=granite", "polished_granite", "stone|stone_type=granite_smooth");
+            C(0xBDBDBD, "diorite", "stone|stone_type=diorite", "polished_diorite", "stone|stone_type=diorite_smooth");
+            C(0x888889, "andesite", "stone|stone_type=andesite", "polished_andesite", "stone|stone_type=andesite_smooth");
+            C(0x505053, "deepslate", "cobbled_deepslate", "polished_deepslate"); C(0x464648, "deepslate_bricks", "deepslate_tiles");
+            C(0x6C6D66, "tuff"); C(0xDFE0DC, "calcite"); C(0x866B5C, "dripstone_block"); C(0x847F7E, "gravel");
+            C(0xDBCFA3, "sand", "sand|sand_type=normal", "sandstone", "cut_sandstone", "smooth_sandstone", "chiseled_sandstone");
+            C(0xBE6621, "red_sand", "sand|sand_type=red", "red_sandstone", "cut_red_sandstone", "smooth_red_sandstone");
+            C(0xA0A6B3, "clay"); C(0x555555, "bedrock"); C(0x0F0A18, "obsidian", "crying_obsidian");
+            C(0xF9FEFE, "snow", "powder_snow"); C(0xF0FAFA, "snow_layer"); C(0x91B7FD, "ice", "frosted_ice"); C(0x8DB4FA, "packed_ice"); C(0x74A7FD, "blue_ice");
+            C(0x596E2D, "moss_block", "moss_carpet"); C(0x985E43, "hardened_clay", "terracotta");
+            C(0xD4590F, "lava", "flowing_lava"); C(0x8E3F1F, "magma");
+            // Ores
+            C(0x6A6A6A, "coal_ore"); C(0x8A8077, "iron_ore"); C(0x7C7D6F, "copper_ore"); C(0x8F8C7D, "gold_ore"); C(0x845F5F, "redstone_ore", "lit_redstone_ore");
+            C(0x67708A, "lapis_ore"); C(0x79918F, "diamond_ore"); C(0x6B8A73, "emerald_ore");
+            C(0x4A4A4E, "deepslate_coal_ore", "deepslate_iron_ore", "deepslate_copper_ore", "deepslate_gold_ore", "deepslate_redstone_ore",
+                "lit_deepslate_redstone_ore", "deepslate_lapis_ore", "deepslate_diamond_ore", "deepslate_emerald_ore");
+            // Wood (top of logs, planks)
+            C(0x97784A, "oak_log", "log|old_log_type=oak", "stripped_oak_log", "oak_wood"); C(0x6B5030, "spruce_log", "log|old_log_type=spruce", "spruce_wood");
+            C(0xC1B381, "birch_log", "log|old_log_type=birch", "birch_wood"); C(0x957047, "jungle_log", "log|old_log_type=jungle", "jungle_wood");
+            C(0x95592F, "acacia_log", "log2|new_log_type=acacia", "acacia_wood"); C(0x4A3720, "dark_oak_log", "log2|new_log_type=dark_oak", "dark_oak_wood");
+            C(0x6E2F2A, "mangrove_log", "mangrove_roots"); C(0xC48D8A, "cherry_log"); C(0xC2AF52, "bamboo_block", "bamboo_planks");
+            C(0xA2834F, "oak_planks", "planks|wood_type=oak", "oak"); C(0x735531, "spruce_planks", "planks|wood_type=spruce", "spruce");
+            C(0xC0AF79, "birch_planks", "planks|wood_type=birch", "birch"); C(0xA0734D, "jungle_planks", "planks|wood_type=jungle", "jungle");
+            C(0xA85A32, "acacia_planks", "planks|wood_type=acacia", "acacia"); C(0x42291A, "dark_oak_planks", "planks|wood_type=dark_oak", "dark_oak");
+            C(0x763631, "mangrove_planks", "mangrove"); C(0xE2B2AC, "cherry_planks", "cherry"); C(0x7E3A56, "crimson_planks", "crimson_stem", "crimson");
+            C(0x2B6963, "warped_planks", "warped_stem", "warped");
+            // Leaves and plants
+            C(0x4A7A2A, "oak_leaves", "leaves|old_leaf_type=oak", "azalea_leaves"); C(0x3D5E3D, "spruce_leaves", "leaves|old_leaf_type=spruce");
+            C(0x5D8040, "birch_leaves", "leaves|old_leaf_type=birch"); C(0x3C8A1E, "jungle_leaves", "leaves|old_leaf_type=jungle");
+            C(0x4F7F1E, "acacia_leaves", "leaves2|new_leaf_type=acacia"); C(0x3F6B1E, "dark_oak_leaves", "leaves2|new_leaf_type=dark_oak");
+            C(0x4D7A20, "mangrove_leaves"); C(0xE5ADC2, "cherry_leaves"); C(0x6E7642, "flowering_azalea_leaves"); C(0x6E8A5A, "pale_oak_leaves");
+            C(0x5A8A2E, "cactus"); C(0x8DB65E, "sugar_cane", "reeds"); C(0xC57618, "pumpkin", "carved_pumpkin", "lit_pumpkin"); C(0x6F9223, "melon_block");
+            C(0xA68C10, "hay_block"); C(0x5D8C1D, "bamboo"); C(0x208030, "waterlily", "lily_pad"); C(0xA6A03C, "wheat"); C(0x3E8A1E, "carrots", "potatoes", "beetroot");
+            C(0x3C6A2A, "sweet_berry_bush"); C(0x957051, "brown_mushroom_block"); C(0xC82E2D, "red_mushroom_block"); C(0x6B7F3A, "azalea", "flowering_azalea");
+            // Building blocks
+            C(0x96614F, "brick_block", "bricks"); C(0xC0DBE0, "glass", "glass_pane"); C(0xEBE5DE, "quartz_block", "smooth_quartz", "quartz_bricks", "quartz_pillar");
+            C(0x6B5A3A, "bookshelf"); C(0x7C5A35, "crafting_table"); C(0x6E6E6E, "furnace", "lit_furnace", "blast_furnace", "smoker", "dispenser", "dropper");
+            C(0x9C6E2A, "chest", "trapped_chest", "barrel"); C(0xD8AE6B, "glowstone"); C(0xADC8BE, "sea_lantern"); C(0xDCDCDC, "iron_block");
+            C(0xF6D03D, "gold_block"); C(0x62EDE4, "diamond_block"); C(0x2ACB57, "emerald_block"); C(0x1F4386, "lapis_block"); C(0xAF1805, "redstone_block");
+            C(0x101010, "coal_block"); C(0xC06C50, "copper_block", "cut_copper"); C(0x63A194, "prismarine"); C(0x335B4B, "dark_prismarine");
+            C(0x63AB9E, "prismarine_bricks"); C(0x89684F, "mud_bricks"); C(0x8E6B50, "packed_mud"); C(0x8662BF, "amethyst_block"); C(0x0D1E24, "sculk");
+            C(0xC3C04A, "sponge"); C(0xDB441A, "tnt"); C(0x6FC05B, "slime"); C(0xF5A623, "honey_block"); C(0x4A3E2E, "composter"); C(0x3D3D3D, "anvil", "cauldron");
+            C(0xA4A4A4, "stone_brick", "smooth_stone_slab"); C(0x7A5A3A, "scaffolding");
+            // Nether and End
+            C(0x6F3634, "netherrack"); C(0x2C1519, "nether_brick", "nether_bricks", "red_nether_brick"); C(0x513E32, "soul_sand"); C(0x4B3A2E, "soul_soil");
+            C(0x515156, "basalt", "polished_basalt", "smooth_basalt"); C(0x2A2329, "blackstone", "polished_blackstone", "polished_blackstone_bricks");
+            C(0x831F1F, "crimson_nylium"); C(0x2B7265, "warped_nylium"); C(0x75413E, "quartz_ore", "nether_quartz_ore"); C(0x5E4A44, "ancient_debris");
+            C(0x732A2A, "nether_wart_block"); C(0x167979, "warped_wart_block"); C(0xF09246, "shroomlight"); C(0xDBDE9E, "end_stone"); C(0xDAE0A2, "end_bricks");
+            C(0xA97DA9, "purpur_block", "purpur_pillar");
+            // Newer and underground blocks seen in real worlds
+            C(0x6C6D66, "tuff_bricks", "polished_tuff", "chiseled_tuff", "chiseled_tuff_bricks"); C(0x767676, "cracked_stone_bricks", "chiseled_stone_bricks");
+            C(0x3F3F42, "cracked_deepslate_bricks", "cracked_deepslate_tiles", "chiseled_deepslate", "reinforced_deepslate");
+            C(0xC06C50, "copper", "chiseled_copper", "copper_bulb", "copper_grate", "lit_copper_bulb"); C(0x9A6A4F, "raw_copper_block"); C(0xA6876B, "raw_iron_block");
+            C(0xDDA92E, "raw_gold_block"); C(0x8662BF, "budding_amethyst"); C(0x1F2A33, "mob_spawner", "trial_spawner"); C(0x2E3A40, "vault");
+            C(0x3D3D3D, "hopper"); C(0x0D1E24, "sculk_sensor", "calibrated_sculk_sensor", "sculk_catalyst", "sculk_shrieker"); C(0x8E2020, "bed");
+            C(0x8C4F37, "decorated_pot"); C(0x4A7A2A, "azalea_leaves_flowered"); C(0x2F6B2F, "big_dripleaf_stem");
+
+            // The 16 dye colours in six families (modern names and legacy "family|color=...").
+            string[] dyes = { "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };
+            uint[] rgb = { 0xE9ECEC, 0xF07613, 0xBD44B3, 0x3AAFD9, 0xF8C527, 0x70B919, 0xED8DAC, 0x3E4447, 0x8E8E86, 0x158991, 0x792AAC, 0x35399D, 0x724728, 0x546D1B, 0xA12722, 0x141519 };
+            uint[] terracotta = { 0xD1B1A1, 0xA15325, 0x95576C, 0x716C89, 0xBA8523, 0x677534, 0xA14E4E, 0x392A23, 0x876B62, 0x575B5B, 0x7A4958, 0x4C3E5C, 0x4D3323, 0x4C532A, 0x8F3D2E, 0x251610 };
+            for (int i = 0; i < 16; i++)
+            {
+                string legacy = dyes[i] == "light_gray" ? "silver" : dyes[i];
+                C(rgb[i], dyes[i] + "_wool", "wool|color=" + legacy, dyes[i] + "_carpet", "carpet|color=" + legacy, dyes[i] + "_concrete", "concrete|color=" + legacy,
+                    dyes[i] + "_concrete_powder", "concrete_powder|color=" + legacy, dyes[i] + "_stained_glass", "stained_glass|color=" + legacy,
+                    dyes[i] + "_shulker_box", "shulker_box|color=" + legacy, dyes[i] + "_bed");
+                C(terracotta[i], dyes[i] + "_terracotta", "stained_hardened_clay|color=" + legacy, dyes[i] + "_glazed_terracotta", legacy + "_glazed_terracotta");
+            }
+        }
+
+        internal static int Count { get { return colours.Count; } }
+
+        // Kind and colour of a palette entry; known = false when the colour came from the name hash.
+        internal static int Classify(BlockState b, out uint colour, out bool known)
+        {
+            known = true;
+            colour = 0;
+            var name = b.Name;
+            if (water.Contains(name)) { colour = WaterColour; return KindWater; }
+            if (transparent.Contains(name) || name.StartsWith("light_block", StringComparison.Ordinal)) return KindTransparent;
+            if (b.States.Count > 0)
+                foreach (var k in stateKeys)
+                {
+                    string v;
+                    if (b.States.TryGetValue(k, out v) && colours.TryGetValue(name + "|" + k + "=" + v, out colour)) return KindOpaque;
+                }
+            if (colours.TryGetValue(name, out colour)) return KindOpaque;
+            foreach (var s in thinSuffixes) if (name.EndsWith(s, StringComparison.Ordinal)) return KindTransparent;
+            // Variants with the colour of their base block: waxed_/infested_/suspicious_ prefixes, copper oxidation stages.
+            var n = name;
+            foreach (var prefix in new[] { "waxed_", "infested_", "suspicious_" })
+                if (n.StartsWith(prefix, StringComparison.Ordinal)) n = n.Substring(prefix.Length);
+            if (n.Contains("copper"))
+                for (int i = 0; i < copperStages.Length; i++)
+                    if (n.StartsWith(copperStages[i], StringComparison.Ordinal)) { colour = 0xFF000000u | copperStageColours[i]; return KindOpaque; }
+            if (n != name && colours.TryGetValue(n, out colour)) return KindOpaque;
+            name = n;
+            foreach (var s in thinSuffixes) if (name.EndsWith(s, StringComparison.Ordinal)) return KindTransparent;
+            // Slabs, stairs, walls, fences, doors: the colour of their material.
+            foreach (var s in shapeSuffixes)
+                if (name.EndsWith(s, StringComparison.Ordinal))
+                {
+                    var bas = name.Substring(0, name.Length - s.Length);
+                    foreach (var c in new[] { bas, bas + "_planks", bas + "s", bas + "_block" })
+                        if (colours.TryGetValue(c, out colour)) return KindOpaque;
+                    break;
+                }
+            known = false;
+            colour = HashColour(name);
+            return KindOpaque;
+        }
+
+        internal static bool IsKnown(BlockState b)
+        {
+            uint c;
+            bool known;
+            Classify(b, out c, out known);
+            return known;
+        }
+
+        // FNV-1a 32 of the name -> hue; saturation 35 %, lightness 45 %.
+        internal static uint HashColour(string name)
+        {
+            uint h = 2166136261u;
+            foreach (var b in Encoding.UTF8.GetBytes(name)) { h ^= b; h = unchecked(h * 16777619u); }
+            return Hsl((h % 360u) / 360.0, 0.35, 0.45);
+        }
+
+        internal static uint Hsl(double h, double s, double l)
+        {
+            double q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+            double p = 2 * l - q;
+            Func<double, double> f = t =>
+            {
+                if (t < 0) t += 1;
+                if (t > 1) t -= 1;
+                if (t < 1.0 / 6) return p + (q - p) * 6 * t;
+                if (t < 0.5) return q;
+                if (t < 2.0 / 3) return p + (q - p) * (2.0 / 3 - t) * 6;
+                return p;
+            };
+            return Argb(f(h + 1.0 / 3), f(h), f(h - 1.0 / 3));
+        }
+
+        static uint Argb(double r, double g, double b)
+        {
+            return 0xFF000000u | ((uint)Math.Round(r * 255) << 16) | ((uint)Math.Round(g * 255) << 8) | (uint)Math.Round(b * 255);
+        }
+
+        internal static uint Scale(uint c, double f)
+        {
+            int r = (int)Math.Round(((c >> 16) & 0xFF) * f), g = (int)Math.Round(((c >> 8) & 0xFF) * f), b = (int)Math.Round((c & 0xFF) * f);
+            return (c & 0xFF000000u) | ((uint)Clamp(r) << 16) | ((uint)Clamp(g) << 8) | (uint)Clamp(b);
+        }
+
+        internal static uint Lerp(uint a, uint b, double t)
+        {
+            if (t < 0) t = 0;
+            if (t > 1) t = 1;
+            Func<int, int> ch = s => Clamp((int)Math.Round(((a >> s) & 0xFF) * (1 - t) + ((b >> s) & 0xFF) * t));
+            return 0xFF000000u | ((uint)ch(16) << 16) | ((uint)ch(8) << 8) | (uint)ch(0);
+        }
+
+        static int Clamp(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+    }
+
+    // ------------------------------------------------------------------------------------------------ chunk -> columns
+    // Top-down result of one chunk: colour (before shading) and height of each column, index lz * 16 + lx.
+    sealed class ChunkResult
+    {
+        public int Cx, Cz;
+        public ulong Hash;
+        public readonly uint[] Colour = new uint[256];
+        public readonly short[] Height = new short[256];
+        internal const int ApproxBytes = 256 * 6 + 64;
+    }
+
+    class RenderStats
+    {
+        public long Chunks, ChunksDecoded, SubchunksDecoded, SubchunkErrors, LegacySubchunks, RuntimeSubchunks;
+        public readonly Dictionary<string, long> UnknownBlocks = new Dictionary<string, long>(StringComparer.Ordinal);
+    }
+
+    static class ColumnScanner
+    {
+        internal const short NoHeight = short.MinValue;
+        internal const int MaxWaterScan = 16;    // blocks below the water surface searched for the floor
+        internal const double WaterClearDepth = 12;
+
+        sealed class Decoded
+        {
+            public int Index;
+            public SubChunk S;
+            public int[] Kind;
+            public uint[] Colour;
+            public string[] Unknown;
+            public bool AllTransparent;
+            public int Mode;   // 0 palette, 1 legacy grey, 2 runtime colour, 3 missing/undecodable
+        }
+
+        // subchunks: (subchunk index, SubChunkPrefix value).
+        internal static ChunkResult Scan(int cx, int cz, List<KeyValuePair<int, byte[]>> subchunks, RenderStats stats)
+        {
+            var r = new ChunkResult();
+            r.Cx = cx;
+            r.Cz = cz;
+            for (int i = 0; i < 256; i++) r.Height[i] = NoHeight;
+            var order = subchunks.OrderByDescending(k => k.Key).ToList();
+            var resolved = new bool[256];
+            var inWater = new bool[256];
+            var waterTop = new int[256];
+            var waterDepth = new int[256];
+            int left = 256;
+            int previousIndex = int.MaxValue;
+            foreach (var kv in order)
+            {
+                if (left == 0) break;
+                // Missing subchunks between two present ones are air: water columns go 16 blocks deeper per missing subchunk.
+                if (previousIndex != int.MaxValue && previousIndex - kv.Key > 1)
+                    for (int c = 0; c < 256; c++)
+                        if (!resolved[c] && inWater[c]) waterDepth[c] += 16 * (previousIndex - kv.Key - 1);
+                previousIndex = kv.Key;
+                ResolveDeepWater(r, resolved, inWater, waterTop, waterDepth, ref left, null);
+                var d = Decode(kv.Key, kv.Value, stats);
+                if (d.Mode == 3) continue;
+                if (d.AllTransparent)
+                {
+                    for (int c = 0; c < 256; c++) if (!resolved[c] && inWater[c]) waterDepth[c] += 16;
+                    continue;
+                }
+                for (int lz = 0; lz < 16; lz++)
+                    for (int lx = 0; lx < 16; lx++)
+                    {
+                        int c = lz * 16 + lx;
+                        if (resolved[c]) continue;
+                        for (int y = 15; y >= 0; y--)
+                        {
+                            int kind;
+                            uint colour;
+                            string unknown = null;
+                            if (d.Mode == 1) { kind = MinimapColors.KindOpaque; colour = MinimapColors.LegacyGrey; }
+                            else if (d.Mode == 2) { kind = MinimapColors.KindOpaque; colour = MinimapColors.RuntimeColour; }
+                            else
+                            {
+                                int p = d.S.Indices[SubChunkDecoder.BlockIndex(lx, y, lz)];
+                                kind = d.Kind[p];
+                                colour = d.Colour[p];
+                                unknown = d.Unknown[p];
+                            }
+                            int h = kv.Key * 16 + y;
+                            if (inWater[c])
+                            {
+                                if (kind == MinimapColors.KindOpaque)
+                                {
+                                    Finish(r, c, waterTop[c], MinimapColors.Lerp(MinimapColors.WaterColour, MinimapColors.Scale(colour, 0.6), 1 - (waterTop[c] - h) / WaterClearDepth));
+                                    resolved[c] = true; left--;
+                                    break;
+                                }
+                                if (waterTop[c] - h >= MaxWaterScan) { Finish(r, c, waterTop[c], MinimapColors.WaterColour); resolved[c] = true; left--; break; }
+                                continue;
+                            }
+                            if (kind == MinimapColors.KindTransparent) continue;
+                            if (kind == MinimapColors.KindWater) { inWater[c] = true; waterTop[c] = h; continue; }
+                            if (unknown != null) Count(stats.UnknownBlocks, unknown);
+                            Finish(r, c, h, colour);
+                            resolved[c] = true; left--;
+                            break;
+                        }
+                    }
+            }
+            // Water without a floor in reach (or above missing subchunks down to the bottom): plain water.
+            for (int c = 0; c < 256; c++)
+                if (!resolved[c] && inWater[c]) Finish(r, c, waterTop[c], MinimapColors.WaterColour);
+            return r;
+        }
+
+        static void ResolveDeepWater(ChunkResult r, bool[] resolved, bool[] inWater, int[] waterTop, int[] waterDepth, ref int left, object unused)
+        {
+            for (int c = 0; c < 256; c++)
+                if (!resolved[c] && inWater[c] && waterDepth[c] >= MaxWaterScan)
+                {
+                    Finish(r, c, waterTop[c], MinimapColors.WaterColour);
+                    resolved[c] = true;
+                    left--;
+                }
+        }
+
+        static void Finish(ChunkResult r, int c, int h, uint colour)
+        {
+            r.Colour[c] = colour;
+            r.Height[c] = (short)h;
+        }
+
+        static void Count(Dictionary<string, long> d, string k)
+        {
+            long n;
+            d.TryGetValue(k, out n);
+            d[k] = n + 1;
+        }
+
+        static Decoded Decode(int index, byte[] value, RenderStats stats)
+        {
+            var d = new Decoded();
+            d.Index = index;
+            try { d.S = SubChunkDecoder.Decode(value, true); }
+            catch (InvalidDataException) { stats.SubchunkErrors++; d.Mode = 3; return d; }
+            stats.SubchunksDecoded++;
+            if (d.S.Legacy) { stats.LegacySubchunks++; d.Mode = 1; return d; }
+            if (d.S.Runtime) { stats.RuntimeSubchunks++; d.Mode = 2; return d; }
+            if (d.S.Empty || d.S.Palette == null) { d.AllTransparent = true; return d; }
+            if (d.S.Indices == null) { stats.SubchunkErrors++; d.Mode = 3; return d; }
+            int n = d.S.Palette.Length;
+            d.Kind = new int[n];
+            d.Colour = new uint[n];
+            d.Unknown = new string[n];
+            d.AllTransparent = true;
+            for (int i = 0; i < n; i++)
+            {
+                bool known;
+                d.Kind[i] = MinimapColors.Classify(d.S.Palette[i], out d.Colour[i], out known);
+                if (!known) d.Unknown[i] = d.S.Palette[i].FullName;
+                if (d.Kind[i] != MinimapColors.KindTransparent) d.AllTransparent = false;
+            }
+            return d;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ region tiles
+    // One region = 32 x 32 chunks = 512 x 512 blocks. Stored as tiles\<d>\0\<rx>_<rz>.dat ("MSPM", u16 version, deflated:
+    // u64 chunkHash[1024], u8 present[128], u32 baseColour[262144], i16 height[262144]) next to the rendered <rx>_<rz>.png.
+    sealed class RegionData
+    {
+        internal const int Size = 512, Chunks = 32, Pixels = Size * Size;
+        internal const ushort Version = 1;
+        internal static readonly byte[] Magic = { (byte)'M', (byte)'S', (byte)'P', (byte)'M' };
+
+        public int Rx, Rz;
+        public readonly ulong[] Hash = new ulong[1024];
+        public readonly byte[] Present = new byte[128];
+        public uint[] Colour;
+        public short[] Height;
+
+        internal bool IsPresent(int ci) { return (Present[ci >> 3] & (1 << (ci & 7))) != 0; }
+        internal void SetPresent(int ci, bool on)
+        {
+            if (on) Present[ci >> 3] |= (byte)(1 << (ci & 7));
+            else Present[ci >> 3] &= (byte)~(1 << (ci & 7));
+        }
+        internal bool Any() { return Present.Any(b => b != 0); }
+
+        internal static RegionData Empty(int rx, int rz)
+        {
+            var r = new RegionData();
+            r.Rx = rx;
+            r.Rz = rz;
+            r.Colour = new uint[Pixels];
+            r.Height = new short[Pixels];
+            for (int i = 0; i < Pixels; i++) r.Height[i] = ColumnScanner.NoHeight;
+            return r;
+        }
+
+        // hashesOnly: inflate only the hash and presence part (cheap; used to decide which chunks changed).
+        internal static RegionData Load(string path, int rx, int rz, bool hashesOnly)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                using (var f = Bin.OpenShared(path))
+                {
+                    var head = new byte[6];
+                    if (f.Read(head, 0, 6) != 6 || head[0] != Magic[0] || head[1] != Magic[1] || head[2] != Magic[2] || head[3] != Magic[3] || Bin.U16(head, 4) != Version)
+                        return null;
+                    using (var z = new DeflateStream(f, CompressionMode.Decompress))
+                    {
+                        var r = new RegionData();
+                        r.Rx = rx;
+                        r.Rz = rz;
+                        var b = ReadExactly(z, 8 * 1024 + 128);
+                        for (int i = 0; i < 1024; i++) r.Hash[i] = Bin.U64(b, 8 * i);
+                        Buffer.BlockCopy(b, 8 * 1024, r.Present, 0, 128);
+                        if (hashesOnly) return r;
+                        var c = ReadExactly(z, Pixels * 4);
+                        r.Colour = new uint[Pixels];
+                        Buffer.BlockCopy(c, 0, r.Colour, 0, c.Length);
+                        var h = ReadExactly(z, Pixels * 2);
+                        r.Height = new short[Pixels];
+                        Buffer.BlockCopy(h, 0, r.Height, 0, h.Length);
+                        return r;
+                    }
+                }
+            }
+            catch (InvalidDataException) { return null; }
+            catch (EndOfStreamException) { return null; }
+        }
+
+        static byte[] ReadExactly(Stream s, int n)
+        {
+            var b = new byte[n];
+            int got = 0;
+            while (got < n)
+            {
+                int k = s.Read(b, got, n - got);
+                if (k <= 0) throw new EndOfStreamException();
+                got += k;
+            }
+            return b;
+        }
+
+        internal void Save(string path)
+        {
+            var ms = new MemoryStream();
+            ms.Write(Magic, 0, 4);
+            ms.WriteByte((byte)(Version & 0xFF));
+            ms.WriteByte((byte)(Version >> 8));
+            using (var z = new DeflateStream(ms, CompressionLevel.Fastest, true))
+            {
+                var b = new byte[8 * 1024];
+                for (int i = 0; i < 1024; i++) for (int k = 0; k < 8; k++) b[8 * i + k] = (byte)(Hash[i] >> (8 * k));
+                z.Write(b, 0, b.Length);
+                z.Write(Present, 0, 128);
+                var c = new byte[Pixels * 4];
+                Buffer.BlockCopy(Colour, 0, c, 0, c.Length);
+                z.Write(c, 0, c.Length);
+                var h = new byte[Pixels * 2];
+                Buffer.BlockCopy(Height, 0, h, 0, h.Length);
+                z.Write(h, 0, h.Length);
+            }
+            TileFiles.WriteAtomic(path, ms.ToArray());
+        }
+
+        internal void Clear(int ci)
+        {
+            int lcx = ci & 31, lcz = ci >> 5;
+            for (int lz = 0; lz < 16; lz++)
+                for (int lx = 0; lx < 16; lx++)
+                {
+                    int p = (lcz * 16 + lz) * Size + lcx * 16 + lx;
+                    Colour[p] = 0;
+                    Height[p] = ColumnScanner.NoHeight;
+                }
+            Hash[ci] = 0;
+            SetPresent(ci, false);
+        }
+
+        internal void Apply(ChunkResult c)
+        {
+            int lcx = c.Cx & 31, lcz = c.Cz & 31, ci = lcz * 32 + lcx;
+            for (int lz = 0; lz < 16; lz++)
+                for (int lx = 0; lx < 16; lx++)
+                {
+                    int p = (lcz * 16 + lz) * Size + lcx * 16 + lx;
+                    Colour[p] = c.Colour[lz * 16 + lx];
+                    Height[p] = c.Height[lz * 16 + lx];
+                }
+            Hash[ci] = c.Hash;
+            SetPresent(ci, true);
+        }
+
+        internal short[] BottomRow()
+        {
+            var r = new short[Size];
+            Array.Copy(Height, (Size - 1) * Size, r, 0, Size);
+            return r;
+        }
+    }
+
+    static class Shading
+    {
+        internal const int MinHeight = -64, MaxHeight = 320;   // fixed range: every tile is shaded the same way
+
+        // northRow: heights of the row just north of this region (bottom row of the region above), null if none.
+        internal static uint[] Shade(RegionData r, short[] northRow)
+        {
+            var px = new uint[RegionData.Pixels];
+            for (int z = 0; z < RegionData.Size; z++)
+                for (int x = 0; x < RegionData.Size; x++)
+                {
+                    int i = z * RegionData.Size + x;
+                    short h = r.Height[i];
+                    if (h == ColumnScanner.NoHeight || r.Colour[i] == 0) continue;
+                    short hn = z > 0 ? r.Height[i - RegionData.Size] : northRow != null ? northRow[x] : ColumnScanner.NoHeight;
+                    px[i] = MinimapColors.Scale(r.Colour[i], Factor(h, hn));
+                }
+            return px;
+        }
+
+        internal static double Factor(int h, int hNorth)
+        {
+            double f = 1;
+            if (hNorth != ColumnScanner.NoHeight) f += Math.Max(-0.25, Math.Min(0.25, (h - hNorth) * 0.08));
+            double g = 0.85 + 0.3 * Math.Max(0, Math.Min(1, (h - MinHeight) / (double)(MaxHeight - MinHeight)));
+            return f * g;
+        }
+    }
+
+    static class TileFiles
+    {
+        // Write next to the target, then replace it: a reader sees the old or the new file, never half of one.
+        internal static void WriteAtomic(string path, byte[] data)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var tmp = path + ".tmp";
+            File.WriteAllBytes(tmp, data);
+            if (File.Exists(path))
+            {
+                try { File.Replace(tmp, path, null); return; }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                File.Delete(path);
+            }
+            File.Move(tmp, path);
+        }
+
+        internal static byte[] EncodePng(uint[] argb, int size)
+        {
+            using (var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
+            {
+                var data = bmp.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var ints = new int[argb.Length];
+                    Buffer.BlockCopy(argb, 0, ints, 0, argb.Length * 4);
+                    if (data.Stride == size * 4) Marshal.Copy(ints, 0, data.Scan0, ints.Length);
+                    else for (int y = 0; y < size; y++) Marshal.Copy(ints, y * size, data.Scan0 + y * data.Stride, size);
+                }
+                finally { bmp.UnlockBits(data); }
+                var ms = new MemoryStream();
+                bmp.Save(ms, ImageFormat.Png);
+                return ms.ToArray();
+            }
+        }
+
+        internal static uint[] DecodePng(string path, int size)
+        {
+            if (!File.Exists(path)) return null;
+            byte[] bytes;
+            try { bytes = Bin.ReadAllShared(path); }
+            catch (IOException) { return null; }
+            using (var ms = new MemoryStream(bytes))
+            using (var src = new Bitmap(ms))
+            {
+                if (src.Width != size || src.Height != size) return null;
+                using (var bmp = src.Clone(new Rectangle(0, 0, size, size), PixelFormat.Format32bppArgb))
+                {
+                    var data = bmp.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        var ints = new int[size * size];
+                        if (data.Stride == size * 4) Marshal.Copy(data.Scan0, ints, 0, ints.Length);
+                        else for (int y = 0; y < size; y++) Marshal.Copy(data.Scan0 + y * data.Stride, ints, y * size, size);
+                        var r = new uint[ints.Length];
+                        Buffer.BlockCopy(ints, 0, r, 0, ints.Length * 4);
+                        return r;
+                    }
+                    finally { bmp.UnlockBits(data); }
+                }
+            }
+        }
+
+        // 2:1 downscale of one child tile into a quadrant of the parent (average of the non-transparent pixels).
+        internal static void DownscaleInto(uint[] child, uint[] parent, int qx, int qz, int size)
+        {
+            int half = size / 2;
+            for (int z = 0; z < half; z++)
+                for (int x = 0; x < half; x++)
+                {
+                    int r = 0, g = 0, b = 0, n = 0;
+                    for (int dz = 0; dz < 2; dz++)
+                        for (int dx = 0; dx < 2; dx++)
+                        {
+                            uint c = child[(2 * z + dz) * size + 2 * x + dx];
+                            if ((c >> 24) == 0) continue;
+                            r += (int)((c >> 16) & 0xFF); g += (int)((c >> 8) & 0xFF); b += (int)(c & 0xFF); n++;
+                        }
+                    uint o = 0;
+                    if (n > 0) o = 0xFF000000u | ((uint)((r + n / 2) / n) << 16) | ((uint)((g + n / 2) / n) << 8) | (uint)((b + n / 2) / n);
+                    parent[(qz * half + z) * size + qx * half + x] = o;
+                }
+        }
+    }
+
+    // Per-region chunk results that do not fit in memory: appended to spool\<rx>_<rz>.bin, at most 32 files open at once.
+    sealed class Spool : IDisposable
+    {
+        readonly string dir;
+        readonly Dictionary<long, FileStream> open = new Dictionary<long, FileStream>();
+        readonly LinkedList<long> lru = new LinkedList<long>();
+        internal const int MaxOpen = 32;
+        internal const int RecordSize = 4 + 4 + 8 + 256 * 4 + 256 * 2;
+        public long Records;
+        public readonly HashSet<long> Regions = new HashSet<long>();
+
+        internal Spool(string dir)
+        {
+            this.dir = dir;
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+
+        string PathOf(long key) { return Path.Combine(dir, RegionKey.X(key) + "_" + RegionKey.Z(key) + ".bin"); }
+
+        internal void Write(long key, List<ChunkResult> results)
+        {
+            FileStream f;
+            if (!open.TryGetValue(key, out f))
+            {
+                if (open.Count >= MaxOpen)
+                {
+                    var oldest = lru.Last.Value;
+                    lru.RemoveLast();
+                    open[oldest].Dispose();
+                    open.Remove(oldest);
+                }
+                Directory.CreateDirectory(dir);
+                f = new FileStream(PathOf(key), FileMode.Append, FileAccess.Write, FileShare.Read);
+                open[key] = f;
+                lru.AddFirst(key);
+            }
+            else
+            {
+                lru.Remove(key);
+                lru.AddFirst(key);
+            }
+            var b = new byte[RecordSize];
+            foreach (var c in results)
+            {
+                PutI32(b, 0, c.Cx); PutI32(b, 4, c.Cz);
+                PutI32(b, 8, (int)c.Hash); PutI32(b, 12, (int)(c.Hash >> 32));
+                Buffer.BlockCopy(c.Colour, 0, b, 16, 1024);
+                Buffer.BlockCopy(c.Height, 0, b, 16 + 1024, 512);
+                f.Write(b, 0, b.Length);
+                Records++;
+            }
+            Regions.Add(key);
+        }
+
+        static void PutI32(byte[] b, int p, int v) { b[p] = (byte)v; b[p + 1] = (byte)(v >> 8); b[p + 2] = (byte)(v >> 16); b[p + 3] = (byte)(v >> 24); }
+
+        internal IEnumerable<ChunkResult> Read(long key)
+        {
+            FileStream f;
+            if (open.TryGetValue(key, out f)) { f.Dispose(); open.Remove(key); lru.Remove(key); }
+            var path = PathOf(key);
+            if (!File.Exists(path)) yield break;
+            var all = File.ReadAllBytes(path);
+            for (int p = 0; p + RecordSize <= all.Length; p += RecordSize)
+            {
+                var c = new ChunkResult();
+                c.Cx = Bin.I32(all, p);
+                c.Cz = Bin.I32(all, p + 4);
+                c.Hash = Bin.U64(all, p + 8);
+                Buffer.BlockCopy(all, p + 16, c.Colour, 0, 1024);
+                Buffer.BlockCopy(all, p + 16 + 1024, c.Height, 0, 512);
+                yield return c;
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var f in open.Values) f.Dispose();
+            open.Clear();
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    static class RegionKey
+    {
+        internal static long Of(int rx, int rz) { return ((long)rx << 32) | (uint)rz; }
+        internal static int X(long k) { return (int)(k >> 32); }
+        internal static int Z(long k) { return (int)(k & 0xFFFFFFFF); }
+        // Compose order: north to south, then west to east (the north neighbour of a region is always done first).
+        internal static int CompareRowMajor(long a, long b)
+        {
+            int c = Z(a).CompareTo(Z(b));
+            return c != 0 ? c : X(a).CompareTo(X(b));
+        }
+    }
+
+    class WorkerOptions
+    {
+        public string Source;          // world db folder (read only)
+        public string Out;             // cache folder: tiles\, state.json, ...
+        public long MemoryBudget = 32L * 1024 * 1024;
+        public bool Force;             // ignore the unchanged-snapshot fast path
+        public TextWriter Log;
+    }
+
+    class WorkerResult
+    {
+        public bool Unchanged, FullRebuild;
+        public long Chunks, ChunksDecoded, ChunksDeleted, RegionsWritten, RegionsDeleted, RegionsReshaded, OverviewsWritten, OverviewsDeleted, SpooledChunks;
+        public long Milliseconds;
+        public int Generation;
+        public readonly List<string> Written = new List<string>();
+        public readonly List<string> Deleted = new List<string>();
+        public DbStats Db;
+        public RenderStats Render;
+    }
+
+    // Renders a world database into region tiles + overview levels. Incremental: a chunk is decoded only if the hash of its subchunk
+    // records changed since the last run; nothing is parsed at all when the database files are unchanged.
+    static class MinimapWorker
+    {
+        internal const int Levels = 4;            // overview levels 1..4 (2^l regions per side in one 512 px tile)
+        internal const int CacheFormat = 1;
+        const int Dimension = 0;                  // v1: overworld only
+
+        internal static string TileDir(string outDir, int level) { return Path.Combine(outDir, "tiles", Dimension.ToString(CultureInfo.InvariantCulture), level.ToString(CultureInfo.InvariantCulture)); }
+        internal static string TilePath(string outDir, int level, int x, int z, string ext)
+        {
+            return Path.Combine(TileDir(outDir, level), x.ToString(CultureInfo.InvariantCulture) + "_" + z.ToString(CultureInfo.InvariantCulture) + ext);
+        }
+
+        // Name + length of every database file: equal to the last run -> nothing to do.
+        internal static string Signature(string db)
+        {
+            var parts = new List<string>();
+            foreach (var f in new DirectoryInfo(db).GetFiles())
+            {
+                var n = f.Name;
+                if (n == "CURRENT" || n.StartsWith("MANIFEST-", StringComparison.Ordinal) || Regex.IsMatch(n, @"^[0-9]+\.(ldb|sst|log)$", RegexOptions.IgnoreCase))
+                    parts.Add(n + ":" + f.Length.ToString(CultureInfo.InvariantCulture));
+            }
+            parts.Sort(StringComparer.Ordinal);
+            return string.Join("|", parts);
+        }
+
+        static ulong MaxFileNumber(string db)
+        {
+            ulong max = 0;
+            foreach (var f in Directory.GetFiles(db))
+            {
+                var m = Regex.Match(Path.GetFileName(f), @"^(?:MANIFEST-)?([0-9]{1,19})(?:\.(?:ldb|sst|log))?$", RegexOptions.IgnoreCase);
+                ulong n;
+                if (m.Success && ulong.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n > max) max = n;
+            }
+            return max;
+        }
+
+        static Dictionary<string, string> ReadKeyValues(string path)
+        {
+            var d = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!File.Exists(path)) return d;
+            foreach (var line in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                int i = line.IndexOf('=');
+                if (i > 0) d[line.Substring(0, i)] = line.Substring(i + 1);
+            }
+            return d;
+        }
+
+        static void WriteKeyValues(string path, Dictionary<string, string> d)
+        {
+            var sb = new StringBuilder();
+            foreach (var kv in d.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.Append(kv.Key).Append('=').Append(kv.Value).Append("\r\n");
+            TileFiles.WriteAtomic(path, new UTF8Encoding(false).GetBytes(sb.ToString()));
+        }
+
+        static ulong Fnv(ulong h, byte[] b)
+        {
+            foreach (var x in b) { h ^= x; h = unchecked(h * 1099511628211ul); }
+            return h;
+        }
+
+        internal static WorkerResult Render(WorkerOptions o)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var result = new WorkerResult();
+            var log = o.Log ?? TextWriter.Null;
+            var source = Path.GetFullPath(o.Source);
+            var outDir = Path.GetFullPath(o.Out);
+            Directory.CreateDirectory(outDir);
+            var cachePath = Path.Combine(outDir, "cache.txt");
+            var cache = ReadKeyValues(cachePath);
+            var signature = Signature(source);
+            ulong maxFile = MaxFileNumber(source);
+            string s;
+            int generation = cache.TryGetValue("generation", out s) ? int.Parse(s, CultureInfo.InvariantCulture) : 0;
+            bool formatOk = cache.TryGetValue("format", out s) && s == CacheFormat.ToString(CultureInfo.InvariantCulture);
+            ulong lastMax = cache.TryGetValue("maxFile", out s) ? ulong.Parse(s, CultureInfo.InvariantCulture) : 0;
+            if (!o.Force && formatOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(TileDir(outDir, 0)))
+            {
+                result.Unchanged = true;
+                result.Generation = generation;
+                result.Milliseconds = sw.ElapsedMilliseconds;
+                return result;
+            }
+            // Cache format changed, or file numbers went backwards (restore, import): start from scratch.
+            result.FullRebuild = !formatOk || maxFile < lastMax;
+            if (result.FullRebuild && Directory.Exists(Path.Combine(outDir, "tiles"))) Directory.Delete(Path.Combine(outDir, "tiles"), true);
+            generation++;
+            result.Generation = generation;
+            var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : ReadVersions(Path.Combine(outDir, "tiles.txt"));
+
+            var stats = new RenderStats();
+            result.Render = stats;
+            var hashes = new Dictionary<long, RegionData>();
+            var seen = new Dictionary<long, bool[]>();
+            var pending = new Dictionary<long, List<ChunkResult>>();
+            long pendingBytes = 0;
+            var tile0 = TileDir(outDir, 0);
+            var existing = new HashSet<long>();
+            if (Directory.Exists(tile0))
+                foreach (var f in Directory.GetFiles(tile0, "*.dat"))
+                {
+                    int rx, rz;
+                    if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
+                }
+
+            using (var spool = new Spool(Path.Combine(outDir, "spool")))
+            {
+                using (var db = new DbReader(source))
+                {
+                    result.Db = db.Stats;
+                    int gx = 0, gz = 0;
+                    bool inGroup = false;
+                    ulong hash = 0;
+                    var group = new List<KeyValuePair<int, byte[]>>();
+                    Action flush = () =>
+                    {
+                        if (!inGroup || group.Count == 0) return;
+                        int rx = gx >> 5, rz = gz >> 5, ci = (gz & 31) * 32 + (gx & 31);
+                        long key = RegionKey.Of(rx, rz);
+                        bool[] sn;
+                        if (!seen.TryGetValue(key, out sn)) seen[key] = sn = new bool[1024];
+                        sn[ci] = true;
+                        stats.Chunks++;
+                        RegionData hr;
+                        if (!hashes.TryGetValue(key, out hr))
+                        {
+                            hr = existing.Contains(key) ? RegionData.Load(TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, true) : null;
+                            if (hr == null) hr = new RegionData();
+                            hashes[key] = hr;
+                        }
+                        if (hr.IsPresent(ci) && hr.Hash[ci] == hash) return;
+                        var cr = ColumnScanner.Scan(gx, gz, group, stats);
+                        cr.Hash = hash;
+                        stats.ChunksDecoded++;
+                        List<ChunkResult> l;
+                        if (!pending.TryGetValue(key, out l)) pending[key] = l = new List<ChunkResult>();
+                        l.Add(cr);
+                        pendingBytes += ChunkResult.ApproxBytes;
+                        if (pendingBytes > o.MemoryBudget)
+                        {
+                            foreach (var kv in pending) { spool.Write(kv.Key, kv.Value); result.SpooledChunks += kv.Value.Count; }
+                            pending.Clear();
+                            pendingBytes = 0;
+                        }
+                    };
+                    foreach (var e in db.Entries())
+                    {
+                        ChunkKey c;
+                        if (!ChunkKey.TryParse(e.Key, out c) || c.Dimension != Dimension || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
+                        if (!inGroup || c.X != gx || c.Z != gz)
+                        {
+                            flush();
+                            group = new List<KeyValuePair<int, byte[]>>();
+                            gx = c.X;
+                            gz = c.Z;
+                            inGroup = true;
+                            hash = 14695981039346656037ul;
+                        }
+                        hash = Fnv(Fnv(hash, e.Key), e.Value);
+                        group.Add(new KeyValuePair<int, byte[]>(c.SubIndex, e.Value));
+                    }
+                    flush();
+                }
+                result.Chunks = stats.Chunks;
+                result.ChunksDecoded = stats.ChunksDecoded;
+
+                // Regions to compose: new results, deleted chunks, whole regions gone.
+                var dirty = new SortedSet<long>(Comparer<long>.Create(RegionKey.CompareRowMajor));
+                foreach (var k in pending.Keys) dirty.Add(k);
+                foreach (var k in spool.Regions) dirty.Add(k);
+                foreach (var kv in hashes)
+                {
+                    bool[] sn = seen[kv.Key];
+                    for (int ci = 0; ci < 1024; ci++)
+                        if (kv.Value.IsPresent(ci) && !sn[ci]) { dirty.Add(kv.Key); break; }
+                }
+                foreach (var k in existing) if (!seen.ContainsKey(k)) dirty.Add(k);
+
+                var bottomRows = new Dictionary<long, short[]>();
+                var changedTiles = new HashSet<long>();
+                while (dirty.Count > 0)
+                {
+                    long key = dirty.Min;
+                    dirty.Remove(key);
+                    int rx = RegionKey.X(key), rz = RegionKey.Z(key);
+                    var datPath = TilePath(outDir, 0, rx, rz, ".dat");
+                    var pngPath = TilePath(outDir, 0, rx, rz, ".png");
+                    var r = existing.Contains(key) ? RegionData.Load(datPath, rx, rz, false) : null;
+                    var oldBottom = r != null ? r.BottomRow() : null;
+                    if (r == null) r = RegionData.Empty(rx, rz);
+                    bool modified = false;
+                    bool[] sn;
+                    seen.TryGetValue(key, out sn);
+                    for (int ci = 0; ci < 1024; ci++)
+                        if (r.IsPresent(ci) && (sn == null || !sn[ci])) { r.Clear(ci); result.ChunksDeleted++; modified = true; }
+                    foreach (var c in spool.Read(key)) { r.Apply(c); modified = true; }
+                    List<ChunkResult> l;
+                    if (pending.TryGetValue(key, out l)) { foreach (var c in l) r.Apply(c); modified = true; pending.Remove(key); }
+                    if (!r.Any())
+                    {
+                        DeleteFile(datPath, result);
+                        DeleteFile(pngPath, result);
+                        versions.Remove(VersionKey(0, rx, rz));
+                        existing.Remove(key);
+                        result.RegionsDeleted++;
+                        changedTiles.Add(key);
+                        bottomRows[key] = null;
+                        if (oldBottom != null) MarkSouth(rx, rz, existing, dirty, result);
+                        continue;
+                    }
+                    if (modified) r.Save(datPath); else result.RegionsReshaded++;
+                    existing.Add(key);
+                    short[] north;
+                    long northKey = RegionKey.Of(rx, rz - 1);
+                    if (!bottomRows.TryGetValue(northKey, out north))
+                    {
+                        var nr = existing.Contains(northKey) ? RegionData.Load(TilePath(outDir, 0, rx, rz - 1, ".dat"), rx, rz - 1, false) : null;
+                        north = nr != null ? nr.BottomRow() : null;
+                    }
+                    var png = TileFiles.EncodePng(Shading.Shade(r, north), RegionData.Size);
+                    TileFiles.WriteAtomic(pngPath, png);
+                    result.Written.Add(pngPath);
+                    versions[VersionKey(0, rx, rz)] = generation;
+                    if (modified) result.RegionsWritten++;
+                    changedTiles.Add(key);
+                    var bottom = r.BottomRow();
+                    bottomRows[key] = bottom;
+                    if (oldBottom == null || !oldBottom.SequenceEqual(bottom)) MarkSouth(rx, rz, existing, dirty, result);
+                }
+
+                // Overview levels: each parent tile = its four children, each scaled down 2:1.
+                for (int level = 1; level <= Levels && changedTiles.Count > 0; level++)
+                {
+                    var parents = new HashSet<long>();
+                    foreach (var k in changedTiles) parents.Add(RegionKey.Of(RegionKey.X(k) >> 1, RegionKey.Z(k) >> 1));
+                    foreach (var p in parents)
+                    {
+                        int px = RegionKey.X(p), pz = RegionKey.Z(p);
+                        var pixels = new uint[RegionData.Pixels];
+                        int children = 0;
+                        for (int q = 0; q < 4; q++)
+                        {
+                            var child = TileFiles.DecodePng(TilePath(outDir, level - 1, 2 * px + (q & 1), 2 * pz + (q >> 1), ".png"), RegionData.Size);
+                            if (child == null) continue;
+                            children++;
+                            TileFiles.DownscaleInto(child, pixels, q & 1, q >> 1, RegionData.Size);
+                        }
+                        var path = TilePath(outDir, level, px, pz, ".png");
+                        if (children == 0)
+                        {
+                            if (DeleteFile(path, result)) result.OverviewsDeleted++;
+                            versions.Remove(VersionKey(level, px, pz));
+                            continue;
+                        }
+                        TileFiles.WriteAtomic(path, TileFiles.EncodePng(pixels, RegionData.Size));
+                        result.Written.Add(path);
+                        result.OverviewsWritten++;
+                        versions[VersionKey(level, px, pz)] = generation;
+                    }
+                    changedTiles = parents;
+                }
+            }
+
+            WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
+            cache["format"] = CacheFormat.ToString(CultureInfo.InvariantCulture);
+            cache["generation"] = generation.ToString(CultureInfo.InvariantCulture);
+            cache["maxFile"] = maxFile.ToString(CultureInfo.InvariantCulture);
+            cache["signature"] = signature;
+            WriteKeyValues(cachePath, cache);
+            result.Milliseconds = sw.ElapsedMilliseconds;
+            WriteState(Path.Combine(outDir, "state.json"), result, versions);
+            return result;
+        }
+
+        static void MarkSouth(int rx, int rz, HashSet<long> existing, SortedSet<long> dirty, WorkerResult result)
+        {
+            long south = RegionKey.Of(rx, rz + 1);
+            if (existing.Contains(south) && dirty.Add(south)) { }
+        }
+
+        static bool DeleteFile(string path, WorkerResult result)
+        {
+            if (!File.Exists(path)) return false;
+            File.Delete(path);
+            result.Deleted.Add(path);
+            return true;
+        }
+
+        internal static bool ParseTileName(string name, out int x, out int z)
+        {
+            x = z = 0;
+            var m = Regex.Match(name, @"^(-?[0-9]{1,7})_(-?[0-9]{1,7})$");
+            return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out x)
+                && int.TryParse(m.Groups[2].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out z);
+        }
+
+        static string VersionKey(int level, int x, int z)
+        {
+            return Dimension + " " + level + " " + x.ToString(CultureInfo.InvariantCulture) + " " + z.ToString(CultureInfo.InvariantCulture);
+        }
+
+        static Dictionary<string, int> ReadVersions(string path)
+        {
+            var d = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (!File.Exists(path)) return d;
+            foreach (var line in File.ReadAllLines(path))
+            {
+                int i = line.LastIndexOf(' ');
+                int v;
+                if (i > 0 && int.TryParse(line.Substring(i + 1), NumberStyles.None, CultureInfo.InvariantCulture, out v)) d[line.Substring(0, i)] = v;
+            }
+            return d;
+        }
+
+        // tiles.txt: "<d> <level> <x> <z> <version>" per tile (the version is the generation that last wrote it).
+        static void WriteVersions(string path, Dictionary<string, int> d)
+        {
+            var sb = new StringBuilder();
+            foreach (var kv in d.OrderBy(k => k.Key, StringComparer.Ordinal))
+                sb.Append(kv.Key).Append(' ').Append(kv.Value.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            TileFiles.WriteAtomic(path, Encoding.ASCII.GetBytes(sb.ToString()));
+        }
+
+        static string Json(string s)
+        {
+            var sb = new StringBuilder("\"");
+            foreach (var ch in s)
+            {
+                if (ch == '"' || ch == '\\') sb.Append('\\').Append(ch);
+                else if (ch < 32 || ch > 126) sb.Append("\\u").Append(((int)ch).ToString("x4"));
+                else sb.Append(ch);
+            }
+            return sb.Append('"').ToString();
+        }
+
+        static void WriteState(string path, WorkerResult r, Dictionary<string, int> versions)
+        {
+            int minX = 0, maxX = -1, minZ = 0, maxZ = -1;
+            bool any = false;
+            foreach (var k in versions.Keys)
+            {
+                var p = k.Split(' ');
+                if (p.Length != 4 || p[1] != "0") continue;
+                int x = int.Parse(p[2], CultureInfo.InvariantCulture), z = int.Parse(p[3], CultureInfo.InvariantCulture);
+                if (!any) { minX = maxX = x; minZ = maxZ = z; any = true; }
+                minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minZ = Math.Min(minZ, z); maxZ = Math.Max(maxZ, z);
+            }
+            var st = r.Render;
+            var db = r.Db;
+            var sb = new StringBuilder();
+            sb.Append("{\r\n");
+            sb.Append("  \"format\": ").Append(CacheFormat).Append(",\r\n");
+            sb.Append("  \"generation\": ").Append(r.Generation).Append(",\r\n");
+            sb.Append("  \"time\": ").Append(Json(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))).Append(",\r\n");
+            sb.Append("  \"mode\": \"directory\",\r\n");
+            sb.Append("  \"bounds\": ").Append(any ? "{ \"minRx\": " + minX + ", \"maxRx\": " + maxX + ", \"minRz\": " + minZ + ", \"maxRz\": " + maxZ + " }" : "null").Append(",\r\n");
+            sb.Append("  \"tiles\": ").Append(versions.Count).Append(",\r\n");
+            sb.Append("  \"lastRun\": { \"ms\": ").Append(r.Milliseconds).Append(", \"fullRebuild\": ").Append(r.FullRebuild ? "true" : "false")
+                .Append(", \"chunks\": ").Append(r.Chunks).Append(", \"decoded\": ").Append(r.ChunksDecoded).Append(", \"deleted\": ").Append(r.ChunksDeleted)
+                .Append(", \"regionsWritten\": ").Append(r.RegionsWritten).Append(", \"regionsReshaded\": ").Append(r.RegionsReshaded)
+                .Append(", \"regionsDeleted\": ").Append(r.RegionsDeleted).Append(", \"overviewsWritten\": ").Append(r.OverviewsWritten)
+                .Append(", \"spooled\": ").Append(r.SpooledChunks).Append(" },\r\n");
+            sb.Append("  \"counters\": { \"legacySubchunks\": ").Append(st.LegacySubchunks).Append(", \"runtimeSubchunks\": ").Append(st.RuntimeSubchunks)
+                .Append(", \"subchunkErrors\": ").Append(st.SubchunkErrors).Append(", \"unsupportedBlocks\": ").Append(db.UnsupportedBlocks)
+                .Append(", \"badBlockCrc\": ").Append(db.BadBlockCrc).Append(", \"tablesSkipped\": ").Append(db.TablesSkipped)
+                .Append(", \"logBadRecords\": ").Append(db.LogBadRecords).Append(" },\r\n");
+            sb.Append("  \"unknownBlocks\": {");
+            bool first = true;
+            foreach (var kv in st.UnknownBlocks.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal).Take(30))
+            {
+                sb.Append(first ? " " : ", ").Append(Json(kv.Key)).Append(": ").Append(kv.Value);
+                first = false;
+            }
+            sb.Append(first ? "},\r\n" : " },\r\n");
+            sb.Append("  \"lastError\": ").Append(db.Errors.Count > 0 ? Json(db.Errors[0]) : "null").Append("\r\n");
+            sb.Append("}\r\n");
+            TileFiles.WriteAtomic(path, new UTF8Encoding(false).GetBytes(sb.ToString()));
+        }
+
+        // ServerPanel.exe --minimap-worker --source <db dir> --out <dir> [--force]: renders a database folder into tiles (manual mode).
+        internal static int Run(string[] args, TextWriter o)
+        {
+            string source = null, outDir = null;
+            bool force = false;
+            for (int i = 1; i < args.Length; i++)
+            {
+                if (args[i] == "--source" && i + 1 < args.Length) source = args[++i];
+                else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+                else if (args[i] == "--force") force = true;
+                else { o.WriteLine("unknown argument: " + args[i]); return 2; }
+            }
+            if (source == null || outDir == null) { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db --out <folder> [--force]"); return 2; }
+            source = Path.GetFullPath(source).TrimEnd('\\');
+            outDir = Path.GetFullPath(outDir).TrimEnd('\\');
+            if (!Directory.Exists(source)) { o.WriteLine("not found: " + source); return 2; }
+            // The output never goes into the world folder (the world is only read).
+            var world = Path.GetDirectoryName(source) ?? source;
+            if ((outDir + "\\").StartsWith(world + "\\", StringComparison.OrdinalIgnoreCase)) { o.WriteLine("the output folder must not be inside the world folder"); return 2; }
+            var opt = new WorkerOptions { Source = source, Out = outDir, Force = force, Log = o };
+            var cpu = System.Diagnostics.Process.GetCurrentProcess();
+            WorkerResult r;
+            try { r = Render(opt); }
+            catch (Exception e) { o.WriteLine("ERROR " + e.GetType().Name + ": " + e.Message); return 1; }
+            cpu.Refresh();
+            if (r.Unchanged) o.WriteLine("unchanged (generation " + r.Generation + ", " + r.Milliseconds + " ms)");
+            else
+                o.WriteLine("generation " + r.Generation + (r.FullRebuild ? " (full rebuild)" : "") + ": " + r.Chunks + " chunks, " + r.ChunksDecoded + " decoded, "
+                    + r.ChunksDeleted + " deleted; regions written " + r.RegionsWritten + ", reshaded " + r.RegionsReshaded + ", deleted " + r.RegionsDeleted
+                    + "; overview tiles " + r.OverviewsWritten + "; spooled " + r.SpooledChunks + "; " + r.Milliseconds + " ms");
+            o.WriteLine("cpu " + (long)cpu.TotalProcessorTime.TotalMilliseconds + " ms, peak working set " + (cpu.PeakWorkingSet64 / (1024 * 1024)) + " MB, peak private "
+                + (cpu.PeakPagedMemorySize64 / (1024 * 1024)) + " MB");
+            if (r.Render != null && r.Render.UnknownBlocks.Count > 0)
+                o.WriteLine("unknown blocks (columns): " + string.Join(", ", r.Render.UnknownBlocks.OrderByDescending(k => k.Value).Take(15).Select(k => k.Key + " " + k.Value)));
+            return 0;
         }
     }
 }
