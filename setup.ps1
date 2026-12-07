@@ -54,7 +54,7 @@ if ('ğ'.Length -ne 1) {
 # ---------------------------------------------------------------- Constants
 
 $ProductName          = 'Bedrock Server Panel'
-$Version              = '3.0'
+$LayoutVersion        = '3.0'   # the version that introduced the app\ + bedrock\ folder layout (2.x migration texts)
 $DefaultFolder        = 'C:\mcserver'
 $DefaultServerName    = 'Minecraft Sunucusu'
 $DefaultServerNameEn  = 'Minecraft Server'
@@ -72,11 +72,18 @@ $LongPathLimit        = 80     # keep server file paths well below the 260-chara
 $NewInstallAutoShutdown = 120  # minutes; written for new installs only (a missing key means 60, the default before 3.x)
 $RepoDir              = $PSScriptRoot
 $SourceDir            = [IO.Path]::Combine($RepoDir, 'app')
+# Version shown in the setup banner: X.Y of app\VERSION (X.Y.Z, the app's single version source); empty if the file is missing
+# or invalid (Assert-Environment then stops setup: app\VERSION is a required file).
+$Version              = ''
+try {
+  $versionMatch = [regex]::Match(([IO.File]::ReadAllText([IO.Path]::Combine($SourceDir, 'VERSION'))).Trim(), '^([0-9]{1,5}\.[0-9]{1,5})\.[0-9]{1,5}$')
+  if ($versionMatch.Success) { $Version = $versionMatch.Groups[1].Value }
+} catch { }
 $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
 $Csc                  = [IO.Path]::Combine($env:WINDIR, 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 $RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1', 'uninstall.ps1',
                           'panel\index.html', 'panel\panel.js', 'panel\panel.css', 'panel\manifest.webmanifest',
-                          'src\ServerPanel.cs', 'src\build.ps1')
+                          'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')
 
 # Inbound rules wanted for bedrock_server.exe (all in the $FirewallGroup group). The rule names are fixed English names,
 # the same in both languages.
@@ -472,13 +479,14 @@ function Stop-Panel([string]$panelExe, [string]$processName = 'ServerPanel') {
 
 # ---------------------------------------------------------------- App files
 
-# Files to copy, with paths relative to app: *.ps1, panel\*, src\*.cs, src\build.ps1.
+# Files to copy, with paths relative to app: *.ps1, VERSION, panel\*, src\*.cs, src\build.ps1.
 # Runtime data (*.json, logs, commands, ServerPanel.exe...) is never copied, even if it is present in the repository.
 function Get-AppFileList {
   $list = New-Object System.Collections.Generic.List[string]
   foreach ($f in @(Get-ChildItem -LiteralPath $SourceDir -File)) {
     if ($f.Extension -ieq '.ps1') { $list.Add($f.Name) }
   }
+  $list.Add('VERSION')   # the app's version (read by build.ps1 and common.ps1)
   $panel = (Get-Item -LiteralPath (Join-PathString $SourceDir 'panel')).FullName
   foreach ($f in @(Get-ChildItem -LiteralPath $panel -File -Recurse)) {
     if ($f.Extension -ieq '.tmp') { continue }
@@ -1185,8 +1193,8 @@ function Confirm-Migration([string]$target) {
   if ($state -eq 'needed') {
     $plan = New-MigrationPlan $target -IgnoreLocked @(Get-LegacyPanelExe $target)
     Write-Host ''
-    Write-Info (Get-SetupText ('Bu klasördeki kurulum 2.x sürümüne ait. ' + $Version + ' sürümünde klasör düzeni değişti; kurulum dosyaları bir kez yeni yerlerine taşıyacak:') `
-                 ('The installation in this folder is version 2.x. Version ' + $Version + ' uses a new folder layout; setup will move the files to their new places once:'))
+    Write-Info (Get-SetupText ('Bu klasördeki kurulum 2.x sürümüne ait. ' + $LayoutVersion + ' sürümünde klasör düzeni değişti; kurulum dosyaları bir kez yeni yerlerine taşıyacak:') `
+                 ('The installation in this folder is version 2.x. Version ' + $LayoutVersion + ' uses a new folder layout; setup will move the files to their new places once:'))
     $lines = $plan.SummaryTr
     if ($script:SetupLanguage -ceq 'en') { $lines = $plan.SummaryEn }
     foreach ($l in $lines) { Write-Info ('  - ' + $l) }

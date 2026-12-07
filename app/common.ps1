@@ -31,6 +31,16 @@ $DefaultWelcome   = 'Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.'   # Tu
 $DefaultWelcomeEn = 'Welcome, {ad}! Players online: {sayi}.'            # English default
 $BackupCount = 10
 $LogCount   = 20
+$AppVersionFile = Join-Path $AppDir 'VERSION'   # the app's version (X.Y.Z); its only source (build.ps1 puts it into ServerPanel.exe)
+
+# The app's version from app\VERSION ('X.Y.Z'), or $null if the file is missing or invalid; never throws.
+function Get-AppVersion {
+  try {
+    $v = ([IO.File]::ReadAllText($AppVersionFile)).Trim()
+    if ($v -cmatch '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$') { return $v }
+  } catch { }
+  return $null
+}
 
 # --- Language: management-settings.json "Language" = "tr" or "en" ("tr" if missing or any other value) ---
 # Every text the scripts show to the user or write to the log is chosen with Get-LocalizedText 'Turkish' 'English'. The
@@ -327,7 +337,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 10 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 11 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -345,6 +355,7 @@ function Get-ManagementSettings([switch]$Strict) {
     ScheduledStopEnabled = $false            # scheduled nightly stop (off if missing)
     ScheduledStopTime    = $DefaultScheduledStopTime   # 'HH:mm' (local time, 24-hour clock)
     SecondBackupFolder   = ''                    # second backup folder (absolute drive path, e.g. D:\Backups); '' = off
+    UpdateCheckEnabled   = $true                 # the panel checks GitHub once a day for a newer app release and shows a notice (on if missing)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -424,6 +435,8 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [string] -and (Test-ScheduledStopTime ([string]$p.Value))) { $a.ScheduledStopTime = [string]$p.Value }
     $p = $o['SecondBackupFolder']
     if ($p -and $p.Value -is [string] -and (Test-SecondBackupFolder ([string]$p.Value))) { $a.SecondBackupFolder = [string]$p.Value }
+    $p = $o['UpdateCheckEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.UpdateCheckEnabled = [bool]$p.Value }
   } catch { }
   return $a
 }

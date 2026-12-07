@@ -257,6 +257,11 @@
       'management.secondBackupExample': 'örn. D:\\Yedekler',
       'management.secondBackupNote': 'Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_<tarih>.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
       'management.summarySecondBackup': 'ikinci yedek klasörü açık',
+      'management.updateCheck': 'Panelin yeni sürümü çıkınca haber ver',
+      'management.updateCheckNote': "Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.",
+      'appUpdate.text': 'Bedrock Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
+      'appUpdate.link': 'Sürüm sayfasını aç',
+      'appUpdate.dismiss': 'Kapat',
       'management.power': 'Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al',
       'management.powerNote': 'Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez. Değişiklik sunucunun bir sonraki açılışında geçerli olur.',
       'management.welcome': 'Girenlere hoş geldin mesajı',
@@ -831,6 +836,11 @@
       'management.secondBackupExample': 'e.g. D:\\Backups',
       'management.secondBackupNote': 'Every backup made when the server stops is also copied to this folder (e.g. a USB drive or your OneDrive folder), and the 10 newest are kept there too; only files named backup_<date>.zip are ever deleted. If the drive is not connected, the copy is skipped and the server still stops normally. Leave empty to turn it off. Restores always use the backups on this computer.',
       'management.summarySecondBackup': 'second backup folder on',
+      'management.updateCheck': 'Tell me when a new version of the panel is out',
+      'management.updateCheckNote': "At most once a day the panel asks GitHub for the latest release of this app; if there is a newer one, a link to its release page is shown at the top. Nothing is downloaded or installed automatically, and the request carries nothing but the panel's version number.",
+      'appUpdate.text': 'A new version of Bedrock Server Panel is available: {name} (you are using {current}).',
+      'appUpdate.link': 'Open the release page',
+      'appUpdate.dismiss': 'Dismiss',
       'management.power': 'Switch to the High Performance power plan while the server runs, and switch back when it stops',
       'management.powerNote': "When on, closing the lid of a plugged-in laptop won't stop the server either. When off, the computer's power settings are never touched. Either way, the computer won't go to sleep while the server is running. Changes apply the next time the server starts.",
       'management.welcome': 'Welcome message for players who join',
@@ -2093,13 +2103,43 @@
       f.namedItem('scheduledStopEnabled').checked = a.scheduledStopEnabled === true;
       if (a.scheduledStopTime) f.namedItem('scheduledStopTime').value = String(a.scheduledStopTime);
       f.namedItem('secondBackupFolder').value = a.secondBackupFolder == null ? '' : String(a.secondBackupFolder);
+      f.namedItem('updateCheckEnabled').checked = a.updateCheckEnabled !== false;
       f.namedItem('welcomeEnabled').checked = !!a.welcomeEnabled;
       f.namedItem('welcomeText').value = a.welcomeText == null ? '' : String(a.welcomeText);
       state.managementDirty = false;
     }
     scheduledStopRow();
     managementButtons();
+    renderAppUpdate();
   }
+
+  // New app release notice (GET /api/management appUpdate; null while the check is off or nothing newer is known). Only this
+  // repository's release pages are linked; dismissing hides the notice for that release (a later release shows it again).
+  const RELEASE_PAGE = /^https:\/\/github\.com\/YusufTahirOrhan\/bedrock-server-panel\/releases\/tag\/[A-Za-z0-9._-]{1,64}$/;
+  const DISMISSED_RELEASE = 'serverPanelDismissedRelease';
+  function dismissedRelease() {
+    try { return localStorage.getItem(DISMISSED_RELEASE); } catch (e) { return null; }
+  }
+  function renderAppUpdate() {
+    const u = state.management && state.management.appUpdate;
+    const show = !!u && typeof u.url === 'string' && RELEASE_PAGE.test(u.url) && typeof u.tag === 'string' && dismissedRelease() !== u.tag;
+    const box = $('appUpdateNotice');
+    box.classList.toggle('hidden', !show);
+    if (!show) return;
+    $('appUpdateText').textContent = t('appUpdate.text', { name: String(u.name || u.tag), current: String(u.current || '') });
+    $('appUpdateLink').href = u.url;
+  }
+  $('btnAppUpdateDismiss').addEventListener('click', () => {
+    const u = state.management && state.management.appUpdate;
+    if (u && typeof u.tag === 'string') {
+      try { localStorage.setItem(DISMISSED_RELEASE, u.tag); } catch (e) { /* not stored: hidden until the page is reloaded */ }
+    }
+    $('appUpdateNotice').classList.add('hidden');
+  });
+  $('appUpdateLink').addEventListener('click', (e) => {
+    // The address is checked again right before it is opened.
+    if (!RELEASE_PAGE.test(e.currentTarget.href)) e.preventDefault();
+  });
 
   // The time can only be changed while the scheduled stop is on.
   function scheduledStopRow() {
@@ -3868,6 +3908,8 @@
     };
     const old = (state.management && state.management.values) || {};
     if (settingExists(old, 'ChangePowerPlan')) newValue.ChangePowerPlan = f.namedItem('ChangePowerPlan').checked;
+    // Only changed on the server computer (the checkbox is hidden on phones and the panel refuses it from them).
+    if (state.local && settingExists(old, 'updateCheckEnabled')) newValue.updateCheckEnabled = f.namedItem('updateCheckEnabled').checked;
     const values = {};
     for (const [k, v] of Object.entries(newValue)) {
       if (v != null && v !== old[k]) values[k] = v;

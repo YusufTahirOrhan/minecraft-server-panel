@@ -42,6 +42,10 @@
 </header>
 
 <div class="banner hidden" id="banner" role="status"></div>
+<div class="banner info hidden" id="appUpdateNotice" role="status">
+  <p><span id="appUpdateText"></span> <a id="appUpdateLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="appUpdate.link">Sürüm sayfasını aç</a></p>
+  <button type="button" class="button secondary small" id="btnAppUpdateDismiss" data-i18n="appUpdate.dismiss">Kapat</button>
+</div>
 
 <main class="grid">
   <section class="card" id="cardStatus" aria-labelledby="hStatus">
@@ -173,6 +177,8 @@
         <p class="note" data-i18n="management.scheduledStopNote">Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.</p>
         <label class="full" data-local><span data-i18n="management.secondBackup">İkinci yedek klasörü (isteğe bağlı)</span><input name="secondBackupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="örn. D:\Yedekler" data-i18n-placeholder="management.secondBackupExample"></label>
         <p class="note" data-local data-i18n="management.secondBackupNote">Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_&lt;tarih&gt;.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.</p>
+        <label class="box full" data-local><input type="checkbox" name="updateCheckEnabled" checked> <span data-i18n="management.updateCheck">Panelin yeni sürümü çıkınca haber ver</span></label>
+        <p class="note" data-local data-i18n="management.updateCheckNote">Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>

@@ -204,6 +204,21 @@ ayarlar ve kayıtlar olduğu gibi kalır.
   klasörü silebilirsiniz. Telefonlar panele aynı PIN ile yeniden giriş yapar. Bu güncellemede yönetici iznini
   vermezseniz telefondan erişim, panelden yeniden açana kadar kapalı kalır.
 
+### Yeni sürüm bildirimi
+
+Panel, bu uygulamanın yeni sürümü çıkınca haber verir: günde en fazla bir kez (ve son denetim bir günden eskiyse
+panel açılınca) GitHub'a bu deponun son sürümünü sorar. Kurulu sürümden yeniyse panelin üstünde sürüm sayfasına
+bağlantı veren küçük bir bildirim görünür (telefonlarda da). Hiçbir şey kendiliğinden indirilmez ya da kurulmaz;
+güncellemek için yukarıdaki adımları izleyin.
+
+- İstekte panelin sürüm numarası dışında bilgi yoktur (`BedrockServerPanel/<sürüm>` olarak); yalnızca sürümün
+  numarası, adı ve sayfa adresi `app\app-update.json` dosyasında saklanır.
+- **Kapat**, bildirimi o tarayıcıda o sürüm için gizler; daha yeni bir sürüm çıkınca yeniden görünür.
+- İnternet bağlantısı yoksa ya da GitHub yanıt vermezse hiçbir şey gösterilmez (panelin hata kaydına bir satır
+  yazılır) ve sonraki denetim bir gün sonra yapılır.
+- Kapatmak için panelin **Yönetim** bölümünde **Panelin yeni sürümü çıkınca haber ver** kutusunun işaretini kaldırın
+  (yalnızca sunucu bilgisayarında).
+
 ## Minecraft sunucusunu güncelleme
 
 Telefonlardaki Minecraft güncellenince sunucunun da güncellenmesi gerekebilir (telefonda sürüm uyuşmazlığı

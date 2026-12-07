@@ -175,6 +175,12 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--danger-light);
 }
 .banner p { margin: 0; flex: 1; }
+/* New app release notice (dismissable; only a link to the release page) */
+.banner.info {
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+  background: var(--info-light);
+}
+.banner.info a { color: var(--info); font-weight: 600; }
 
 /* ---------- Cards ---------- */
 

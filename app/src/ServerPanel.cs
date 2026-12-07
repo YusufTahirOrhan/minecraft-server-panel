@@ -869,7 +869,8 @@ namespace ServerPanel
     static class Program
     {
         const int Port = 19150;
-        const string PanelVersion = "3.0";
+        // The app's version (X.Y.Z). Its single source is app\VERSION: build.ps1 puts it into the exe's version attributes.
+        static readonly string PanelVersion = ReadOwnVersion();
         // Paths are derived from the exe's location: <install folder>\app\ServerPanel.exe (order matters: PanelExe first, then
         // AppDir, then RootDir and BedrockDir). Application.ExecutablePath is not used: it returns a wrong path if the folder name contains
         // something like '#' or '%41'. PanelExe is also used in the firewall rules and the startup shortcut.
@@ -1054,6 +1055,7 @@ namespace ServerPanel
                 try { AutoCleanUpOldSession(); } catch (Exception e) { LogError(e); }
                 try { RepairPhoneListener(); } catch (Exception e) { LogError(e); }
                 try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
+                try { CheckForAppUpdate(DateTime.UtcNow); } catch (Exception e) { LogError(e); }   // at most once every 24 h; usually only reads the time of the last check
                 if (phoneAccess) continue;
                 var empty = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastRequestTicks), DateTimeKind.Utc);
                 if (empty > IdleExitTimeout) Environment.Exit(0);
@@ -4032,7 +4034,7 @@ namespace ServerPanel
         const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
-            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder"
+            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled"
         };
 
         // Second backup folder (SecondBackupFolder; "" = off): an absolute path on a drive letter (D:\Backups, E:\ - a drive root is allowed),
@@ -4141,6 +4143,9 @@ namespace ServerPanel
             a["ScheduledStopTime"] = IsValidStopTime(stopTime) ? stopTime : DefaultScheduledStopTime;
             var secondFolder = ValueOf(raw, "SecondBackupFolder") as string;
             a["SecondBackupFolder"] = IsValidSecondBackupFolder(secondFolder) ? secondFolder : "";
+            // Panel update notice: on if missing or invalid (the same rule as common.ps1).
+            o = ValueOf(raw, "UpdateCheckEnabled");
+            a["UpdateCheckEnabled"] = o is bool ? (bool)o : true;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -4175,6 +4180,7 @@ namespace ServerPanel
             d["scheduledStopEnabled"] = a["ScheduledStopEnabled"];
             d["scheduledStopTime"] = a["ScheduledStopTime"];
             d["secondBackupFolder"] = a["SecondBackupFolder"];
+            d["updateCheckEnabled"] = a["UpdateCheckEnabled"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -4183,6 +4189,8 @@ namespace ServerPanel
             d["ChangePowerPlan"] = power;
             var r = new Dictionary<string, object>();
             r["values"] = d;
+            r["appVersion"] = PanelVersion;
+            r["appUpdate"] = GetAppUpdateNotice((bool)a["UpdateCheckEnabled"]);
             return r;
         }
 
@@ -4196,7 +4204,7 @@ namespace ServerPanel
                 var a = ReadManagementSettingsForUpdate();
                 bool powerChanged = false;
                 // If only the power plan setting was sent, "within a few seconds" is not said (that setting applies on the next start).
-                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan");
+                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan" && k != "updateCheckEnabled");
                 foreach (var kv in incoming)
                 {
                     switch (kv.Key)
@@ -4255,6 +4263,15 @@ namespace ServerPanel
                                         return Result(false, T("Klasör bulunamadı. Sürücüyü takın ya da klasörü oluşturup yeniden deneyin.", "Folder not found. Connect the drive or create the folder, then try again."));
                                 }
                                 a["SecondBackupFolder"] = folder;
+                                break;
+                            }
+                        case "updateCheckEnabled":
+                            {
+                                // Only from the server computer (like the second backup folder); phones still see the notice.
+                                if (!local) return Result(false, T("Güncelleme denetimi yalnızca sunucu bilgisayarından değiştirilebilir.", "The update check can only be changed on the server computer."));
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["UpdateCheckEnabled"] = on.Value;
                                 break;
                             }
                         case "internetEnabled":
@@ -5266,6 +5283,168 @@ namespace ServerPanel
             r["error"] = error;
             r["update"] = GetUpdateStatus();
             r["off"] = IsServerOff();
+            return r;
+        }
+
+        // ---------------------------------------------------------------- Panel update notice
+        // While UpdateCheckEnabled is on (the default), the panel asks GitHub for this app's latest release at most once every 24 hours
+        // (background round, so also right after the panel starts if the last check is older). Only the release's tag, name and page
+        // address are kept, in app-update.json; if the tag is newer than this version the panel shows a notice with a link to the
+        // release page. Nothing is ever downloaded or installed. The request carries only a generic User-Agent (BedrockServerPanel/<version>).
+        // A failed check is only logged; the next one is made 24 hours later.
+        const string AppUpdateUrl = "https://api.github.com/repos/YusufTahirOrhan/bedrock-server-panel/releases/latest";
+        const string ReleasePagePrefix = "https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/";
+        static readonly string AppUpdateFile = Path.Combine(AppDir, "app-update.json");
+        static readonly TimeSpan AppUpdateInterval = TimeSpan.FromHours(24);
+        static readonly object appUpdateLock = new object();
+        static DateTime appUpdateDueUtc = DateTime.MinValue;   // no check (and no file read) before this time; MinValue: not known yet
+        // Returns the response text of a GET request; the tests replace it with a fake (they never reach the network).
+        internal static Func<string, string> AppUpdateFetch = FetchAppUpdate;
+
+        // The version this exe was built with (AssemblyInformationalVersion written by build.ps1 from app\VERSION); "0.0.0" if missing.
+        static string ReadOwnVersion()
+        {
+            try
+            {
+                var a = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(Program).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+                if (a != null && ParseAppVersion(a.InformationalVersion) != null) return a.InformationalVersion;
+            }
+            catch { }
+            return "0.0.0";
+        }
+
+        // "X.Y" or "X.Y.Z", optionally with a leading "v" (release tags); each part 1-5 digits. A missing Z counts as 0. null if invalid
+        // (for example a pre-release tag such as v3.1-beta).
+        internal static int[] ParseAppVersion(string s)
+        {
+            if (s == null) return null;
+            var m = Regex.Match(s, @"^v?([0-9]{1,5})\.([0-9]{1,5})(?:\.([0-9]{1,5}))?\z", RegexOptions.CultureInvariant);
+            if (!m.Success) return null;
+            return new[] {
+                int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
+                int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
+                m.Groups[3].Success ? int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) : 0 };
+        }
+
+        internal static bool IsNewerAppVersion(string tag, string current)
+        {
+            var a = ParseAppVersion(tag);
+            var b = ParseAppVersion(current);
+            if (a == null || b == null) return false;
+            for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] > b[i];
+            return false;
+        }
+
+        // Only this repository's release pages are ever linked: https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/<tag>.
+        internal static bool IsAllowedReleaseUrl(string url)
+        {
+            return url != null && url.StartsWith(ReleasePagePrefix, StringComparison.Ordinal)
+                && Regex.IsMatch(url.Substring(ReleasePagePrefix.Length), @"^[A-Za-z0-9._-]{1,64}\z", RegexOptions.CultureInvariant);
+        }
+
+        // Release name for display: one line, at most 100 characters; the tag if it is empty.
+        static string CleanReleaseName(string name, string tag)
+        {
+            var s = new string((name ?? "").Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+            if (s.Length > 100) s = s.Substring(0, 100).TrimEnd() + "…";
+            return s.Length == 0 ? tag : s;
+        }
+
+        static bool TryReadUtc(string s, out DateTime t)
+        {
+            return DateTime.TryParseExact(s, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out t);
+        }
+
+        static string FetchAppUpdate(string url)
+        {
+            try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; }
+            catch { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.Timeout = 10000;
+            request.ReadWriteTimeout = 10000;
+            request.AllowAutoRedirect = false;
+            request.UserAgent = "BedrockServerPanel/" + PanelVersion;
+            request.Accept = "application/vnd.github+json";
+            using (var response = (HttpWebResponse)request.GetResponse())
+            {
+                if (response.StatusCode != HttpStatusCode.OK) throw new WebException("HTTP " + (int)response.StatusCode);
+                using (var s = response.GetResponseStream())
+                using (var ms = new MemoryStream())
+                {
+                    var buffer = new byte[16384];
+                    int n;
+                    while ((n = s.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        ms.Write(buffer, 0, n);
+                        if (ms.Length > 1048576) throw new Exception(T("Yanıt çok büyük.", "The response is too large."));
+                    }
+                    return Encoding.UTF8.GetString(ms.ToArray());
+                }
+            }
+        }
+
+        // Runs a check if the setting is on and the last check (successful or not) is 24 hours old or more (or in the future: the clock
+        // was changed). Returns true if a request was made. Never throws for a network or response problem (it is logged).
+        internal static bool CheckForAppUpdate(DateTime nowUtc)
+        {
+            if (nowUtc < appUpdateDueUtc) return false;
+            if (!(bool)ReadManagementSettings()["UpdateCheckEnabled"]) { appUpdateDueUtc = DateTime.MinValue; return false; }
+            lock (appUpdateLock)
+            {
+                var old = ReadJson(AppUpdateFile) as Dictionary<string, object>;
+                DateTime last;
+                if (old != null && TryReadUtc(Str(old, "checkedAt"), out last) && nowUtc - last < AppUpdateInterval && last - nowUtc < AppUpdateInterval)
+                {
+                    appUpdateDueUtc = last + AppUpdateInterval;
+                    return false;
+                }
+                var r = new Dictionary<string, object>();
+                r["checkedAt"] = nowUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+                try
+                {
+                    var d = new JavaScriptSerializer().DeserializeObject(AppUpdateFetch(AppUpdateUrl)) as Dictionary<string, object>;
+                    if (d == null) throw new Exception(T("Beklenmeyen yanıt biçimi.", "Unexpected response format."));
+                    var tag = Str(d, "tag_name");
+                    var url = Str(d, "html_url");
+                    if (ParseAppVersion(tag) == null) throw new Exception(T("Sürüm etiketi anlaşılamadı: ", "Release tag not understood: ") + (tag == null ? "-" : tag.Length > 40 ? tag.Substring(0, 40) : tag));
+                    if (!IsAllowedReleaseUrl(url)) throw new Exception(T("Beklenmeyen sürüm sayfası adresi.", "Unexpected release page address."));
+                    r["ok"] = true;
+                    r["tag"] = tag;
+                    r["name"] = CleanReleaseName(Str(d, "name"), tag);
+                    r["url"] = url;
+                }
+                catch (Exception e)
+                {
+                    LogError(T("Panel güncellemesi denetlenemedi (24 saat sonra yeniden denenir): ", "Could not check for a panel update (tried again in 24 hours): ") + e.Message);
+                    r["ok"] = false;
+                    // A release found earlier stays known (the notice does not disappear because of one failed check).
+                    if (old != null && ParseAppVersion(Str(old, "tag")) != null && IsAllowedReleaseUrl(Str(old, "url")))
+                    {
+                        r["tag"] = Str(old, "tag");
+                        r["name"] = CleanReleaseName(Str(old, "name"), Str(old, "tag"));
+                        r["url"] = Str(old, "url");
+                    }
+                }
+                try { WriteJson(AppUpdateFile, r); }
+                catch (Exception e) { LogError(e); }
+                appUpdateDueUtc = nowUtc + AppUpdateInterval;
+                return true;
+            }
+        }
+
+        // The notice shown in the panel (GET /api/management): null if the check is off or no newer release is known.
+        static Dictionary<string, object> GetAppUpdateNotice(bool enabled)
+        {
+            if (!enabled) return null;
+            var d = ReadJson(AppUpdateFile) as Dictionary<string, object>;
+            var tag = Str(d, "tag");
+            var url = Str(d, "url");
+            if (!IsNewerAppVersion(tag, PanelVersion) || !IsAllowedReleaseUrl(url)) return null;
+            var r = new Dictionary<string, object>();
+            r["tag"] = tag;
+            r["name"] = CleanReleaseName(Str(d, "name"), tag);
+            r["url"] = url;
+            r["current"] = PanelVersion;
             return r;
         }
 

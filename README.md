@@ -212,6 +212,21 @@ settings and logs stay as they are.
   decline the administrator prompt during this update, phone access is turned off until you turn it on again in
   the panel.
 
+### New version notice
+
+The panel tells you when a new version of this app is out: at most once a day (and when the panel starts, if the
+last check is older than a day) it asks GitHub for the latest release of this repository. If it is newer than the
+installed version, a small notice with a link to the release page appears at the top of the panel (also on phones).
+Nothing is downloaded or installed automatically; to update, follow the steps above.
+
+- The request carries nothing but the panel's version number (as `BedrockServerPanel/<version>`); only the
+  release's version, name and page address are kept, in `app\app-update.json`.
+- **Dismiss** hides the notice for that release on that browser; a later release shows it again.
+- If there is no internet connection or GitHub does not answer, nothing is shown (the panel's error log gets one
+  line) and the next check is made a day later.
+- To turn it off, clear **Tell me when a new version of the panel is out** in the panel's **Management** section
+  (on the server computer only).
+
 ## Updating the Minecraft server
 
 When Minecraft is updated on the phones, the server may need an update too (the phone shows a version mismatch

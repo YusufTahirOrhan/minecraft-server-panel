@@ -11,6 +11,16 @@ $webRoot  = Join-Path $management 'panel'
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $ico = Join-Path $src 'panel.ico'
 $exe = Join-Path $management 'ServerPanel.exe'
+$en = ($Language -ceq 'en')
+
+# App version: app\VERSION (X.Y.Z) is the only place it is written; it goes into the exe's version attributes (the panel reads
+# it from there). common.ps1 (Get-AppVersion) and tools\make-release.ps1 read the same file.
+$versionFile = Join-Path $management 'VERSION'
+$appVersion = ''
+if ([IO.File]::Exists($versionFile)) { $appVersion = ([IO.File]::ReadAllText($versionFile)).Trim() }
+if ($appVersion -cnotmatch '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$') {
+  if ($en) { throw "app\VERSION is missing or not in the form X.Y.Z: $versionFile" } else { throw "app\VERSION eksik ya da X.Y.Z biçiminde değil: $versionFile" }
+}
 
 # Icon: a server rack on a green background; returns the PNG bytes.
 # $full: background fills to the edges and has no transparency (24 bit; phone icons: iOS shows transparent areas as black and
@@ -72,10 +82,18 @@ foreach ($dimension in 180, 192, 512) {
   [IO.File]::WriteAllBytes((Join-Path $webRoot ('icon-' + $dimension + '.png')), (New-IconBitmap $dimension $true))
 }
 
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:$ico /out:$exe `
-  /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-  (Join-Path $src 'ServerPanel.cs')
-$en = ($Language -ceq 'en')
+# The version attributes are compiled from a temporary file (deleted right after), so nothing is written into the source folder.
+$versionSource = Join-Path ([IO.Path]::GetTempPath()) ('ServerPanel-version-' + [Guid]::NewGuid().ToString('N') + '.cs')
+[IO.File]::WriteAllText($versionSource, ('[assembly: System.Reflection.AssemblyVersion("' + $appVersion + '.0")]' + "`r`n" +
+  '[assembly: System.Reflection.AssemblyFileVersion("' + $appVersion + '.0")]' + "`r`n" +
+  '[assembly: System.Reflection.AssemblyInformationalVersion("' + $appVersion + '")]' + "`r`n"), (New-Object Text.UTF8Encoding($false)))
+try {
+  & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:$ico /out:$exe `
+    /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+    (Join-Path $src 'ServerPanel.cs') $versionSource
+} finally {
+  Remove-Item -LiteralPath $versionSource -Force -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0) {
   if ($en) { throw "Build failed (exit code $LASTEXITCODE)." } else { throw "Derleme başarısız (çıkış kodu $LASTEXITCODE)." }
 }
