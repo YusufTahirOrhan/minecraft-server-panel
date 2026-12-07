@@ -224,22 +224,30 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
    (internetten katılımda **Bağlantıyı kaldır**), sonra panel penceresini kapatın. Panel arka planda yaklaşık
    10 dakika daha çalışır, sonra kendiliğinden kapanır. Beklemek istemezseniz Görev Yöneticisi'ni
    (Ctrl+Shift+Esc) açın, **Ayrıntılar** sekmesinde `ServerPanel.exe`'yi seçip **Görevi sonlandır** deyin.
-2. Kurulum klasörünü silin (örneğin `C:\mcserver`). **Dikkat:** dünyalar ve yedekler de bu klasördedir;
-   saklamak istiyorsanız önce `bedrock\backups` klasörünü başka bir yere kopyalayın. Windows klasörün ya da
-   `ServerPanel.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz bekleyin ya da
-   Görev Yöneticisi'nden sonlandırın.
-3. Masaüstündeki üç kısayolu silin (**Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**; İngilizce
-   kurulumda **Server Panel**, **Start Server**, **Stop Server**).
-4. İnternetten katılımı kullandıysanız `%LOCALAPPDATA%\BedrockServerPanel` klasörünü de silin. Telefondan erişimi
-   kapatmadan klasörü sildiyseniz Başlangıç klasöründe paneli açan (`ServerPanel.exe`'yi gösteren) kısayolu da
-   silin (Windows+R ile `shell:startup` yazıp açılan klasörde).
-5. Güvenlik duvarı kurallarını kaldırın: Başlat düğmesine sağ tıklayın, **Terminal (Yönetici)** ya da
-   **Windows PowerShell (Yönetici)** açın ve şunu yazın:
-   ```powershell
-   Remove-NetFirewallRule -Group 'Bedrock Server Panel'
-   ```
-   Ya da: *Windows Defender Güvenlik Duvarı > Gelişmiş ayarlar > Gelen Kuralları* içinde
-   "Bedrock Server Panel" grubundaki kuralları silin (grup adı iki dilde de aynıdır).
+2. Kurulum klasöründeki **`Uninstall.cmd`** dosyasına çift tıklayın (örneğin `C:\mcserver\Uninstall.cmd`).
+   Hiçbir şeyi durdurmaz: sunucu, güncelleme, geri yükleme, internetten katılım ya da panel hâlâ çalışıyorsa
+   bunu söyler ve hiçbir şeyi değiştirmez. Aksi halde neleri kaldıracağını listeler ve onay ister. Ardından
+   Windows güvenlik duvarı kuralları için bir kez izin sorar; **Evet**'e tıklayın.
+3. Bu kurulumun güvenlik duvarı kurallarını, masaüstü ve Başlangıç kısayollarını (adlarını değiştirmiş olsanız da
+   gösterdikleri yere göre bulunur), `%LOCALAPPDATA%\BedrockServerPanel` klasörünü (internetten katılım
+   verileri), `app` klasörünü ve `Uninstall.cmd`'nin kendisini kaldırır. Sonunda neyin kaldırıldığını ve neyin
+   korunduğunu yazar.
+   Windows klasörün ya da `ServerPanel.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz
+   bekleyin ya da Görev Yöneticisi'nden sonlandırın, sonra `app` klasöründen kalanları elle silin.
+
+**Dünyalarınız ve yedekleriniz korunur.** `bedrock` klasörünün tamamı (Minecraft sunucusu, `bedrock\worlds`,
+`bedrock\backups`) ve `java` yerinde kalır; gerekmiyorsa kurulum klasörünü sonra elle silin. Aynı klasöre
+yeniden kurarsanız her şey kaldığı yerden devam eder. Dünyaları ve yedekleri de silmek için kurulum klasöründe
+bir komut isteminden `Uninstall.cmd -RemoveWorlds` olarak çalıştırın: ikinci kez sorar, klasörlerin adını
+verir ve yalnızca `sil` yazarsanız siler.
+
+`Uninstall.cmd`'yi kullanamıyorsanız (örneğin `app` klasörünü zaten sildiyseniz) gerisini elle kaldırın:
+kısayolları (masaüstünde ve Başlangıç klasöründe: Windows+R, `shell:startup`), `%LOCALAPPDATA%\BedrockServerPanel`
+klasörünü ve **Terminal (Yönetici)** ya da **Windows PowerShell (Yönetici)** içinden güvenlik duvarı kurallarını
+silin:
+```powershell
+Remove-NetFirewallRule -Group 'Bedrock Server Panel'
+```
 
 ## Sorun giderme
 

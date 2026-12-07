@@ -235,21 +235,29 @@ worlds and settings are kept.
    also press **Unlink**), then close the panel window. The panel keeps running in the
    background for about 10 more minutes and then exits by itself. If you do not want to wait, open Task Manager
    (Ctrl+Shift+Esc), select `ServerPanel.exe` on the **Details** tab and choose **End task**.
-2. Delete the install folder (for example `C:\mcserver`). **Careful:** worlds and backups are in this folder
-   too; to keep them, first copy the `bedrock\backups` folder somewhere else. If Windows says the folder or
-   `ServerPanel.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager.
-3. Delete the three desktop shortcuts (**Server Panel**, **Start Server**, **Stop Server**; in a Turkish
-   installation **Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**).
-4. If you used online play, also delete the `%LOCALAPPDATA%\BedrockServerPanel` folder. If you deleted the
-   install folder without turning off phone access first, also delete the shortcut that opens the panel
-   (it points to `ServerPanel.exe`) in the Startup folder (press Windows+R, type `shell:startup` and press Enter).
-5. Remove the firewall rules: right-click the Start button, open **Terminal (Admin)** or
-   **Windows PowerShell (Admin)** and type:
-   ```powershell
-   Remove-NetFirewallRule -Group 'Bedrock Server Panel'
-   ```
-   Or: in *Windows Defender Firewall > Advanced settings > Inbound Rules*, delete the rules in the
-   "Bedrock Server Panel" group (the group has this name in both languages).
+2. Double-click **`Uninstall.cmd`** in the install folder (for example `C:\mcserver\Uninstall.cmd`). It stops
+   nothing: if the server, an update, a restore, online play or the panel is still running, it says so and
+   changes nothing. Otherwise it lists what it will remove and asks for confirmation. Windows then shows one
+   permission prompt for the firewall rules; click **Yes**.
+3. It removes this installation's firewall rules, its desktop and Startup shortcuts (found by where they point,
+   even if you renamed them), the `%LOCALAPPDATA%\BedrockServerPanel` folder (online play data), the `app`
+   folder and `Uninstall.cmd` itself. At the end it prints what was removed and what was kept. If Windows says the
+   folder or `ServerPanel.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager, then
+   delete what is left of the `app` folder by hand.
+
+**Your worlds and backups are kept.** The whole `bedrock` folder (the Minecraft server, `bedrock\worlds`,
+`bedrock\backups`) and `java` stay where they are; delete the install folder by hand later if you do not need
+them. If you install again into the same folder, everything continues where it left off. To delete the worlds
+and backups as well, run it from a command prompt in the install folder as `Uninstall.cmd -RemoveWorlds`: it
+asks a second time, names the folders, and deletes them only if you type `delete`.
+
+If you cannot use `Uninstall.cmd` (for example you already deleted the `app` folder), remove the rest by hand:
+delete the shortcuts (on the desktop, and in the Startup folder: Windows+R, `shell:startup`), the
+`%LOCALAPPDATA%\BedrockServerPanel` folder, and the firewall rules from **Terminal (Admin)** or
+**Windows PowerShell (Admin)**:
+```powershell
+Remove-NetFirewallRule -Group 'Bedrock Server Panel'
+```
 
 ## Troubleshooting
 

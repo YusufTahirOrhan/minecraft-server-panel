@@ -74,7 +74,7 @@ $RepoDir              = $PSScriptRoot
 $SourceDir            = [IO.Path]::Combine($RepoDir, 'app')
 $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
 $Csc                  = [IO.Path]::Combine($env:WINDIR, 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
-$RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1',
+$RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1', 'uninstall.ps1',
                           'panel\index.html', 'panel\panel.js', 'panel\panel.css', 'panel\manifest.webmanifest',
                           'src\ServerPanel.cs', 'src\build.ps1')
 
@@ -507,6 +507,16 @@ function Copy-AppFiles([string]$targetManagement, [string[]]$list) {
     [IO.File]::Copy($k, $h, $true)
     if ((Get-FileSha256 $k) -ne (Get-FileSha256 $h)) { Stop-WithError ((Get-SetupText 'Dosya doğru kopyalanamadı: app\' 'Could not copy the file correctly: app\') + $g) }
   }
+  # Uninstall.cmd goes to the install root (next to app\); it runs app\uninstall.ps1.
+  $k = Join-PathString $RepoDir 'Uninstall.cmd'
+  $h = Join-PathString ([IO.Path]::GetDirectoryName($targetManagement.TrimEnd('\'))) 'Uninstall.cmd'
+  if (-not [IO.File]::Exists($k)) { Write-SetupWarning (Get-SetupText ('Uninstall.cmd bulunamadı (' + $k + '); kaldırmak için app\uninstall.ps1 dosyasını PowerShell ile çalıştırın.') ('Uninstall.cmd was not found (' + $k + '); to uninstall, run app\uninstall.ps1 with PowerShell.')); return }
+  if ([IO.File]::Exists($h)) {
+    $props = [IO.File]::GetAttributes($h)
+    if ($props -band [IO.FileAttributes]::ReadOnly) { [IO.File]::SetAttributes($h, ($props -bxor [IO.FileAttributes]::ReadOnly)) }
+  }
+  [IO.File]::Copy($k, $h, $true)
+  if ((Get-FileSha256 $k) -ne (Get-FileSha256 $h)) { Stop-WithError (Get-SetupText 'Dosya doğru kopyalanamadı: Uninstall.cmd' 'Could not copy the file correctly: Uninstall.cmd') }
 }
 
 # ---------------------------------------------------------------- Panel settings (language and power plan)
