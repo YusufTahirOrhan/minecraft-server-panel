@@ -251,6 +251,13 @@ body:not(.remote) [data-remote] { display: none !important; }
 .map-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 16px;
   text-align: center; color: var(--muted); pointer-events: none; }
 @media (max-width: 760px) { .map-canvas { height: 340px; } }
+/* 3D renderer (world3d.js): player markers on a 2D canvas over the WebGL2 canvas; the cut slider under the map. */
+.map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.map-cut { margin: 8px 0 0; }
+.map-cut label { display: flex; align-items: center; gap: 8px; }
+.map-cut input[type=range] { flex: 1 1 auto; min-width: 120px; }
+#map3dStatus, #map3dNote { margin: 6px 0 0; }
+#cardMap .small-print { font-size: 11px; text-transform: none; }
 .card h2 {
   display: flex;
   align-items: center;
@@ -731,16 +738,6 @@ dialog {
 }
 dialog::backdrop { background: rgba(8, 12, 10, .5); }
 /* 3D world view */
-dialog.world3d-dialog { width: min(1200px, calc(100vw - 32px)); max-width: none; padding: 14px 16px; }
-.world3d-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.world3d-head h2 { margin: 0; }
-.world3d-canvas { display: block; width: 100%; height: min(70vh, 720px); border-radius: 8px; background: #9ec7eb; touch-action: none; cursor: grab; }
-.world3d-canvas:focus-visible { outline: 2px solid var(--accent, #2e7d32); outline-offset: 2px; }
-.world3d-tools { margin-top: 8px; align-items: center; }
-.world3d-cut { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 260px; }
-.world3d-cut input[type=range] { flex: 1 1 auto; min-width: 120px; }
-dialog.world3d-dialog p.note { margin: 6px 0 0; }
-dialog.world3d-dialog .small-print { font-size: 11px; text-transform: none; }
 .position-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 dialog h2 { margin: 0 0 8px; font-size: 17px; }
 dialog p { margin: 0 0 18px; color: var(--muted); }
@@ -837,8 +834,6 @@ body.login-mode > :not(#login) { display: none !important; }
   .form label input:not([type="checkbox"]), .form label select { width: 100%; min-width: 0; }
 
   dialog { width: calc(100% - 24px); padding: 18px 16px; }
-  dialog.world3d-dialog { width: calc(100vw - 12px); padding: 10px 8px; }
-  .world3d-canvas { height: 62vh; }
   .buttons .button { flex: 1; }
   .notifications { left: 12px; right: 12px; bottom: 12px; max-width: none; }
   .console { height: 240px; }

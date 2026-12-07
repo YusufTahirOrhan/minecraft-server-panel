@@ -74,19 +74,30 @@
     <div class="button-line map-tools">
       <button type="button" class="button secondary small" id="btnMapZoomOut" title="Uzaklaştır" aria-label="Uzaklaştır" data-i18n-title="map.zoomOut" data-i18n-aria-label="map.zoomOut">−</button>
       <button type="button" class="button secondary small" id="btnMapZoomIn" title="Yakınlaştır" aria-label="Yakınlaştır" data-i18n-title="map.zoomIn" data-i18n-aria-label="map.zoomIn">+</button>
+      <button type="button" class="button secondary small hidden" id="btnMapLeft" title="Sola döndür" aria-label="Sola döndür" data-i18n-title="world3d.rotateLeft" data-i18n-aria-label="world3d.rotateLeft">⟲</button>
+      <button type="button" class="button secondary small hidden" id="btnMapRight" title="Sağa döndür" aria-label="Sağa döndür" data-i18n-title="world3d.rotateRight" data-i18n-aria-label="world3d.rotateRight">⟳</button>
       <select class="small-choice" id="mapPlayer" aria-label="Oyuncuya git" data-i18n-aria-label="map.player">
         <option value="" data-i18n="map.playerChoose">Oyuncuya git…</option>
       </select>
       <button type="button" class="button secondary small" id="btnMapRefresh" data-i18n="map.refresh">Şimdi yenile</button>
-      <button type="button" class="button secondary small" id="btnMap3d" title="Haritanın ortasını (ya da seçili oyuncuyu) 3B göster" data-i18n="map.view3d" data-i18n-title="map.view3dTitle">Burada 3B</button>
+      <button type="button" class="button secondary small hidden" id="btnMap3d" title="Haritanın ortasına (ya da seçili oyuncuya) 3B görünecek kadar yakınlaş" data-i18n="map.view3d" data-i18n-title="map.view3dTitle">Burada 3B</button>
       <span class="alt" id="mapUpdated"></span>
     </div>
     <div class="map-frame">
       <canvas class="map-canvas" id="mapCanvas" tabindex="0" role="img" aria-label="Dünyanın üstten görünümü" data-i18n-aria-label="map.canvasLabel"></canvas>
+      <canvas class="map-overlay hidden" id="mapOverlay" aria-hidden="true"></canvas>
       <p class="map-empty hidden" id="mapEmpty"></p>
     </div>
+    <div class="map-cut hidden" id="mapCutRow">
+      <label><span data-i18n="world3d.height">Kesit</span>
+        <input type="range" id="mapCut" min="-64" max="320" step="1" value="320">
+        <span class="mono" id="mapCutValue"></span></label>
+    </div>
+    <p class="note hidden" id="map3dStatus" role="status"></p>
+    <p class="note hidden" id="map3dNote"></p>
     <p class="note warning-text hidden" id="mapNote"></p>
-    <p class="note" data-i18n="map.help">Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.</p>
+    <p class="note" id="mapHelp" data-i18n="map.help">Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.</p>
+    <p class="note small-print hidden" id="noteMap3dDisclaimer" data-i18n="world3d.disclaimer">Resmî bir Minecraft ürünü değildir. Mojang veya Microsoft tarafından onaylanmamıştır ve onlarla ilişkili değildir.</p>
   </section>
 
   <section class="card" id="cardCommands" aria-labelledby="hCommands">
@@ -471,25 +482,6 @@
       <button value="yes" class="button primary" id="questionYes" data-i18n="common.yes">Evet</button>
     </div>
   </form>
-</dialog>
-
-<dialog id="world3dDialog" class="world3d-dialog" aria-labelledby="world3dTitle">
-  <div class="world3d-head">
-    <h2 id="world3dTitle" data-i18n="world3d.title">3B dünya görünümü</h2>
-    <button type="button" class="button secondary small" id="btnWorld3dClose" data-i18n="world3d.close">Kapat</button>
-  </div>
-  <canvas class="world3d-canvas" id="world3dCanvas" tabindex="0" role="img" aria-label="Dünyanın 3B görünümü" data-i18n-aria-label="world3d.canvasLabel"></canvas>
-  <div class="button-line world3d-tools">
-    <button type="button" class="button secondary small" id="btnWorld3dLeft" title="Sola döndür" aria-label="Sola döndür" data-i18n-title="world3d.rotateLeft" data-i18n-aria-label="world3d.rotateLeft">⟲</button>
-    <button type="button" class="button secondary small" id="btnWorld3dRight" title="Sağa döndür" aria-label="Sağa döndür" data-i18n-title="world3d.rotateRight" data-i18n-aria-label="world3d.rotateRight">⟳</button>
-    <label class="world3d-cut"><span data-i18n="world3d.height">Kesit</span>
-      <input type="range" id="world3dCut" min="-64" max="320" step="1" value="320">
-      <span class="mono" id="world3dCutValue"></span></label>
-  </div>
-  <p class="note" id="world3dStatus" role="status"></p>
-  <p class="note" id="world3dNote"></p>
-  <p class="note" data-i18n="world3d.help">Sürükleyerek kaydırın; Shift ya da sağ tuşla sürükleyerek döndürün; tekerlek ya da iki parmakla yakınlaştırın. Kesit kaydırıcısı yeraltını gösterir.</p>
-  <p class="note small-print" data-i18n="world3d.disclaimer">Resmî bir Minecraft ürünü değildir. Mojang veya Microsoft tarafından onaylanmamıştır ve onlarla ilişkili değildir.</p>
 </dialog>
 
 <script src="/world3d.js"></script>

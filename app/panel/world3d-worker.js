@@ -35,7 +35,7 @@ async function load(msg) {
       const a = M.parseArea(buf, reg);
       a.requestedY1 = msg.y1;
       areas.set(msg.sx + ',' + msg.sz, a);
-      self.postMessage({ op: 'loaded', sx: msg.sx, sz: msg.sz, ok: true, bytes: buf.byteLength, minY: a.minY, maxY: a.maxY, flags: a.flags, blocks: reg.models.length });
+      self.postMessage({ op: 'loaded', sx: msg.sx, sz: msg.sz, ok: true, bytes: buf.byteLength, minY: a.minY, maxY: a.maxY, tops: M.chunkTops(a), flags: a.flags, blocks: reg.models.length });
     } catch (e) {
       self.postMessage({ op: 'loaded', sx: msg.sx, sz: msg.sz, ok: false, status: -1, error: String(e && e.message || e) });
     }

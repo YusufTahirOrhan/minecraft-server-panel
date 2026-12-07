@@ -168,6 +168,7 @@
       'map.refresh': 'Şimdi yenile',
       'map.canvasLabel': 'Dünyanın üstten görünümü',
       'map.help': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
+      'map.help3d': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yeterince yakınlaşınca harita kendiliğinden 3B olur; uzaklaşınca yüklenen yerler 3B kalır, çevresi 2B harita olarak görünür. Döndürmek için Shift ya da sağ tuşla sürükleyin (ya da döndürme düğmeleri, Q/E). Kesit kaydırıcısı yeraltını gösterir. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
       'map.updated': 'Son güncelleme: {time}',
       'map.never': 'Henüz çizilmedi',
       'map.drawing': 'çiziliyor…',
@@ -176,12 +177,9 @@
       'map.locked': 'Bu sunucu sürümü kayıt sırasında dünya dosyalarını kilitli tutuyor; harita yalnızca sunucu kapalıyken yenilenir.',
       'map.error': 'Son yenileme yapılamadı: {error}',
       'map.view3d': 'Burada 3B',
-      'map.view3dTitle': 'Haritanın ortasını (ya da seçili oyuncuyu) 3B göster',
+      'map.view3dTitle': 'Haritanın ortasına (ya da seçili oyuncuya) 3B görünecek kadar yakınlaş',
       'player.view3d': '3B',
       'player.view3dTitle': '{name} oyuncusunun çevresini 3B göster',
-      'world3d.title': '3B dünya görünümü',
-      'world3d.close': 'Kapat',
-      'world3d.canvasLabel': 'Dünyanın 3B görünümü',
       'world3d.rotateLeft': 'Sola döndür',
       'world3d.rotateRight': 'Sağa döndür',
       'world3d.height': 'Kesit',
@@ -191,12 +189,10 @@
       'world3d.stats': '{sections} bölüm · {faces} yüz',
       'world3d.tooMany': 'çok ayrıntılı; uzaklaşınca yavaşlayabilir',
       'world3d.error': 'Bir bölüm yüklenemedi ({status}).',
-      'world3d.noWebgl': 'Bu tarayıcı WebGL2 desteklemiyor; 3B görünüm açılamıyor. 2B harita kullanılabilir.',
       'world3d.lost': 'Grafik bağlamı kayboldu; yeniden kuruluyor…',
       'world3d.fresh': 'Veriler son harita yenilemesi kadar güncel.',
       'world3d.flat': 'Doku paketi seçilmediği için bloklar düz renklerle çiziliyor (Yönetim > 3B görünüm için doku paketi).',
       'world3d.building': 'Doku atlası hazırlanıyor; şimdilik düz renkler.',
-      'world3d.help': 'Sürükleyerek kaydırın; Shift ya da sağ tuşla sürükleyerek döndürün; tekerlek ya da iki parmakla yakınlaştırın. Kesit kaydırıcısı yeraltını gösterir.',
       'world3d.disclaimer': 'Resmî bir Minecraft ürünü değildir. Mojang veya Microsoft tarafından onaylanmamıştır ve onlarla ilişkili değildir.',
       'management.world3dAtlas': 'Doku atlası hazır: {name} {version} ({count} doku).',
       'management.world3dAtlasBuilding': 'Doku atlası hazırlanıyor…',
@@ -798,6 +794,7 @@
       'map.refresh': 'Refresh now',
       'map.canvasLabel': 'Top-down view of the world',
       'map.help': 'Drag to move; zoom with the wheel, two fingers or +/−. Only the Overworld is shown; the dots are the players online.',
+      'map.help3d': 'Drag to move; zoom with the wheel, two fingers or +/−. Zoom in close and the map turns 3D by itself; zoom out again and the loaded places stay 3D with the 2D map around them. Drag with Shift or the right button to rotate (or the rotate buttons, Q/E). The Cut slider shows what is underground. Only the Overworld is shown; the dots are the players online.',
       'map.updated': 'Last updated: {time}',
       'map.never': 'Not drawn yet',
       'map.drawing': 'drawing…',
@@ -806,12 +803,9 @@
       'map.locked': 'This server version keeps the world files locked while saving; the map refreshes only while the server is stopped.',
       'map.error': 'The last refresh failed: {error}',
       'map.view3d': '3D here',
-      'map.view3dTitle': 'Show the map centre (or the chosen player) in 3D',
+      'map.view3dTitle': 'Zoom in on the map centre (or the chosen player) until it is 3D',
       'player.view3d': '3D',
       'player.view3dTitle': 'Show the area around {name} in 3D',
-      'world3d.title': '3D world view',
-      'world3d.close': 'Close',
-      'world3d.canvasLabel': '3D view of the world',
       'world3d.rotateLeft': 'Rotate left',
       'world3d.rotateRight': 'Rotate right',
       'world3d.height': 'Cut',
@@ -821,12 +815,10 @@
       'world3d.stats': '{sections} sections · {faces} faces',
       'world3d.tooMany': 'very detailed; may be slow when zoomed out',
       'world3d.error': 'A section could not be loaded ({status}).',
-      'world3d.noWebgl': 'This browser does not support WebGL2; the 3D view cannot open. The 2D map still works.',
       'world3d.lost': 'The graphics context was lost; rebuilding…',
       'world3d.fresh': 'The data is as fresh as the last map refresh.',
       'world3d.flat': 'No texture pack is chosen, so blocks are drawn in flat colours (Management > Texture pack for the 3D view).',
       'world3d.building': 'The texture atlas is being prepared; flat colours for now.',
-      'world3d.help': 'Drag to move; drag with Shift or the right button to rotate; zoom with the wheel or two fingers. The cut slider shows what is underground.',
       'world3d.disclaimer': 'NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.',
       'management.world3dAtlas': 'Texture atlas ready: {name} {version} ({count} textures).',
       'management.world3dAtlasBuilding': 'Preparing the texture atlas…',
@@ -1344,6 +1336,8 @@
     cx: 0, cz: 0, scale: 1,
     placed: false,          // the view was set from the map's bounds once
     pointers: new Map(),    // active pointers (drag / pinch)
+    rotating: false,        // the drag rotates the view (3D renderer: right button or Shift)
+    gl: null,               // World3D renderer of the canvas (WebGL2); null: the canvas 2D map below
     frame: 0                // pending requestAnimationFrame
   };
 
@@ -2044,7 +2038,7 @@
       const g = date(o.login);
       s.duration.textContent = g ? t('player.onlineFor', { duration: duration((Date.now() - g.getTime()) / 60000) }) : t('player.connectedShort');
       writePosition(s.position, o.position);
-      s.view3d.classList.toggle('hidden', !(mapOn() && window.World3D && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
+      s.view3d.classList.toggle('hidden', !(mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
       showPermission(s, o);
       s.at.disabled = d.status !== 'running';
       s.operation.disabled = d.status !== 'running';
@@ -2092,16 +2086,24 @@
     }
   }
 
-  // 3D view (world3d.js) at a point of the Overworld; the player's position or the map centre.
+  // 3D at a point of the Overworld: the map is centred on the player (followed while chosen) or stays at its centre, and
+  // zoomed in until the renderer draws it in 3D.
   function onlinePlayer(name) {
     const d = connected() ? state.status : null;
     return (d ? array(d.players) : []).find((o) => o && o.name === name) || null;
   }
 
   function open3d(p) {
-    if (!window.World3D) return;
-    if (p && p.position) World3D.open({ x: Number(p.position.x), y: Number(p.position.y), z: Number(p.position.z), t });
-    else World3D.open({ x: map.cx, z: map.cz, t });
+    if (!map.gl) return;
+    if (p && p.position) {
+      const select = $('mapPlayer');
+      if ([...select.options].some((x) => x.value === p.name)) select.value = p.name;
+      map.cx = Number(p.position.x);
+      map.cz = Number(p.position.z);
+    }
+    map.gl.zoomTo3d();
+    $('cardMap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    mapDraw();
   }
 
   async function kickPlayer(name) {
@@ -4419,11 +4421,19 @@
 
   function mapOn() { return !!map.info && map.info.enabled === true; }
 
+  // Text next to the cut slider (3D renderer only).
+  function mapCutText() {
+    const v = Number($('mapCut').value);
+    $('mapCutValue').textContent = v >= 320 ? t('world3d.surface') : t('world3d.underground', { y: v });
+    $('mapCut').setAttribute('aria-valuetext', $('mapCutValue').textContent);
+  }
+
   function renderMap() {
     const r = map.info;
     $('cardMap').classList.toggle('hidden', !mapOn());
     if (!mapOn()) return;
     $('mapWorld').textContent = r.world ? '· ' + r.world : '';
+    if (map.gl) mapCutText();
     const st = r.state && typeof r.state === 'object' ? r.state : null;
     const run = r.run && typeof r.run === 'object' ? r.run : null;
     let updated = st && st.time ? t('map.updated', { time: relative(st.time) }) : t('map.never');
@@ -4437,6 +4447,7 @@
     $('mapEmpty').classList.toggle('hidden', !empty);
     $('mapEmpty').textContent = empty || '';
     if (!map.placed && st && st.bounds) mapFit(st.bounds);
+    if (map.gl) map.gl.snapshot(String(r.world || '') + ' ' + String(st && st.time || '') + ' ' + String(st && st.generation || ''));
     mapPlayers();
     mapDraw();
   }
@@ -4454,7 +4465,7 @@
     map.placed = true;
   }
 
-  const mapClamp = (s) => Math.min(MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, s));
+  const mapClamp = (s) => Math.min(map.gl ? map.gl.limits.maxScale : MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, s));
 
   // Online players with a position in the Overworld (positions older than 30 s are not sent by the panel).
   function mapPlayerList() {
@@ -4538,6 +4549,10 @@
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h || !mapOn()) return;
     if (!map.placed && map.info.state && map.info.state.bounds) mapFit(map.info.state.bounds);
+    if (map.gl) {
+      map.gl.render();
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
       c.width = Math.round(w * dpr);
@@ -4609,6 +4624,11 @@
 
   // Zoom by factor f keeping the block under (px, py) (canvas CSS pixels) in place.
   function mapZoom(f, px, py) {
+    if (map.gl) {
+      map.gl.zoomAt(f, px, py);
+      mapDraw();
+      return;
+    }
     const c = $('mapCanvas');
     const w = c.clientWidth, h = c.clientHeight;
     if (px == null) { px = w / 2; py = h / 2; }
@@ -4622,20 +4642,55 @@
 
   function mapPan(dx, dy) {
     $('mapPlayer').value = '';   // moving the map stops following a player
-    map.cx -= dx / map.scale;
-    map.cz -= dy / map.scale;
+    if (map.gl) map.gl.pan(dx, dy);
+    else {
+      map.cx -= dx / map.scale;
+      map.cz -= dy / map.scale;
+    }
     mapDraw();
   }
 
   (() => {
     const c = $('mapCanvas');
+    // WebGL2 renderer (world3d.js): 2D tiles as a ground plane, 3D sections when zoomed in. Without WebGL2 the canvas
+    // 2D map above stays, without the 3D controls.
+    if (window.World3D) {
+      map.gl = World3D.attach({
+        canvas: c, overlay: $('mapOverlay'), map, t: (k, o) => t(k, o),
+        tileUrl: (level, x, z) => {
+          const v = map.versions.get(level + ' ' + x + ' ' + z);
+          return v == null ? null : '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v;
+        },
+        players: mapPlayerList,
+        playerColour: (name) => MAP_PLAYER_COLORS[Number(colorClass(name).slice(5)) || 0],
+        redraw: mapDraw,
+        onStatus: (s) => {
+          writeResult($('map3dStatus'), s.text || null);
+          $('map3dNote').classList.toggle('hidden', !s.note);
+          $('map3dNote').textContent = s.note || '';
+        }
+      });
+    }
+    for (const id of ['btnMapLeft', 'btnMapRight', 'mapCutRow', 'mapOverlay', 'btnMap3d', 'noteMap3dDisclaimer']) $(id).classList.toggle('hidden', !map.gl);
+    $('mapHelp').textContent = t(map.gl ? 'map.help3d' : 'map.help');
+    $('mapHelp').dataset.i18n = map.gl ? 'map.help3d' : 'map.help';
+    mapCutText();
+    $('mapCut').addEventListener('input', () => {
+      mapCutText();
+      if (map.gl) map.gl.setCut(Number($('mapCut').value));
+    });
+    $('btnMapLeft').addEventListener('click', () => { if (map.gl) { map.gl.turn(1); mapDraw(); } });
+    $('btnMapRight').addEventListener('click', () => { if (map.gl) { map.gl.turn(-1); mapDraw(); } });
+    c.addEventListener('contextmenu', (e) => { if (map.gl) e.preventDefault(); });
     const point = (e) => {
       const r = c.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
     c.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const rotate = !!map.gl && (e.button === 2 || e.shiftKey);
+      if (e.pointerType === 'mouse' && e.button !== 0 && !rotate) return;
       c.setPointerCapture(e.pointerId);
+      if (!map.pointers.size) map.rotating = rotate;
       map.pointers.set(e.pointerId, point(e));
       c.classList.add('dragging');
     });
@@ -4644,7 +4699,10 @@
       if (!before) return;
       const now = point(e);
       if (map.pointers.size === 1) {
-        mapPan(now.x - before.x, now.y - before.y);
+        if (map.rotating && map.gl) {
+          map.gl.rotate(now.x - before.x, now.y - before.y);
+          mapDraw();
+        } else mapPan(now.x - before.x, now.y - before.y);
       } else if (map.pointers.size === 2) {
         // Pinch: zoom by the change of the distance between the two fingers, around their midpoint, and follow the midpoint.
         const other = [...map.pointers.entries()].find(([id]) => id !== e.pointerId)[1];
@@ -4679,6 +4737,8 @@
       else if (e.key === 'ArrowDown') mapPan(0, -step);
       else if (e.key === '+' || e.key === '=') mapZoom(2);
       else if (e.key === '-' || e.key === '_') mapZoom(0.5);
+      else if (map.gl && (e.key === 'q' || e.key === 'Q')) { map.gl.turn(1); mapDraw(); }
+      else if (map.gl && (e.key === 'e' || e.key === 'E')) { map.gl.turn(-1); mapDraw(); }
       else return;
       e.preventDefault();
     });

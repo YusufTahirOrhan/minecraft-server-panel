@@ -19,8 +19,8 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
   - status, the address phones use to connect, CPU and memory usage
   - connected players and players who joined before, player positions
-  - **world map** (optional, off by default): a top-down view of the world with the players online, and a
-    **3D view** of any part of it (textured only with your own copy of the game's resource pack)
+  - **world map** (optional, off by default): a top-down view of the world with the players online that turns
+    **3D** when you zoom in (textured only with your own copy of the game's resource pack)
   - quick commands (time, weather, difficulty, heal everyone) and game rules
   - per-player actions: teleport, game mode, heal, make operator
   - **Allowlist**: optionally only players on the list can join
@@ -269,6 +269,7 @@ Off by default. Turn on **World map** in the panel's **Management** section (on 
 how often it refreshes (1, 5, 15, 30 or 60 minutes; 15 by default). A **World map** card then shows the selected
 world from above: drag to move, zoom with the mouse wheel, two fingers or the +/− buttons, and pick a player to
 follow. The dots are the players online (with the direction they face). Only the Overworld is drawn for now.
+Zoomed in close, the map turns 3D (see **3D view** below).
 
 - **It refreshes only while the panel is running** (the panel window is open, or phone access keeps the panel
   running in the background). The drawing runs as a separate low-priority background process on this computer;
@@ -290,17 +291,24 @@ follow. The dots are the players online (with the direction they face). Only the
 
 > **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 
-With the world map on, **3D here** on the map card (or **3D** next to a player in the Overworld) opens a 3D view
-of the area around the map's centre or that player: about 256 x 256 blocks on a computer, 192 x 192 on a phone.
-Drag to move, drag with Shift or the right mouse button to rotate (or use the rotate buttons), zoom with the wheel
-or two fingers. The **Cut** slider cuts the world at a height so that caves and tunnels below it can be seen;
-all the way to the right is the surface. The cut surface is drawn at full brightness, what lies below it gets
-darker with depth, and the view loads at least 32 blocks below the cut; where the loaded part ends, a dark floor
-is drawn.
+The map and the 3D view are one view. Zoomed out it is the 2D map, seen straight from above. **Zoom in close
+(about 3 screen pixels per block) and the visible area turns 3D by itself**: the parts of the world in view are
+loaded in squares of 64 x 64 blocks, nearest first, and the camera tilts a little the closer you zoom. Zoom out
+again and the squares already loaded stay 3D, with the 2D map around them. **3D here** on the map card (or **3D**
+next to a player in the Overworld) centres the map there and zooms in until it is 3D. Drag to move, drag with Shift
+or the right mouse button to rotate (or use the rotate buttons, or Q/E), zoom with the wheel, two fingers or +/−.
+The **Cut** slider cuts the world at a height so that caves and tunnels below it can be seen; all the way to the
+right is the surface. The cut surface is drawn at full brightness, what lies below it gets darker with depth, and
+the view loads at least 32 blocks below the cut; where the loaded part ends, a dark floor is drawn. Around the 3D
+squares the 2D map is then shown dimmed at the height of the cut.
+
+- **Memory:** at most 32 squares (about 600,000 block faces) stay loaded on a computer, 12 (about 160,000) on a
+  phone; beyond that, the squares used longest ago are dropped (and loaded again when you come back).
 
 - It reads the same copy of the world as the map, so it is **as fresh as the last map refresh**; opening it never
   pauses the server's saving and never changes the world.
-- It needs a browser with WebGL2 (current Chrome, Edge, Firefox, Safari). Without it the 2D map still works.
+- It needs a browser with WebGL2 (current Chrome, Edge, Firefox, Safari). Without it the map stays the plain 2D
+  map, without the 3D controls.
 - **Textures come only from your own copy of the game's resource pack.** The panel contains no Minecraft textures
   and downloads none. In **Management**, on the server computer, you can set **Texture pack for the 3D view** to
   a folder or a .zip of the official Bedrock vanilla resource pack that you already have on this computer (for

@@ -120,8 +120,13 @@ foreach (`$lang in 'tr', 'en') {
         $m = Invoke-Child 'ui-mesh' $node.Source @((Join-Path $TestsDir 'ui\test-mesh.js'), (Join-Path $RepoRoot 'app\panel'))
         $mok = $m.Code -eq 0 -and @($m.Lines | Where-Object { $_ -eq 'ALL MESH TESTS PASSED' }).Count -eq 1
         $mline = [string](@($m.Lines | Where-Object { $_ -like 'MESH RESULT *' }) | Select-Object -Last 1)
-        $r.Lines = @($r.Lines) + @($m.Lines)
-        Add-Result 'ui' ($ok -and $mok) $(if ($ok -and $mok) { 'all checks passed; ' + $mline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } else { 'mesh tests failed: ' + $mline }) $r
+        # map view logic of world3d.js (zoom threshold, sections for a view, memory budget, 2D ground)
+        $v = Invoke-Child 'ui-view' $node.Source @((Join-Path $TestsDir 'ui\test-view.js'), (Join-Path $RepoRoot 'app\panel'))
+        $vok = $v.Code -eq 0 -and @($v.Lines | Where-Object { $_ -eq 'ALL VIEW TESTS PASSED' }).Count -eq 1
+        $vline = [string](@($v.Lines | Where-Object { $_ -like 'VIEW RESULT *' }) | Select-Object -Last 1)
+        $r.Lines = @($r.Lines) + @($m.Lines) + @($v.Lines)
+        $all = $ok -and $mok -and $vok
+        Add-Result 'ui' $all $(if ($all) { 'all checks passed; ' + $mline + '; ' + $vline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } elseif (-not $mok) { 'mesh tests failed: ' + $mline } else { 'view tests failed: ' + $vline }) $r
       }
     }
   }

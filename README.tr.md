@@ -19,8 +19,8 @@ bir panelden yönetilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
   - durum, telefonlar için bağlanma adresi, işlemci ve bellek kullanımı
   - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
-  - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular, ayrıca
-    herhangi bir bölgesinin **3B görünümü** (dokular yalnızca oyunun kaynak paketinin kendi kopyanızdan)
+  - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular;
+    yakınlaşınca **3B** olur (dokular yalnızca oyunun kaynak paketinin kendi kopyanızdan)
   - hızlı komutlar (zaman, hava, zorluk, herkesi iyileştir) ve oyun kuralları
   - oyuncuya özel işlemler: ışınla, oyun modu, iyileştir, yönetici yap
   - **izinli oyuncular** listesi: istenirse yalnızca listedekiler girebilir
@@ -258,7 +258,8 @@ Varsayılan olarak kapalıdır. Panelin **Yönetim** bölümünde (yalnızca sun
 seçeneğini açın ve ne sıklıkla yenileneceğini seçin (1, 5, 15, 30 ya da 60 dakika; varsayılan 15). Ardından
 **Dünya haritası** kartı seçili dünyayı üstten gösterir: sürükleyerek kaydırın, fare tekerleği, iki parmak ya da
 +/− düğmeleriyle yakınlaştırın, bir oyuncuyu seçip takip edin. Noktalar bağlı oyunculardır (baktıkları yönle
-birlikte). Şimdilik yalnızca Üst Dünya çizilir.
+birlikte). Şimdilik yalnızca Üst Dünya çizilir. Yeterince yakınlaşınca harita 3B olur (aşağıdaki **3B görünüm**
+bölümüne bakın).
 
 - **Yalnızca panel çalışırken yenilenir** (panel penceresi açıkken ya da telefondan erişim paneli arka planda açık
   tutarken). Çizim bu bilgisayarda ayrı, düşük öncelikli bir arka plan işlemi olarak yapılır; **Şimdi yenile**
@@ -280,17 +281,25 @@ birlikte). Şimdilik yalnızca Üst Dünya çizilir.
 > **RESMÎ BİR MİNECRAFT ÜRÜNÜ DEĞİLDİR. MOJANG VEYA MICROSOFT TARAFINDAN ONAYLANMAMIŞTIR VE ONLARLA İLİŞKİLİ DEĞİLDİR.**
 > (NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.)
 
-Dünya haritası açıkken harita kartındaki **Burada 3B** düğmesi (ya da Üst Dünya'daki bir oyuncunun yanındaki
-**3B** düğmesi) haritanın ortasının ya da o oyuncunun çevresinin 3B görünümünü açar: bilgisayarda yaklaşık
-256 x 256, telefonda 192 x 192 blok. Sürükleyerek kaydırın, Shift ya da farenin sağ tuşuyla sürükleyerek (ya da
-döndürme düğmeleriyle) döndürün, tekerlek ya da iki parmakla yakınlaştırın. **Kesit** kaydırıcısı dünyayı bir
-yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir. Kesit yüzeyi tam
+Harita ile 3B görünüm tek bir görünümdür. Uzaktan bakınca tam üstten görülen 2B haritadır. **Yeterince
+yakınlaşınca (blok başına yaklaşık 3 ekran pikseli) görünen yer kendiliğinden 3B olur**: dünyanın görünen
+kısımları 64 x 64 blokluk kareler hâlinde, en yakından başlayarak yüklenir ve yakınlaştıkça kamera biraz eğilir.
+Yeniden uzaklaşınca yüklenmiş kareler 3B kalır, çevreleri 2B harita olarak görünür. Harita kartındaki **Burada
+3B** düğmesi (ya da Üst Dünya'daki bir oyuncunun yanındaki **3B** düğmesi) haritayı oraya ortalar ve 3B olana
+kadar yakınlaştırır. Sürükleyerek kaydırın, Shift ya da farenin sağ tuşuyla sürükleyerek (ya da döndürme
+düğmeleriyle, Q/E ile) döndürün, tekerlek, iki parmak ya da +/− ile yakınlaştırın. **Kesit** kaydırıcısı dünyayı
+bir yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir. Kesit yüzeyi tam
 parlaklıkta çizilir, altında kalanlar derinleştikçe koyulaşır ve görünüm kesitin en az 32 blok altına kadar
-yüklenir; yüklenen kısmın bittiği yerde koyu bir taban çizilir.
+yüklenir; yüklenen kısmın bittiği yerde koyu bir taban çizilir. 3B karelerin çevresindeki 2B harita bu sırada
+kesitin yüksekliğinde, soluk gösterilir.
+
+- **Bellek:** bilgisayarda en fazla 32 kare (yaklaşık 600.000 blok yüzü), telefonda 12 kare (yaklaşık 160.000)
+  yüklü kalır; fazlası olunca en uzun süredir kullanılmayan kareler bırakılır (geri gelince yeniden yüklenir).
 
 - Haritayla aynı dünya kopyasını okur; yani **son harita yenilemesi kadar günceldir**. Açmak sunucunun kaydını
   hiçbir zaman duraklatmaz ve dünyayı hiçbir zaman değiştirmez.
-- WebGL2 destekleyen bir tarayıcı gerekir (güncel Chrome, Edge, Firefox, Safari). Yoksa 2B harita yine çalışır.
+- WebGL2 destekleyen bir tarayıcı gerekir (güncel Chrome, Edge, Firefox, Safari). Yoksa harita, 3B denetimleri
+  olmadan düz 2B harita olarak kalır.
 - **Dokular yalnızca oyunun kaynak paketinin sizin kendi kopyanızdan gelir.** Panel hiçbir Minecraft dokusu
   içermez ve hiçbirini indirmez. **Yönetim** bölümünde, sunucu bilgisayarından, **3B görünüm için doku paketi**
   ayarına resmî Bedrock vanilla kaynak paketinin bu bilgisayarda zaten bulunan bir klasörünü ya da .zip

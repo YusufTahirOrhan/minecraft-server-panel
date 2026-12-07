@@ -120,6 +120,24 @@
     return b === -Infinity ? Infinity : b;
   }
 
+  // Highest non-air block per chunk (16, row-major like a.chunks); null for a chunk without data. The map view keeps its
+  // camera at the ground under the centre with these.
+  function chunkTops(a) {
+    return a.chunks.map((subs) => {
+      let best = null;
+      for (const s of subs) {
+        if (best !== null && s.y * 16 + 15 <= best) continue;
+        const b = s.blocks;
+        for (let i = 0; i < 4096; i++) {
+          if (b[i] === 0) continue;
+          const y = s.y * 16 + (i & 15);
+          if (best === null || y > best) best = y;
+        }
+      }
+      return best;
+    });
+  }
+
   // A cut below the loaded window of some chunk: the area must be fetched again with y1 = cut.
   function cutBelowWindow(a, cut) { return cut < windowBottom(a) && a.chunks.some((s) => s.length > 0); }
 
@@ -449,7 +467,7 @@
     return { opaque: out[0].result(), cutout: out[1].result(), translucent: out[2].result(), faces, ms: Date.now() - t0, top: V.top };
   }
 
-  const api = { SHAPE, LAYER, FLAG, NO_TEX, FLOOR_FLAG, CUT_BELOW, Registry, parseArea, wordCount, windowBottom, cutBelowWindow, needsNewWindow, meshSection, volume };
+  const api = { SHAPE, LAYER, FLAG, NO_TEX, FLOOR_FLAG, CUT_BELOW, Registry, parseArea, wordCount, chunkTops, windowBottom, cutBelowWindow, needsNewWindow, meshSection, volume };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.World3DMesh = api;
 })(typeof self !== 'undefined' ? self : this);

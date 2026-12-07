@@ -1,37 +1,44 @@
-// 3D world view: WebGL2 renderer, camera and controls for the dialog #world3dDialog. Areas are fetched and meshed by
-// world3d-worker.js; textures come from the atlas the panel built from the user's own copy of the resource pack (if any),
-// otherwise the blocks are drawn in flat map colours. Opened by panel.js: World3D.open({ x, z, t }).
-// Strict CSP: no inline styles (sizes go through classes and canvas attributes), no eval, same-origin worker only.
+// World map renderer (WebGL2) for the map card: one view in which the 2D map tiles are a ground plane and, once zoomed in
+// past a threshold, the 3D sections of the world (64 x 64 blocks, fetched and meshed by world3d-worker.js) are drawn
+// where they are loaded. Zooming out again keeps the loaded sections in 3D and shows the 2D map around them; the camera
+// looks straight down when zoomed out and tilts a little while zooming in. Textures come from the atlas the panel built
+// from the user's own copy of the resource pack (if any); otherwise blocks are drawn in flat map colours.
+// panel.js calls World3D.attach({ ... }) for the map canvas; without WebGL2 attach returns null and the canvas 2D map
+// stays. The view logic at the top is pure and tested in node (tests\ui\test-view.js through module.exports).
+// Strict CSP: no inline styles (sizes through classes and canvas attributes), no eval, same-origin worker only.
 'use strict';
-(function () {
-  const $ = (id) => document.getElementById(id);
-  const NO_TEX = 0xFFFF;
-  const phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  const LIMITS = phone ? { grid: 3, depth: 48, dpr: 1.5, faces: 120000, msaa: false } : { grid: 4, depth: 64, dpr: 2, faces: 300000, msaa: true };
-  const MIN_Y = -64, MAX_Y = 320;
+(function (root) {
+  const deg = Math.PI / 180;
+  const SECTION = 64, MIN_Y = -64, MAX_Y = 320, SEA = 63, NO_TEX = 0xFFFF;
+  const FOV = 30 * deg, TILE = 512, LEVELS = 4;
+  const MIN_PITCH = 35 * deg, MAX_PITCH = 89.9 * deg, TILT = 30 * deg, MAX_USER_TILT = 50 * deg;
+  // threshold: px per block from which 3D sections load; sections/faces: memory budget (least recently used sections
+  // beyond it are dropped); tiles: 2D tile textures kept; inflight: area requests at a time.
+  const DESKTOP = { threshold: 3, minScale: 1 / 16, maxScale: 24, sections: 32, faces: 600000, depth: 64, dpr: 2, msaa: true, tiles: 40, inflight: 3 };
+  const PHONE = { threshold: 3, minScale: 1 / 16, maxScale: 24, sections: 12, faces: 160000, depth: 48, dpr: 1.5, msaa: false, tiles: 20, inflight: 2 };
+  const FADE_MS = 350;
 
-  let t = (k) => k;
-  let gl = null, canvas = null, worker = null;
-  let prog = null, indexBuffer = null, indexQuads = 0, texArray = null, texLayers = 0;
-  let info = null;                    // GET /api/world3d
-  let atlas = null;                   // { key, data: ImageData, slots: Map(slot -> layer) }
-  const sections = new Map();         // "sx,sz" -> { sx, sz, state, mesh: { opaque, cutout, translucent }, faces, y1 }
-  const cam = { tx: 0, ty: 64, tz: 0, yaw: Math.PI / 4, pitch: 60 * Math.PI / 180, dist: 120 };
-  let cut = null, cutTimer = 0, seq = 0, frame = 0, lost = false, open = false, buildMs = [], lastFrameMs = 0;
+  // ------------------------------------------------------------------ view logic (pure)
+  // Camera pitch for a zoom: straight down when zoomed out, tilting by up to TILT between threshold / 2 and threshold x 4.
+  function autoPitch(scale, threshold) {
+    const a = Math.log2(threshold / 2), b = Math.log2(threshold * 4);
+    let k = (Math.log2(Math.max(scale, 1e-9)) - a) / (b - a);
+    k = Math.min(1, Math.max(0, k));
+    k = k * k * (3 - 2 * k);
+    return 90 * deg - TILT * k;
+  }
 
-  // ------------------------------------------------------------------ matrices (column-major)
+  // Past the threshold, 3D sections load for the visible area.
+  function is3d(scale, limits) { return scale >= limits.threshold; }
+
+  function clampScale(scale, limits) { return Math.min(limits.maxScale, Math.max(limits.minScale, scale)); }
+
+  // 2D tile level for a zoom (level l: 2^l regions of 512 blocks per tile side), as the canvas map.
+  function tileLevel(scale) { return Math.max(0, Math.min(LEVELS, Math.floor(Math.log2(1 / scale)))); }
+
   function perspective(fovy, aspect, near, far) {
     const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
     return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
-  }
-  function lookAt(e, c, up) {
-    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2];
-    let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-    l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
-    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-    return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
-      -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
   }
   function multiply(a, b) {
     const o = new Float32Array(16);
@@ -43,8 +50,138 @@
     return o;
   }
 
-  // ------------------------------------------------------------------ GL setup
-  const VS = `#version 300 es
+  // Camera of view v = { cx, cz, ty, scale (CSS px per block at the target), yaw, tilt } on a w x h CSS px canvas.
+  // Positions are relative to the target (cx, ty, cz); yaw 0 = north up, as the 2D map.
+  function camera(v, w, h, limits) {
+    const pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, autoPitch(v.scale, limits.threshold) - (v.tilt || 0)));
+    const dist = h / (2 * Math.tan(FOV / 2) * v.scale);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(v.yaw || 0), cy = Math.cos(v.yaw || 0);
+    const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy];
+    const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+    const eye = back.map((c) => c * dist);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const view = new Float32Array([right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0,
+      -dot(right, eye), -dot(up, eye), -dot(back, eye), 1]);
+    const near = Math.max(0.5, dist * 0.08), far = dist * 6 + 1200;
+    return { w, h, pitch, dist, eye, back, right, up, mvp: multiply(perspective(FOV, w / h, near, far), view) };
+  }
+
+  // Ground point [x, z] (relative to the target) under the CSS pixel (px, py) on the plane y = plane (relative); null if
+  // the ray does not reach it.
+  function screenToGround(c, px, py, plane) {
+    const th = Math.tan(FOV / 2), ax = (2 * px / c.w - 1) * th * (c.w / c.h), ay = (1 - 2 * py / c.h) * th;
+    const d = [0, 1, 2].map((k) => c.right[k] * ax + c.up[k] * ay - c.back[k]);
+    if (d[1] > -1e-6) return null;
+    const t = ((plane || 0) - c.eye[1]) / d[1];
+    return [c.eye[0] + d[0] * t, c.eye[2] + d[2] * t];
+  }
+
+  // CSS pixel of a point relative to the target; null behind the camera.
+  function project(c, x, y, z) {
+    const m = c.mvp;
+    const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (cw <= 1e-6) return null;
+    const cx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / cw, cy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / cw;
+    return [(cx + 1) / 2 * c.w, (1 - cy) / 2 * c.h];
+  }
+
+  // The visible part of the plane: the 4 screen corners on it (relative), clockwise from the top left.
+  function footprint(c, plane) {
+    return [[0, 0], [c.w, 0], [c.w, c.h], [0, c.h]].map(([x, y]) => {
+      const p = screenToGround(c, x, y, plane);
+      if (p) return p;
+      // (cannot happen with the pitch limits; stays finite anyway)
+      const k = c.dist * 4;
+      return [-c.back[0] * k, -c.back[2] * k];
+    });
+  }
+
+  function insidePolygon(poly, x, z) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, zi] = poly[i], [xj, zj] = poly[j];
+      if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function distanceToPolygon(poly, x, z) {
+    let best = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [ax, az] = poly[j], [bx, bz] = poly[i];
+      const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz;
+      const t = l ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l)) : 0;
+      best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+    }
+    return best;
+  }
+
+  // Sections [sx, sz] that touch the visible area, nearest to the centre first, at most limits.sections.
+  function wantedSections(v, c, limits) {
+    const poly = footprint(c, 0).map(([x, z]) => [x + v.cx, z + v.cz]);
+    const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
+    // the far edge of a tilted view can reach a long way: never look further than a fixed square around the centre
+    const reach = SECTION * 24;
+    const x0 = Math.floor(Math.max(Math.min(...xs), v.cx - reach) / SECTION), x1 = Math.floor(Math.min(Math.max(...xs), v.cx + reach) / SECTION);
+    const z0 = Math.floor(Math.max(Math.min(...zs), v.cz - reach) / SECTION), z1 = Math.floor(Math.min(Math.max(...zs), v.cz + reach) / SECTION);
+    const half = SECTION * Math.SQRT1_2, list = [];
+    for (let sz = z0; sz <= z1; sz++) {
+      for (let sx = x0; sx <= x1; sx++) {
+        const mx = sx * SECTION + SECTION / 2, mz = sz * SECTION + SECTION / 2;
+        if (!insidePolygon(poly, mx, mz) && distanceToPolygon(poly, mx, mz) > half) continue;
+        list.push([sx, sz, Math.hypot(mx - v.cx, mz - v.cz)]);
+      }
+    }
+    list.sort((a, b) => a[2] - b[2]);
+    return list.slice(0, limits.sections).map(([sx, sz]) => [sx, sz]);
+  }
+
+  // Memory budget: keys of loaded sections to drop (least recently used first, never a wanted one) so that at most
+  // limits.sections sections and limits.faces faces stay. list: [{ key, faces, used }].
+  function evictList(list, wanted, limits) {
+    let count = list.length, faces = list.reduce((n, s) => n + (s.faces || 0), 0);
+    const drop = [];
+    for (const s of list.filter((x) => !wanted.has(x.key)).sort((a, b) => a.used - b.used)) {
+      if (count <= limits.sections && faces <= limits.faces) break;
+      drop.push(s.key);
+      count--;
+      faces -= s.faces || 0;
+    }
+    return drop;
+  }
+
+  // Parts of the ground rectangle [x0, x1) x [z0, z1) not covered by hidden sections (Map sz -> [sx, ...]): whole-width
+  // bands between rows with hidden sections, and runs between the hidden sections in those rows.
+  function groundRects(x0, z0, x1, z1, hidden) {
+    const out = [];
+    let band = z0;
+    if (hidden && hidden.size) {
+      for (let r = Math.floor(z0 / SECTION), r1 = Math.ceil(z1 / SECTION) - 1; r <= r1; r++) {
+        const row = hidden.get(r);
+        if (!row) continue;
+        const inRow = row.filter((sx) => sx * SECTION < x1 && (sx + 1) * SECTION > x0).sort((a, b) => a - b);
+        if (!inRow.length) continue;
+        const rz0 = Math.max(z0, r * SECTION), rz1 = Math.min(z1, (r + 1) * SECTION);
+        if (rz0 > band) out.push([x0, band, x1, rz0]);
+        let x = x0;
+        for (const sx of inRow) {
+          const a = Math.max(x0, sx * SECTION);
+          if (a > x) out.push([x, rz0, a, rz1]);
+          x = Math.max(x, Math.min(x1, (sx + 1) * SECTION));
+        }
+        if (x < x1) out.push([x, rz0, x1, rz1]);
+        band = rz1;
+      }
+    }
+    if (band < z1) out.push([x0, band, x1, z1]);
+    return out;
+  }
+
+  const logic = { DESKTOP, PHONE, SECTION, SEA, autoPitch, is3d, clampScale, tileLevel, camera, screenToGround, project, footprint,
+    wantedSections, evictList, groundRects };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = logic; return; }
+
+  // ------------------------------------------------------------------ browser part
+  const BLOCK_VS = `#version 300 es
 layout(location = 0) in ivec3 aPos;
 layout(location = 1) in uint aSlot;
 layout(location = 2) in uvec2 aFace;
@@ -68,7 +205,7 @@ void main() {
   vCross = vec2(k == 1u || k == 2u ? 1.0 : 0.0, k < 2u ? 1.0 : 0.0);
   gl_Position = uMvp * vec4(p + uOrigin, 1.0);
 }`;
-  const FS = `#version 300 es
+  const BLOCK_FS = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uTex;
@@ -107,413 +244,672 @@ void main() {
   if (uCut > -1000.0) light *= 1.0 - 0.5 * clamp((uCut + 1.0 - vLocal.y) / 40.0, 0.0, 1.0);
   outColor = vec4(c.rgb * light, c.a);
 }`;
+  const GROUND_VS = `#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+uniform mat4 uMvp;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = uMvp * vec4(aPos, 1.0);
+}`;
+  const GROUND_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTile;
+uniform float uDim;
+uniform float uAlpha;
+uniform vec3 uBg;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  // parts of a tile that were never drawn (no chunks) are transparent: the background shows there
+  vec4 c = texture(uTile, vUv);
+  outColor = vec4(mix(uBg, c.rgb * uDim, c.a), uAlpha);
+}`;
 
-  function shader(type, src) {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
-    return s;
+  function parseColour(s, fallback) {
+    s = String(s || '').trim();
+    let m = /^#([0-9a-f]{6})$/i.exec(s);
+    if (m) { const n = parseInt(m[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+    m = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/i.exec(s);
+    if (m) return [m[1] / 255, m[2] / 255, m[3] / 255];
+    return fallback;
   }
 
-  function setupGl() {
-    prog = gl.createProgram();
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS));
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'program');
-    indexBuffer = null; indexQuads = 0;
-    texLayers = Math.min(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS), 1024);
-    texArray = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 5, gl.RGBA8, 16, 16, texLayers);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (atlas) { atlas.slots = new Map(); atlas.next = 0; }
-  }
+  let instance = null;
 
-  function ensureIndex(quads) {
-    if (quads <= indexQuads) return;
-    let n = Math.max(4096, indexQuads);
-    while (n < quads) n *= 2;
-    const a = new Uint32Array(n * 6);
-    for (let q = 0; q < n; q++) {
-      const v = q * 4, o = q * 6;
-      a[o] = v; a[o + 1] = v + 1; a[o + 2] = v + 2; a[o + 3] = v; a[o + 4] = v + 2; a[o + 5] = v + 3;
+  // o: { canvas, overlay (2D canvas for player markers), map ({ cx, cz, scale }, shared with panel.js), t, tileUrl(level,
+  // x, z) -> URL or null, players() -> [{ name, position }], playerColour(name), redraw() (asks panel.js for a frame),
+  // onStatus({ text, note }) }
+  function attach(o) {
+    if (instance) return instance.api;
+    const phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const L = phone ? PHONE : DESKTOP;
+    const canvas = o.canvas, map = o.map;
+    const gl = canvas.getContext('webgl2', { antialias: L.msaa, alpha: false, powerPreference: 'default' });
+    if (!gl) return null;
+    const t = (k, x) => o.t(k, x);
+
+    let blockProg = null, groundProg = null, indexBuffer = null, indexQuads = 0, texArray = null, texLayers = 0, groundVao = null, groundVbo = null;
+    let worker = null, info = null, infoKey = null, infoPending = null, atlas = null, lost = false, mipDirty = false;
+    let cut = null, cutTimer = 0, seq = 0, ty = SEA, yaw = 0, tilt = 0, lastFrameMs = 0, lastWant = [];
+    let loadStart = 0, loadMs = null, bg = [0.97, 0.98, 0.97], bgAt = 0;
+    const meshMs = [];
+    const sections = new Map();   // "sx,sz" -> { sx, sz, key, state, mesh, faces, used, readyAt, tops, y1, seq, status }
+    const tiles = new Map();      // URL -> { tex, ready, img }; insertion order = least recently used first
+
+    // ---------------------------------------------------------------- GL setup
+    function shader(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+      return s;
     }
-    if (!indexBuffer) indexBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, a, gl.STATIC_DRAW);
-    indexQuads = n;
-    for (const s of sections.values()) if (s.mesh) for (const k of ['opaque', 'cutout', 'translucent']) if (s.mesh[k]) { gl.bindVertexArray(s.mesh[k].vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer); }
-    gl.bindVertexArray(null);
-  }
-
-  // Atlas slot -> texture array layer (uploaded on first use). Without an atlas, or when the array is full: flat colour.
-  let mipDirty = false;
-  function layerOf(slot) {
-    if (!atlas || !atlas.data) return NO_TEX;
-    let l = atlas.slots.get(slot);
-    if (l !== undefined) return l;
-    if (atlas.next >= texLayers || slot >= atlas.count) { atlas.slots.set(slot, NO_TEX); return NO_TEX; }
-    l = atlas.next++;
-    const px = new Uint8Array(16 * 16 * 4), d = atlas.data.data, w = atlas.data.width;
-    const x0 = (slot % 64) * 16, y0 = Math.floor(slot / 64) * 16;
-    for (let y = 0; y < 16; y++) px.set(d.subarray(((y0 + y) * w + x0) * 4, ((y0 + y) * w + x0 + 16) * 4), y * 64);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, 16, 16, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    atlas.slots.set(slot, l);
-    mipDirty = true;
-    return l;
-  }
-
-  function upload(part) {
-    if (!part || !part.quads) return null;
-    const u16 = new Uint16Array(part.buffer);
-    for (let o = 4; o < u16.length; o += 8) if (u16[o] !== NO_TEX) u16[o] = layerOf(u16[o]);
-    ensureIndex(part.quads);
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, part.buffer, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 3, gl.SHORT, 16, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 16, 8);
-    gl.enableVertexAttribArray(2); gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_BYTE, 16, 10);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 16, 12);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    gl.bindVertexArray(null);
-    return { vao, vbo, quads: part.quads };
-  }
-
-  function freeMesh(s) {
-    if (!s.mesh || !gl) { s.mesh = null; return; }
-    for (const k of ['opaque', 'cutout', 'translucent']) {
-      const m = s.mesh[k];
-      if (m) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); }
+    function program(vs, fs) {
+      const p = gl.createProgram();
+      gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+      gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program');
+      p.u = (name) => gl.getUniformLocation(p, name);
+      return p;
     }
-    s.mesh = null;
-  }
-
-  // ------------------------------------------------------------------ sections
-  const keyOf = (sx, sz) => sx + ',' + sz;
-  function wanted() {
-    const n = LIMITS.grid, cx = Math.floor(cam.tx / 64), cz = Math.floor(cam.tz / 64);
-    const lo = -Math.floor((n - 1) / 2), list = [];
-    for (let dz = lo; dz < lo + n; dz++) for (let dx = lo; dx < lo + n; dx++) list.push([cx + dx, cz + dz]);
-    return list;
-  }
-
-  function y1For() { return cut === null ? MAX_Y : cut; }
-
-  function load(sx, sz) {
-    const k = keyOf(sx, sz);
-    let s = sections.get(k);
-    if (!s) { s = { sx, sz, state: 'loading', mesh: null, faces: 0, y1: y1For() }; sections.set(k, s); }
-    s.state = 'loading';
-    s.y1 = y1For();
-    worker.postMessage({ op: 'load', sx, sz, y1: s.y1, depth: LIMITS.depth, g: info.generation || 0, a: info.atlas ? info.atlas.key : '' });
-    status();
-  }
-
-  function update() {
-    if (!open || !worker) return;
-    const want = wanted(), keep = new Set(want.map(([x, z]) => keyOf(x, z)));
-    for (const [k, s] of sections) {
-      if (keep.has(k)) continue;
-      freeMesh(s);
-      sections.delete(k);
-      worker.postMessage({ op: 'drop', sx: s.sx, sz: s.sz });
+    function setupGl() {
+      blockProg = program(BLOCK_VS, BLOCK_FS);
+      groundProg = program(GROUND_VS, GROUND_FS);
+      indexBuffer = null; indexQuads = 0;
+      texArray = null;
+      makeTexArray();
+      groundVao = gl.createVertexArray();
+      groundVbo = gl.createBuffer();
+      gl.bindVertexArray(groundVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, groundVbo);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+      gl.bindVertexArray(null);
+      tiles.clear();
     }
-    for (const [x, z] of want) if (!sections.has(keyOf(x, z))) load(x, z);
-  }
+    // The block texture array (a fresh one for each atlas; layers are filled on first use).
+    function makeTexArray() {
+      if (texArray && !lost) gl.deleteTexture(texArray);
+      texLayers = Math.min(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS), 1024);
+      texArray = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 5, gl.RGBA8, 16, 16, texLayers);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (atlas) { atlas.slots = new Map(); atlas.next = 0; }
+    }
 
-  function remesh(s) {
-    s.seq = ++seq;
-    worker.postMessage({ op: 'mesh', sx: s.sx, sz: s.sz, cut, seq: s.seq });
-  }
-
-  function onWorker(e) {
-    const m = e.data || {};
-    const s = sections.get(keyOf(m.sx, m.sz));
-    if (!s) return;
-    if (m.op === 'loaded') {
-      if (!m.ok) { s.state = m.status === 404 ? 'empty' : 'error'; s.status = m.status; status(); return; }
-      // Opened without a height (map centre): look at the top of the first loaded section around the target.
-      if (!cam.placedY && isFinite(m.maxY)) { cam.ty = m.maxY - 12; cam.placedY = true; draw(); }
-      s.state = 'meshing';
-      remesh(s);
-      // the neighbours' borders change with this area
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const n = sections.get(keyOf(s.sx + dx, s.sz + dz));
-        if (n && (n.state === 'ready' || n.state === 'meshing')) remesh(n);
+    function ensureIndex(quads) {
+      if (quads <= indexQuads) return;
+      let n = Math.max(4096, indexQuads);
+      while (n < quads) n *= 2;
+      const a = new Uint32Array(n * 6);
+      for (let q = 0; q < n; q++) {
+        const v = q * 4, i = q * 6;
+        a[i] = v; a[i + 1] = v + 1; a[i + 2] = v + 2; a[i + 3] = v; a[i + 4] = v + 2; a[i + 5] = v + 3;
       }
-      return;
+      if (!indexBuffer) indexBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, a, gl.STATIC_DRAW);
+      indexQuads = n;
+      for (const s of sections.values()) if (s.mesh) for (const k of ['opaque', 'cutout', 'translucent']) if (s.mesh[k]) { gl.bindVertexArray(s.mesh[k].vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer); }
+      gl.bindVertexArray(null);
     }
-    if (m.op === 'mesh') {
-      if (m.seq !== s.seq || m.missing) return;
-      if (m.refetch) { load(s.sx, s.sz); return; }
-      if (lost || !gl) return;
-      freeMesh(s);
-      s.mesh = { opaque: upload(m.opaque), cutout: upload(m.cutout), translucent: upload(m.translucent) };
-      s.faces = m.faces;
-      s.state = 'ready';
-      buildMs.push(m.ms);
-      status();
-      draw();
+
+    // Atlas slot -> texture array layer (uploaded on first use). Without an atlas, or when the array is full: flat colour.
+    function layerOf(slot) {
+      if (!atlas || !atlas.data) return NO_TEX;
+      let l = atlas.slots.get(slot);
+      if (l !== undefined) return l;
+      if (atlas.next >= texLayers || slot >= atlas.count) { atlas.slots.set(slot, NO_TEX); return NO_TEX; }
+      l = atlas.next++;
+      const px = new Uint8Array(16 * 16 * 4), d = atlas.data.data, w = atlas.data.width;
+      const x0 = (slot % 64) * 16, y0 = Math.floor(slot / 64) * 16;
+      for (let y = 0; y < 16; y++) px.set(d.subarray(((y0 + y) * w + x0) * 4, ((y0 + y) * w + x0 + 16) * 4), y * 64);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, 16, 16, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      atlas.slots.set(slot, l);
+      mipDirty = true;
+      return l;
     }
-  }
 
-  // ------------------------------------------------------------------ drawing
-  function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, LIMITS.dpr);
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  }
-
-  function draw() { if (!frame && open && !lost) frame = requestAnimationFrame(paint); }
-
-  function paint() {
-    frame = 0;
-    if (!gl || lost || document.hidden) return;
-    const t0 = performance.now();
-    resize();
-    if (mipDirty) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); mipDirty = false; }
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0.62, 0.78, 0.92, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(prog);
-    const eye = [Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
-    const proj = perspective(30 * Math.PI / 180, canvas.width / canvas.height, 1, cam.dist * 4 + 600);
-    const mvp = multiply(proj, lookAt(eye, [0, 0, 0], [0, 1, 0]));
-    gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMvp'), false, mvp);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
-    gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0);
-    gl.uniform1f(gl.getUniformLocation(prog, 'uCut'), cut === null ? -10000 : cut);
-    const uOrigin = gl.getUniformLocation(prog, 'uOrigin'), uPass = gl.getUniformLocation(prog, 'uPass');
-    const list = [...sections.values()].filter((s) => s.mesh);
-    const origin = (s) => gl.uniform3f(uOrigin, s.sx * 64 - cam.tx, -cam.ty, s.sz * 64 - cam.tz);
-    const pass = (p, k, order) => {
-      gl.uniform1i(uPass, p);
-      for (const s of order) {
-        const m = s.mesh[k];
-        if (!m) continue;
-        origin(s);
-        gl.bindVertexArray(m.vao);
-        gl.drawElements(gl.TRIANGLES, m.quads * 6, gl.UNSIGNED_INT, 0);
-      }
-    };
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.enable(gl.CULL_FACE);
-    pass(0, 'opaque', list);
-    gl.disable(gl.CULL_FACE);
-    pass(1, 'cutout', list);
-    // translucent: far sections first, no depth writes
-    const ex = cam.tx + eye[0], ez = cam.tz + eye[2];
-    const far = list.slice().sort((a, b) => Math.hypot(b.sx * 64 + 32 - ex, b.sz * 64 + 32 - ez) - Math.hypot(a.sx * 64 + 32 - ex, a.sz * 64 + 32 - ez));
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    pass(2, 'translucent', far);
-    gl.depthMask(true);
-    gl.bindVertexArray(null);
-    lastFrameMs = performance.now() - t0;
-  }
-
-  // ------------------------------------------------------------------ UI
-  function status() {
-    if (!open) return;
-    const all = [...sections.values()];
-    const ready = all.filter((s) => s.state === 'ready' || s.state === 'empty').length;
-    const faces = all.reduce((n, s) => n + (s.faces || 0), 0);
-    const parts = [];
-    if (ready < all.length) parts.push(t('world3d.loading', { done: ready, total: all.length }));
-    parts.push(t('world3d.stats', { sections: all.filter((s) => s.state === 'ready').length, faces: faces.toLocaleString() }));
-    if (faces > LIMITS.faces) parts.push(t('world3d.tooMany'));
-    const err = all.find((s) => s.state === 'error');
-    if (err) parts.push(t('world3d.error', { status: err.status || '?' }));
-    $('world3dStatus').textContent = parts.join(' · ');
-    const slider = $('world3dCut');
-    $('world3dCutValue').textContent = cut === null ? t('world3d.surface') : t('world3d.underground', { y: cut });
-    slider.setAttribute('aria-valuetext', $('world3dCutValue').textContent);
-  }
-
-  function note() {
-    let text = t('world3d.fresh');
-    if (!info.atlas) text += ' ' + (info.building ? t('world3d.building') : t('world3d.flat'));
-    $('world3dNote').textContent = text;
-  }
-
-  function setCut(v) {
-    const next = v >= MAX_Y ? null : v;
-    if (next === cut) return;
-    cut = next;
-    status();
-    draw();
-    clearTimeout(cutTimer);
-    cutTimer = setTimeout(() => {
-      for (const s of sections.values()) {
-        if (s.state === 'empty' || s.state === 'error' || s.state === 'loading') continue;
-        remesh(s);   // the worker asks for a new fetch when the window does not fit the cut (world3d-mesh.js needsNewWindow)
-      }
-    }, 150);
-  }
-
-  async function loadAtlas() {
-    atlas = null;
-    if (!info.atlas || !info.atlas.key) return;
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = '/api/world3d/atlas?a=' + encodeURIComponent(info.atlas.key);
-    await img.decode();
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth; c.height = img.naturalHeight;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(img, 0, 0);
-    atlas = { key: info.atlas.key, data: g.getImageData(0, 0, c.width, c.height), count: info.atlas.count || (c.width / 16) * (c.height / 16), slots: new Map(), next: 0 };
-  }
-
-  function bind() {
-    const pointers = new Map();
-    const point = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    const pan = (dx, dy) => {
-      const s = cam.dist / (canvas.clientHeight || 600) * 1.1;
-      // right on screen = (cos yaw, -sin yaw) on the ground, up on screen = away from the camera = (-sin yaw, -cos yaw)
-      const c = Math.cos(cam.yaw), n = Math.sin(cam.yaw), k = s / Math.sin(cam.pitch);
-      cam.tx += -c * dx * s - n * dy * k;
-      cam.tz += n * dx * s - c * dy * k;
-      update();
-      draw();
-    };
-    const rotate = (dx, dy) => {
-      cam.yaw -= dx * 0.008;
-      cam.pitch = Math.min(75, Math.max(50, cam.pitch * 180 / Math.PI + dy * 0.2)) * Math.PI / 180;
-      draw();
-    };
-    const zoom = (f) => { cam.dist = Math.min(400, Math.max(24, cam.dist * f)); draw(); };
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    canvas.addEventListener('pointerdown', (e) => {
-      canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, { p: point(e), rot: e.button === 2 || e.shiftKey });
-    });
-    canvas.addEventListener('pointermove', (e) => {
-      const before = pointers.get(e.pointerId);
-      if (!before) return;
-      const now = point(e);
-      if (pointers.size === 1) {
-        if (before.rot) rotate(now.x - before.p.x, now.y - before.p.y); else pan(now.x - before.p.x, now.y - before.p.y);
-      } else if (pointers.size === 2) {
-        const other = [...pointers.entries()].find(([id]) => id !== e.pointerId)[1].p;
-        const d0 = Math.hypot(before.p.x - other.x, before.p.y - other.y), d1 = Math.hypot(now.x - other.x, now.y - other.y);
-        if (d0 > 0 && d1 > 0) zoom(d0 / d1);
-      }
-      before.p = now;
-    });
-    const end = (e) => pointers.delete(e.pointerId);
-    canvas.addEventListener('pointerup', end);
-    canvas.addEventListener('pointercancel', end);
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-      zoom(Math.min(2, Math.max(0.5, Math.exp(dy * 0.0015))));
-    }, { passive: false });
-    canvas.addEventListener('keydown', (e) => {
-      const k = e.key;
-      if (k === 'ArrowLeft') pan(40, 0); else if (k === 'ArrowRight') pan(-40, 0);
-      else if (k === 'ArrowUp') pan(0, 40); else if (k === 'ArrowDown') pan(0, -40);
-      else if (k === '+' || k === '=') zoom(0.8); else if (k === '-' || k === '_') zoom(1.25);
-      else if (k === 'q' || k === 'Q') turn(1); else if (k === 'e' || k === 'E') turn(-1);
-      else return;
-      e.preventDefault();
-    });
-    const turn = (d) => { cam.yaw += d * Math.PI / 2; draw(); };
-    $('btnWorld3dLeft').addEventListener('click', () => turn(1));
-    $('btnWorld3dRight').addEventListener('click', () => turn(-1));
-    $('btnWorld3dClose').addEventListener('click', () => $('world3dDialog').close());
-    $('world3dDialog').addEventListener('close', close);
-    $('world3dCut').addEventListener('input', (e) => setCut(Number(e.target.value)));
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      lost = true;
-      $('world3dStatus').textContent = t('world3d.lost');
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
-      lost = false;
-      try { setupGl(); } catch (err) { $('world3dStatus').textContent = t('world3d.noWebgl'); return; }
-      for (const s of sections.values()) { s.mesh = null; if (s.state === 'ready') remesh(s); }
-    });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw()).observe(canvas);
-  }
-
-  let bound = false;
-  async function openView(o) {
-    t = o.t || t;
-    const dialog = $('world3dDialog');
-    canvas = $('world3dCanvas');
-    if (!bound) { bind(); bound = true; }
-    if (!dialog.open) dialog.showModal();
-    open = true;
-    $('world3dNote').textContent = '';
-    if (!gl) {
-      gl = canvas.getContext('webgl2', { antialias: LIMITS.msaa, alpha: false, powerPreference: 'default' });
-      if (!gl) { $('world3dStatus').textContent = t('world3d.noWebgl'); return; }
-      try { setupGl(); } catch (e) { gl = null; $('world3dStatus').textContent = t('world3d.noWebgl') + ' (' + e.message + ')'; return; }
+    function upload(part) {
+      if (!part || !part.quads) return null;
+      const u16 = new Uint16Array(part.buffer);
+      for (let i = 4; i < u16.length; i += 8) if (u16[i] !== NO_TEX) u16[i] = layerOf(u16[i]);
+      ensureIndex(part.quads);
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, part.buffer, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 3, gl.SHORT, 16, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 16, 8);
+      gl.enableVertexAttribArray(2); gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_BYTE, 16, 10);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 16, 12);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+      gl.bindVertexArray(null);
+      return { vao, vbo, quads: part.quads };
     }
-    const r = await fetch('/api/world3d', { credentials: 'same-origin', cache: 'no-store' });
-    info = await r.json();
-    note();
-    try { await loadAtlas(); } catch (e) { atlas = null; }
-    if (!worker) {
+
+    function freeMesh(s) {
+      if (s.mesh && !lost) {
+        for (const k of ['opaque', 'cutout', 'translucent']) {
+          const m = s.mesh[k];
+          if (m) { gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); }
+        }
+      }
+      s.mesh = null;
+    }
+
+    // ---------------------------------------------------------------- 2D tiles as textures
+    function tile(level, x, z, load) {
+      const url = o.tileUrl(level, x, z);
+      if (!url) return null;
+      let e = tiles.get(url);
+      if (e) { tiles.delete(url); tiles.set(url, e); return e; }
+      if (!load) return null;
+      e = { tex: null, ready: false, img: new Image() };
+      e.img.decoding = 'async';
+      e.img.addEventListener('load', () => {
+        if (lost || tiles.get(url) !== e) return;
+        e.tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, e.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, e.img);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        e.ready = true;
+        e.img.removeAttribute('src');
+        e.img = null;
+        o.redraw();
+      });
+      e.img.src = url;
+      tiles.set(url, e);
+      return e;
+    }
+    function trimTiles(keep) {
+      while (tiles.size > Math.max(L.tiles, keep)) {
+        const [url, e] = tiles.entries().next().value;
+        if (e.tex && !lost) gl.deleteTexture(e.tex);
+        if (e.img) e.img.removeAttribute('src');
+        tiles.delete(url);
+      }
+    }
+
+    // ---------------------------------------------------------------- sections
+    const keyOf = (sx, sz) => sx + ',' + sz;
+
+    function ensureWorker() {
+      if (worker) return;
       worker = new Worker('/world3d-worker.js');
       worker.addEventListener('message', onWorker);
     }
-    worker.postMessage({ op: 'reset' });
-    for (const s of sections.values()) freeMesh(s);
-    sections.clear();
-    if (atlas) setupGl();   // a fresh texture array for this atlas
-    cam.tx = Math.floor(Number(o.x) || 0) + 0.5;
-    cam.tz = Math.floor(Number(o.z) || 0) + 0.5;
-    cam.placedY = o.y != null && Number.isFinite(Number(o.y));
-    cam.ty = cam.placedY ? Number(o.y) : 64;
-    cam.yaw = Math.PI / 4; cam.pitch = 60 * Math.PI / 180; cam.dist = phone ? 90 : 120;
-    cut = null;
-    $('world3dCut').value = String(MAX_Y);
-    status();
-    update();
-    canvas.focus();
-    draw();
-  }
 
-  function close() {
-    open = false;
-    if (worker) { worker.terminate(); worker = null; }
-    for (const s of sections.values()) freeMesh(s);
-    sections.clear();
-  }
+    function y1For() { return cut === null ? MAX_Y : cut; }
 
-  // Ground height under the camera target follows the loaded data roughly: the target y is kept from the opening point.
-  window.World3D = {
-    open: (o) => { openView(o).catch((e) => { $('world3dStatus').textContent = t('world3d.error', { status: e && e.message ? e.message : '?' }); }); },
-    // Diagnostics for the maintainer (console): loaded sections, faces, mesh times, and fps over n frames drawn back to back.
-    stats: () => ({ sections: [...sections.values()].filter((s) => s.state === 'ready').length, faces: [...sections.values()].reduce((n, s) => n + (s.faces || 0), 0),
-      meshMs: buildMs.slice(), lastFrameMs, atlasLayers: atlas ? atlas.slots.size : 0 }),
-    // The current view as a PNG blob (drawn and read in the same task).
-    capture: () => { if (!gl) return Promise.resolve(null); paint(); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); },
-    // Frames per second the scene could be drawn at: n frames back to back, each waited for (one pixel read back).
-    fps: (n) => {
-      if (!gl) return 0;
-      const px = new Uint8Array(4), count = n || 60, t0 = performance.now();
-      for (let i = 0; i < count; i++) { cam.yaw += 0.01; paint(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-      cam.yaw -= 0.01 * count;
-      draw();
-      return Math.round(1000 * count / (performance.now() - t0));
+    function load(s) {
+      s.state = 'loading';
+      s.y1 = y1For();
+      if (!loadStart) loadStart = performance.now();
+      worker.postMessage({ op: 'load', sx: s.sx, sz: s.sz, y1: s.y1, depth: L.depth, g: info.generation || 0, a: info.atlas ? info.atlas.key : '' });
     }
+
+    function drop(s) {
+      freeMesh(s);
+      sections.delete(s.key);
+      if (worker) worker.postMessage({ op: 'drop', sx: s.sx, sz: s.sz });
+    }
+
+    // Wanted sections for the current view: queued nearest first, the budget kept by dropping the least recently used.
+    function update3d(cam, v) {
+      if (!info || !info.enabled || !info.world) return;
+      ensureWorker();
+      const want = wantedSections(v, cam, L), keys = new Set(want.map(([x, z]) => keyOf(x, z)));
+      const now = performance.now();
+      for (const k of keys) { const s = sections.get(k); if (s) s.used = now; }
+      for (const s of [...sections.values()]) if (s.state === 'queued' && !keys.has(s.key)) sections.delete(s.key);
+      for (const k of evictList([...sections.values()].filter((s) => s.state !== 'queued'), keys, L)) drop(sections.get(k));
+      const faces = [...sections.values()].reduce((n, s) => n + (s.faces || 0), 0);
+      for (const [sx, sz] of want) {
+        const k = keyOf(sx, sz);
+        if (sections.has(k)) continue;
+        if (sections.size >= L.sections || faces > L.faces) break;
+        sections.set(k, { sx, sz, key: k, state: 'queued', mesh: null, faces: 0, used: now, readyAt: 0, tops: null, y1: MAX_Y, seq: 0 });
+      }
+      lastWant = want;
+      pump();
+    }
+
+    function pump() {
+      let inflight = 0;
+      for (const s of sections.values()) if (s.state === 'loading') inflight++;
+      for (const [sx, sz] of lastWant) {
+        if (inflight >= L.inflight) break;
+        const s = sections.get(keyOf(sx, sz));
+        if (s && s.state === 'queued') { load(s); inflight++; }
+      }
+      status();
+    }
+
+    function remesh(s) {
+      s.seq = ++seq;
+      worker.postMessage({ op: 'mesh', sx: s.sx, sz: s.sz, cut, seq: s.seq });
+    }
+
+    function onWorker(e) {
+      const m = e.data || {};
+      const s = sections.get(keyOf(m.sx, m.sz));
+      if (!s) { if (m.op === 'loaded' && m.ok && worker) worker.postMessage({ op: 'drop', sx: m.sx, sz: m.sz }); return; }
+      if (m.op === 'loaded') {
+        if (!m.ok) { s.state = m.status === 404 ? 'empty' : 'error'; s.status = m.status; pump(); return; }
+        s.tops = m.tops || null;
+        s.state = 'meshing';
+        remesh(s);
+        // the neighbours' borders change with this area
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const n = sections.get(keyOf(s.sx + dx, s.sz + dz));
+          if (n && (n.state === 'ready' || n.state === 'meshing')) remesh(n);
+        }
+        pump();
+        return;
+      }
+      if (m.op === 'mesh') {
+        if (m.seq !== s.seq || m.missing) return;
+        if (m.refetch) { load(s); return; }
+        if (lost) return;
+        freeMesh(s);
+        s.mesh = { opaque: upload(m.opaque), cutout: upload(m.cutout), translucent: upload(m.translucent) };
+        s.faces = m.faces;
+        if (s.state !== 'ready') { s.state = 'ready'; s.readyAt = performance.now(); }
+        meshMs.push(m.ms);
+        if (meshMs.length > 200) meshMs.shift();
+        if (loadStart && ![...sections.values()].some((x) => x.state === 'queued' || x.state === 'loading' || x.state === 'meshing')) {
+          loadMs = Math.round(performance.now() - loadStart);
+          loadStart = 0;
+        }
+        status();
+        o.redraw();
+      }
+    }
+
+    function resetSections() {
+      for (const s of sections.values()) freeMesh(s);
+      sections.clear();
+      if (worker) worker.postMessage({ op: 'reset' });
+    }
+
+    // ---------------------------------------------------------------- snapshot info and atlas
+    async function loadAtlas() {
+      atlas = null;
+      if (!info.atlas || !info.atlas.key) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = '/api/world3d/atlas?a=' + encodeURIComponent(info.atlas.key);
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      atlas = { key: info.atlas.key, data: g.getImageData(0, 0, c.width, c.height), count: info.atlas.count || (c.width / 16) * (c.height / 16), slots: new Map(), next: 0 };
+    }
+
+    // Called by panel.js with the map's state time: a new map run may mean a new snapshot (generation) or atlas.
+    function snapshot(key) {
+      if (key === infoKey || infoPending) return;
+      infoPending = (async () => {
+        try {
+          const r = await fetch('/api/world3d', { credentials: 'same-origin', cache: 'no-store' });
+          if (!r.ok) return;
+          const next = await r.json();
+          const changed = !info || next.generation !== info.generation || (next.atlas && next.atlas.key) !== (info.atlas && info.atlas.key);
+          info = next;
+          infoKey = key;
+          if (changed) {
+            try { await loadAtlas(); } catch (e) { atlas = null; }
+            resetSections();
+            if (!lost) makeTexArray();
+          }
+          status();
+          o.redraw();
+        } catch (e) { /* asked again with the next map state */ } finally { infoPending = null; }
+      })();
+    }
+
+    // ---------------------------------------------------------------- drawing
+    function view() { return { cx: map.cx, cz: map.cz, ty, scale: map.scale, yaw, tilt }; }
+    function size() { return [canvas.clientWidth, canvas.clientHeight]; }
+    function planeY() { return cut === null ? SEA : Math.min(cut, SEA); }
+
+    // Camera height: the ground under the centre (top of the loaded chunk there), never above the cut.
+    function groundGoal() {
+      const sx = Math.floor(map.cx / SECTION), sz = Math.floor(map.cz / SECTION);
+      const s = sections.get(keyOf(sx, sz));
+      let y = null;
+      if (s && s.tops && s.state === 'ready') {
+        const c = Math.floor((map.cz - sz * SECTION) / 16) * 4 + Math.floor((map.cx - sx * SECTION) / 16);
+        y = s.tops[c];
+      }
+      if (y === null || y === undefined) y = is3d(map.scale, L) ? ty : SEA;
+      if (cut !== null) y = Math.min(y, cut);
+      return y;
+    }
+
+    function resize(w, h) {
+      const dpr = Math.min(window.devicePixelRatio || 1, L.dpr);
+      const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
+      if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+      if (o.overlay && (o.overlay.width !== W || o.overlay.height !== H)) { o.overlay.width = W; o.overlay.height = H; }
+      return dpr;
+    }
+
+    function render() {
+      if (lost || document.hidden) return;
+      const [w, h] = size();
+      if (!w || !h) return;
+      const t0 = performance.now();
+      const dpr = resize(w, h);
+      map.scale = clampScale(map.scale, L);
+      const goal = groundGoal();
+      let again = false;
+      if (Math.abs(goal - ty) > 0.3) { ty += (goal - ty) * 0.25; again = true; } else ty = goal;
+      const v = view(), cam = camera(v, w, h, L);
+      if (is3d(map.scale, L)) update3d(cam, v);
+      if (t0 - bgAt > 2000) { bg = parseColour(getComputedStyle(document.documentElement).getPropertyValue('--input-bg'), bg); bgAt = t0; }
+      if (mipDirty) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); mipDirty = false; }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(bg[0], bg[1], bg[2], 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const ready = [...sections.values()].filter((s) => s.mesh);
+      const fading = ready.filter((s) => t0 - s.readyAt < FADE_MS);
+      if (fading.length) again = true;
+      // 3D: opaque
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+      blockPass(cam, 0, 'opaque', ready);
+      gl.disable(gl.CULL_FACE);
+      // 2D ground where no section is loaded
+      const visible = groundPass(cam, v, ready);
+      // 3D: cutout, then translucent far to near without depth writes
+      blockPass(cam, 1, 'cutout', ready);
+      const ex = map.cx + cam.eye[0], ez = map.cz + cam.eye[2];
+      const far = ready.slice().sort((a, b) => Math.hypot(b.sx * 64 + 32 - ex, b.sz * 64 + 32 - ez) - Math.hypot(a.sx * 64 + 32 - ex, a.sz * 64 + 32 - ez));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      blockPass(cam, 2, 'translucent', far);
+      // sections that just arrived: the 2D map over them fades out
+      if (fading.length) fadePass(cam, visible, fading, t0);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(null);
+      players(cam, dpr);
+      lastFrameMs = performance.now() - t0;
+      if (again) o.redraw();
+    }
+
+    function blockPass(cam, pass, k, list) {
+      gl.useProgram(blockProg);
+      gl.uniformMatrix4fv(blockProg.u('uMvp'), false, cam.mvp);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
+      gl.uniform1i(blockProg.u('uTex'), 0);
+      gl.uniform1f(blockProg.u('uCut'), cut === null ? -10000 : cut);
+      gl.uniform1i(blockProg.u('uPass'), pass);
+      const uOrigin = blockProg.u('uOrigin');
+      for (const s of list) {
+        const m = s.mesh[k];
+        if (!m) continue;
+        gl.uniform3f(uOrigin, s.sx * SECTION - map.cx, -ty, s.sz * SECTION - map.cz);
+        gl.bindVertexArray(m.vao);
+        gl.drawElements(gl.TRIANGLES, m.quads * 6, gl.UNSIGNED_INT, 0);
+      }
+    }
+
+    // Visible tiles of the 2D map: [{ level, x, z, span, e (texture entry), u0, v0, du (sub-rectangle of a coarser
+    // tile standing in while the right one loads) }].
+    function visibleTiles(cam, v) {
+      const plane = planeY() - ty;
+      const poly = footprint(cam, plane).map(([x, z]) => [x + v.cx, z + v.cz]);
+      const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
+      let level = tileLevel(map.scale), span, x0, x1, z0, z1;
+      for (;; level++) {
+        span = TILE * 2 ** level;
+        x0 = Math.floor(Math.min(...xs) / span); x1 = Math.floor(Math.max(...xs) / span);
+        z0 = Math.floor(Math.min(...zs) / span); z1 = Math.floor(Math.max(...zs) / span);
+        if ((x1 - x0 + 1) * (z1 - z0 + 1) <= 36 || level >= LEVELS) break;
+      }
+      const list = [];
+      for (let z = z0; z <= z1 && list.length < 64; z++) {
+        for (let x = x0; x <= x1 && list.length < 64; x++) {
+          const e = tile(level, x, z, true);
+          if (!e) continue;
+          if (e.ready) { list.push({ x0: x * span, z0: z * span, span, e, u0: 0, v0: 0, du: 1 }); continue; }
+          for (let up = level + 1; up <= LEVELS; up++) {
+            const k = 2 ** (up - level), px = Math.floor(x / k), pz = Math.floor(z / k);
+            const p = tile(up, px, pz, false);
+            if (!p || !p.ready) continue;
+            list.push({ x0: x * span, z0: z * span, span, e: p, u0: (x - px * k) / k, v0: (z - pz * k) / k, du: 1 / k });
+            break;
+          }
+        }
+      }
+      trimTiles((x1 - x0 + 1) * (z1 - z0 + 1) + 8);
+      return list;
+    }
+
+    function drawGround(cam, quads, dim, alpha) {
+      // quads: [{ e, rects: [[x0, z0, x1, z1]], t: tile entry from visibleTiles }]
+      let n = 0;
+      for (const q of quads) n += q.rects.length;
+      if (!n) return;
+      const plane = planeY() - ty, f = new Float32Array(n * 6 * 5);
+      let i = 0;
+      const ranges = [];
+      for (const q of quads) {
+        const first = i / 5, T = q.t;
+        for (const [a, b, c, d] of q.rects) {
+          const u = (x) => T.u0 + (x - T.x0) / T.span * T.du, w = (z) => T.v0 + (z - T.z0) / T.span * T.du;
+          const pts = [[a, b], [a, d], [c, d], [a, b], [c, d], [c, b]];
+          for (const [x, z] of pts) { f[i++] = x - map.cx; f[i++] = plane; f[i++] = z - map.cz; f[i++] = u(x); f[i++] = w(z); }
+        }
+        ranges.push([q.e.tex, first, i / 5 - first]);
+      }
+      gl.useProgram(groundProg);
+      gl.uniformMatrix4fv(groundProg.u('uMvp'), false, cam.mvp);
+      gl.uniform1f(groundProg.u('uDim'), dim);
+      gl.uniform1f(groundProg.u('uAlpha'), alpha);
+      gl.uniform3f(groundProg.u('uBg'), bg[0], bg[1], bg[2]);
+      gl.uniform1i(groundProg.u('uTile'), 1);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindVertexArray(groundVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, groundVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, f, gl.DYNAMIC_DRAW);
+      for (const [tex, first, count] of ranges) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.drawArrays(gl.TRIANGLES, first, count);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+    }
+
+    function groundPass(cam, v, ready) {
+      const hidden = new Map();
+      for (const s of ready) {
+        const row = hidden.get(s.sz);
+        if (row) row.push(s.sx); else hidden.set(s.sz, [s.sx]);
+      }
+      const quads = visibleTiles(cam, v).map((T) => ({ e: T.e, t: T, rects: groundRects(T.x0, T.z0, T.x0 + T.span, T.z0 + T.span, hidden) }));
+      drawGround(cam, quads, cut === null ? 1 : 0.6, 1);
+      return quads.map((q) => q.t);
+    }
+
+    function fadePass(cam, tilesNow, fading, now) {
+      gl.disable(gl.DEPTH_TEST);
+      for (const s of fading) {
+        const x0 = s.sx * SECTION, z0 = s.sz * SECTION;
+        const T = tilesNow.find((x) => x0 >= x.x0 && x0 < x.x0 + x.span && z0 >= x.z0 && z0 < x.z0 + x.span);
+        if (!T) continue;
+        drawGround(cam, [{ e: T.e, t: T, rects: [[x0, z0, x0 + SECTION, z0 + SECTION]] }], cut === null ? 1 : 0.6, 1 - (now - s.readyAt) / FADE_MS);
+      }
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    // Players: dot, a tick for the direction they face (Bedrock yaw: 0 = south (+Z), 90 = west (-X)) and the name.
+    function players(cam, dpr) {
+      const c = o.overlay;
+      if (!c) return;
+      const g = c.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, cam.w, cam.h);
+      g.font = '600 12px system-ui, sans-serif';
+      g.lineJoin = 'round';
+      const three = is3d(map.scale, L);
+      for (const p of o.players()) {
+        const x = Number(p.position.x), z = Number(p.position.z), py = Number(p.position.y);
+        const y = three && Number.isFinite(py) ? py : planeY();
+        const at = project(cam, x - map.cx, y - ty, z - map.cz);
+        if (!at || at[0] < -50 || at[1] < -50 || at[0] > cam.w + 50 || at[1] > cam.h + 50) continue;
+        const colour = o.playerColour(p.name);
+        const a = Number(p.position.yaw) * deg;
+        if (Number.isFinite(a)) {
+          const ahead = project(cam, x - Math.sin(a) * 4 - map.cx, y - ty, z + Math.cos(a) * 4 - map.cz);
+          if (ahead) {
+            const dx = ahead[0] - at[0], dy = ahead[1] - at[1], l = Math.hypot(dx, dy) || 1;
+            g.beginPath();
+            g.moveTo(at[0], at[1]);
+            g.lineTo(at[0] + dx / l * 13, at[1] + dy / l * 13);
+            g.lineWidth = 3;
+            g.strokeStyle = colour;
+            g.stroke();
+          }
+        }
+        g.beginPath();
+        g.arc(at[0], at[1], 6, 0, Math.PI * 2);
+        g.fillStyle = colour;
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = '#ffffff';
+        g.stroke();
+        g.lineWidth = 3;
+        g.strokeStyle = 'rgba(0, 0, 0, .65)';
+        g.strokeText(p.name, at[0] + 10, at[1] + 4);
+        g.fillStyle = '#ffffff';
+        g.fillText(p.name, at[0] + 10, at[1] + 4);
+      }
+    }
+
+    // ---------------------------------------------------------------- status
+    function status() {
+      const all = [...sections.values()];
+      const parts = [];
+      if (all.length) {
+        const busy = all.filter((s) => s.state === 'queued' || s.state === 'loading' || s.state === 'meshing').length;
+        if (busy) parts.push(t('world3d.loading', { done: all.length - busy, total: all.length }));
+        const faces = all.reduce((n, s) => n + (s.faces || 0), 0);
+        parts.push(t('world3d.stats', { sections: all.filter((s) => s.state === 'ready').length, faces: faces.toLocaleString() }));
+        if (faces > L.faces) parts.push(t('world3d.tooMany'));
+        const err = all.find((s) => s.state === 'error');
+        if (err) parts.push(t('world3d.error', { status: err.status || '?' }));
+      }
+      let note = '';
+      if (info && (all.length || is3d(map.scale, L))) {
+        note = t('world3d.fresh');
+        if (!info.atlas) note += ' ' + (info.building ? t('world3d.building') : t('world3d.flat'));
+      }
+      o.onStatus({ text: parts.join(' · '), note });
+    }
+
+    // ---------------------------------------------------------------- controls (called by panel.js)
+    function ground(px, py) { const [w, h] = size(); return screenToGround(camera(view(), w, h, L), px, py, 0); }
+    function pan(dx, dy) {
+      const [w, h] = size();
+      const p = ground(w / 2 - dx, h / 2 - dy);
+      if (!p) return;
+      map.cx += p[0];
+      map.cz += p[1];
+    }
+    function zoomAt(f, px, py) {
+      const [w, h] = size();
+      if (px == null) { px = w / 2; py = h / 2; }
+      const before = ground(px, py);
+      map.scale = clampScale(map.scale * f, L);
+      const after = ground(px, py);
+      if (before && after) { map.cx += before[0] - after[0]; map.cz += before[1] - after[1]; }
+    }
+    function rotate(dx, dy) {
+      yaw -= dx * 0.008;
+      tilt = Math.min(MAX_USER_TILT, Math.max(0, tilt - dy * 0.2 * deg));
+    }
+    function turn(d) { yaw += d * Math.PI / 2; }
+    function setCut(v) {
+      const next = v >= MAX_Y ? null : v;
+      if (next === cut) return;
+      cut = next;
+      clearTimeout(cutTimer);
+      cutTimer = setTimeout(() => {
+        for (const s of sections.values()) if (s.state === 'ready' || s.state === 'meshing') remesh(s);
+      }, 150);
+      o.redraw();
+    }
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      lost = true;
+      o.onStatus({ text: t('world3d.lost'), note: '' });
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      lost = false;
+      try { setupGl(); } catch (err) { return; }
+      for (const s of sections.values()) { s.mesh = null; if (s.state === 'ready') remesh(s); }
+      o.redraw();
+    });
+
+    try { setupGl(); } catch (e) { return null; }
+
+    const api = {
+      limits: L, render, pan, zoomAt, rotate, turn, setCut, snapshot,
+      is3d: () => is3d(map.scale, L),
+      // "3D here": a zoom at which the visible area is drawn in 3D.
+      zoomTo3d: () => { map.scale = clampScale(Math.max(map.scale, L.threshold * 2), L); },
+      // Diagnostics for the maintainer (console): sections, faces, estimated GPU memory, mesh and load times.
+      stats: () => {
+        const all = [...sections.values()];
+        const quads = all.reduce((n, s) => n + (s.mesh ? ['opaque', 'cutout', 'translucent'].reduce((m, k) => m + (s.mesh[k] ? s.mesh[k].quads : 0), 0) : 0), 0);
+        const tileCount = [...tiles.values()].filter((e) => e.ready).length;
+        return { sections: all.filter((s) => s.state === 'ready').length, pending: all.filter((s) => s.state !== 'ready' && s.state !== 'empty' && s.state !== 'error').length,
+          faces: all.reduce((n, s) => n + (s.faces || 0), 0), meshMB: Math.round(quads * 64 / 1048576 * 10) / 10,
+          tiles: tileCount, tileMB: Math.round(tileCount * TILE * TILE * 4 * 4 / 3 / 1048576), atlasLayers: atlas ? atlas.slots.size : 0,
+          meshMs: meshMs.slice(), loadMs, lastFrameMs, scale: map.scale, threshold: L.threshold, cut, limits: L };
+      },
+      // The current view as a PNG blob (drawn and read in the same task).
+      capture: () => { render(); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); },
+      // Frames per second the view could be drawn at: n frames back to back, each waited for (one pixel read back).
+      fps: (n) => {
+        const px = new Uint8Array(4), count = n || 60, t0 = performance.now();
+        for (let i = 0; i < count; i++) { yaw += 0.002; render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+        yaw -= 0.002 * count;
+        o.redraw();
+        return Math.round(1000 * count / (performance.now() - t0));
+      }
+    };
+    instance = { api };
+    return api;
+  }
+
+  root.World3D = {
+    attach,
+    stats: () => (instance ? instance.api.stats() : null),
+    fps: (n) => (instance ? instance.api.fps(n) : 0),
+    capture: () => (instance ? instance.api.capture() : Promise.resolve(null))
   };
-})();
+})(typeof self !== 'undefined' ? self : this);
