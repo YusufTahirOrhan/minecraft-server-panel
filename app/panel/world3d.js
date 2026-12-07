@@ -73,6 +73,7 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uTex;
 uniform int uPass;
+uniform float uCut;
 in vec3 vLocal;
 in vec4 vCol;
 in vec2 vCross;
@@ -94,13 +95,16 @@ void main() {
     c = vec4(vCol.rgb, uPass == 2 ? 0.65 : 1.0);
   } else {
     vec2 f = vFace == 6u ? clamp(uv, 0.0, 0.999) : fract(uv);
-    c = textureGrad(uTex, vec3(f, float(vSlot)), dFdx(uv), dFdy(uv));
+    // Gradients scaled down: one mip level sharper than the default, so block textures stay readable from further away.
+    c = textureGrad(uTex, vec3(f, float(vSlot)), dFdx(uv) * 0.5, dFdy(uv) * 0.5);
     if (uPass == 1 && c.a < 0.5) discard;
     if (uPass == 0) c.a = 1.0;
     if (uPass == 2) c.a = max(c.a, 0.45);
   }
   float light = vCol.a;
-  if ((vFlags & 8u) != 0u) light *= 0.72;
+  // Underground view: the cut surface keeps full brightness; what lies below it darkens with depth, so caves read as
+  // depth instead of a flat picture. The floor cap of the window (flag 16) is dark anyway.
+  if (uCut > -1000.0) light *= 1.0 - 0.5 * clamp((uCut + 1.0 - vLocal.y) / 40.0, 0.0, 1.0);
   outColor = vec4(c.rgb * light, c.a);
 }`;
 
@@ -289,6 +293,7 @@ void main() {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
     gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0);
+    gl.uniform1f(gl.getUniformLocation(prog, 'uCut'), cut === null ? -10000 : cut);
     const uOrigin = gl.getUniformLocation(prog, 'uOrigin'), uPass = gl.getUniformLocation(prog, 'uPass');
     const list = [...sections.values()].filter((s) => s.mesh);
     const origin = (s) => gl.uniform3f(uOrigin, s.sx * 64 - cam.tx, -cam.ty, s.sz * 64 - cam.tz);
@@ -350,12 +355,12 @@ void main() {
     if (next === cut) return;
     cut = next;
     status();
+    draw();
     clearTimeout(cutTimer);
     cutTimer = setTimeout(() => {
       for (const s of sections.values()) {
         if (s.state === 'empty' || s.state === 'error' || s.state === 'loading') continue;
-        if (cut === null && s.y1 < MAX_Y) load(s.sx, s.sz);   // back to the surface: the full window again
-        else remesh(s);
+        remesh(s);   // the worker asks for a new fetch when the window does not fit the cut (world3d-mesh.js needsNewWindow)
       }
     }, 150);
   }

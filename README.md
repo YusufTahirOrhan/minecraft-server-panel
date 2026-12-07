@@ -294,7 +294,9 @@ With the world map on, **3D here** on the map card (or **3D** next to a player i
 of the area around the map's centre or that player: about 256 x 256 blocks on a computer, 192 x 192 on a phone.
 Drag to move, drag with Shift or the right mouse button to rotate (or use the rotate buttons), zoom with the wheel
 or two fingers. The **Cut** slider cuts the world at a height so that caves and tunnels below it can be seen;
-all the way to the right is the surface.
+all the way to the right is the surface. The cut surface is drawn at full brightness, what lies below it gets
+darker with depth, and the view loads at least 32 blocks below the cut; where the loaded part ends, a dark floor
+is drawn.
 
 - It reads the same copy of the world as the map, so it is **as fresh as the last map refresh**; opening it never
   pauses the server's saving and never changes the world.

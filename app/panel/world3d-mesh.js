@@ -4,7 +4,8 @@
 //
 // Vertex (16 bytes): int16 x, y, z (1/16 block; x, z relative to the section's corner, y absolute), int16 unused,
 // uint16 atlas slot (0xFFFF: flat colour), uint8 face (0 up, 1 down, 2 north, 3 south, 4 east, 5 west, 6 cross),
-// uint8 flags (bits 0..1 corner for cross quads, bit 2 rotate the texture 90 degrees, bit 3 cut surface),
+// uint8 flags (bits 0..1 corner for cross quads, bit 2 rotate the texture 90 degrees, bit 3 cut surface,
+// bit 4 floor cap at the bottom of the loaded window),
 // uint8 r, g, b, light (face shade x ambient occlusion). Four vertices per quad (0 1 2, 0 2 3).
 'use strict';
 (function (root) {
@@ -16,6 +17,7 @@
   const SECTION = 64, SIDE = 66;     // a section is 64 x 64 blocks; the volume adds a 1-block border from the neighbours
   const SHADE = [1.0, 0.5, 0.8, 0.8, 0.65, 0.65, 0.9];
   const AO = [0.55, 0.7, 0.85, 1.0];
+  const FLOOR = 0x26262b, FLOOR_FLAG = 16;   // dark cap at the bottom of the loaded window (vertex flags bit 4)
 
   // Face corners in a unit cube, counter-clockwise from outside.
   const CORNERS = [
@@ -120,6 +122,22 @@
 
   // A cut below the loaded window of some chunk: the area must be fetched again with y1 = cut.
   function cutBelowWindow(a, cut) { return cut < windowBottom(a) && a.chunks.some((s) => s.length > 0); }
+
+  // Blocks the window should reach below an underground cut, so that caves under the cut show to a useful depth.
+  const CUT_BELOW = 32, MIN_Y = -64, MAX_Y = 320;
+
+  // Whether area a (fetched with y1 = requestedY1) must be fetched again for this cut (null: surface view). The new fetch
+  // uses y1 = cut (or MAX_Y for the surface). Never asks twice for the same y1, so a depth reduced by the server's body cap
+  // cannot loop.
+  function needsNewWindow(a, cut, requestedY1) {
+    if (!a.chunks.some((s) => s.length > 0)) return false;
+    const want = cut === null || cut === undefined ? MAX_Y : cut;
+    if (requestedY1 === want) return false;
+    if (cut === null || cut === undefined) return requestedY1 < MAX_Y;
+    if (requestedY1 < cut) return a.maxY < cut;   // the window ends below the cut: the blocks up to the cut are missing
+    const bottom = windowBottom(a);
+    return bottom > MIN_Y && bottom > cut - CUT_BELOW;
+  }
 
   // ------------------------------------------------------------------ mesher
   function Out() { this.buf = new ArrayBuffer(16 * 1024); this.i16 = new Int16Array(this.buf); this.u16 = new Uint16Array(this.buf); this.quads = 0; }
@@ -380,6 +398,25 @@
       }
     }
 
+    // Floor of the loaded window: the unknown rock below it (SOLID) is never drawn as blocks, but where a cave or a cut
+    // reaches it, its top (and, above the lowest layer, its sides) get a dark cap, so the view never shows the sky through
+    // the bottom of the window.
+    for (let ly = 0; ly < H - 1; ly++) {
+      for (let lz = 1; lz <= SECTION; lz++) {
+        for (let lx = 1; lx <= SECTION; lx++) {
+          const i = (ly * SIDE + lz) * SIDE + lx;
+          if (vol[i] !== SOLID) continue;
+          for (let f = 0; f < 6; f++) {
+            if (f === 1 || (f > 1 && ly === 0)) continue;
+            const n = i + OFF[f];
+            if (!reached[n]) continue;
+            out[LAYER.OPAQUE].quad(corners(f, [0, 0, 0, 16, 16, 16], lx, ly, lz), NO_TEX, f, FLOOR_FLAG, FLOOR, flat(SHADE[f]));
+            faces++;
+          }
+        }
+      }
+    }
+
     // Greedy merge of the candidates (same block, same face, same flags, no occlusion).
     for (let f = 0; f < 6; f++) {
       const g = greedy[f];
@@ -412,7 +449,7 @@
     return { opaque: out[0].result(), cutout: out[1].result(), translucent: out[2].result(), faces, ms: Date.now() - t0, top: V.top };
   }
 
-  const api = { SHAPE, LAYER, FLAG, NO_TEX, Registry, parseArea, wordCount, windowBottom, cutBelowWindow, meshSection, volume };
+  const api = { SHAPE, LAYER, FLAG, NO_TEX, FLOOR_FLAG, CUT_BELOW, Registry, parseArea, wordCount, windowBottom, cutBelowWindow, needsNewWindow, meshSection, volume };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.World3DMesh = api;
 })(typeof self !== 'undefined' ? self : this);

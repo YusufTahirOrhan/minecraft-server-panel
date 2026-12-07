@@ -48,9 +48,10 @@ function mesh(msg) {
   const a = areas.get(msg.sx + ',' + msg.sz);
   if (!a) { self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, missing: true }); return; }
   const cut = msg.cut === null || msg.cut === undefined ? null : msg.cut;
-  const refetch = cut !== null && M.cutBelowWindow(a, cut) && a.requestedY1 > cut;
+  // The window does not fit the cut (too shallow below it, or ending under it): fetch again first, mesh then.
+  if (M.needsNewWindow(a, cut, a.requestedY1)) { self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, refetch: true }); return; }
   const r = M.meshSection(areas, reg, msg.sx, msg.sz, cut);
-  self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, refetch, opaque: r.opaque, cutout: r.cutout, translucent: r.translucent, faces: r.faces, ms: r.ms },
+  self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, refetch: false, opaque: r.opaque, cutout: r.cutout, translucent: r.translucent, faces: r.faces, ms: r.ms },
     [r.opaque.buffer, r.cutout.buffer, r.translucent.buffer]);
 }
 

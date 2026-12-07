@@ -234,6 +234,49 @@ test('ambient occlusion darkens a corner', () => {
   assert.ok(floorTops.some((x) => x.light < 255), 'some floor vertex next to the block is darker');
 });
 
+test('a cave open to the window bottom gets a dark floor cap, never the sky', () => {
+  // window y 16..47 (two subchunks); a shaft x 6..9, z 6..9 from y 30 down to the window bottom, open by the cut at 30
+  const subs = [1, 2].map((sy) => sub(sy, (b) => {
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) {
+      const wy = sy * 16 + y;
+      b[I(x, y, z)] = x >= 6 && x < 10 && z >= 6 && z < 10 && wy <= 30 ? null : 'stone';
+    }
+  })).reverse();
+  const q = quadsOf(mesh([writeArea(0, 0, one(subs), { y1: 47, depth: 32 })], 30));
+  const caps = q.filter((x) => x.flags & M.FLOOR_FLAG);
+  assert.strictEqual(area(caps.filter((x) => x.face === 0)), 16, 'cap under the shaft: 4 x 4');
+  assert.ok(caps.every((x) => x.face === 0 && x.v[0][1] === 16 * 16), 'cap at the window bottom, facing up');
+  assert.ok(caps.every((x) => x.layer === 'opaque'), 'caps are opaque');
+  // without the shaft reaching down, no cap
+  const closed = quadsOf(mesh([writeArea(0, 0, one(cave()))], 22)).filter((x) => x.flags & M.FLOOR_FLAG);
+  assert.strictEqual(closed.length, 0);
+});
+
+test('a lower window bottom next to a higher one: side cap on the rock below the higher window', () => {
+  const chunks = [];
+  chunks[5] = [sub(0, (b) => { for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) b[I(x, y, z)] = x === 15 && y >= 4 ? null : 'stone'; })];
+  chunks[6] = [sub(1, (b) => { for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) b[I(x, 0, z)] = 'stone'; })];   // window 16..31
+  const caps = quadsOf(mesh([writeArea(0, 0, chunks)], 25)).filter((x) => x.flags & M.FLOOR_FLAG);
+  assert.ok(caps.some((x) => x.face === 5 && x.v.every((v) => v[0] === 32 * 16)), 'west-facing cap on the neighbour chunk rock');
+});
+
+test('the window follows the cut (needsNewWindow)', () => {
+  const reg = new M.Registry();
+  // window y 16..47, fetched from the surface (y1 320)
+  const a = M.parseArea(writeArea(0, 0, one(cave().slice(0, 2)), { y1: 320, depth: 32 }), reg);
+  assert.strictEqual(M.needsNewWindow(a, null, 320), false, 'surface view, surface window');
+  assert.strictEqual(M.needsNewWindow(a, 40, 320), true, 'cut 40: less than CUT_BELOW blocks below it');
+  assert.strictEqual(M.needsNewWindow(a, 16 + M.CUT_BELOW + 1, 320), false, 'enough below the cut');
+  assert.strictEqual(M.needsNewWindow(a, 40, 40), false, 'never twice for the same y1');
+  assert.strictEqual(M.needsNewWindow(a, null, 40), true, 'back to the surface');
+  assert.strictEqual(M.needsNewWindow(a, 100, 40), true, 'cut above the loaded window');
+  assert.strictEqual(M.needsNewWindow(a, 45, 40), false, 'cut inside the loaded top subchunk');
+  const deep = M.parseArea(writeArea(0, 0, one([sub(-4, (b) => { b[I(0, 0, 0)] = 'stone'; })]), { y1: 320, depth: 32 }), reg);
+  assert.strictEqual(M.needsNewWindow(deep, -50, 320), false, 'the window already reaches the bottom of the world');
+  const none = M.parseArea(writeArea(0, 0, []), reg);
+  assert.strictEqual(M.needsNewWindow(none, 10, 320), false, 'nothing generated here');
+});
+
 test('benchmark: 256 chunks (16 sections), depth 64', () => {
   const bufs = [];
   let seed = 1;

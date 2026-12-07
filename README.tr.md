@@ -284,7 +284,9 @@ Dünya haritası açıkken harita kartındaki **Burada 3B** düğmesi (ya da Üs
 **3B** düğmesi) haritanın ortasının ya da o oyuncunun çevresinin 3B görünümünü açar: bilgisayarda yaklaşık
 256 x 256, telefonda 192 x 192 blok. Sürükleyerek kaydırın, Shift ya da farenin sağ tuşuyla sürükleyerek (ya da
 döndürme düğmeleriyle) döndürün, tekerlek ya da iki parmakla yakınlaştırın. **Kesit** kaydırıcısı dünyayı bir
-yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir.
+yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir. Kesit yüzeyi tam
+parlaklıkta çizilir, altında kalanlar derinleştikçe koyulaşır ve görünüm kesitin en az 32 blok altına kadar
+yüklenir; yüklenen kısmın bittiği yerde koyu bir taban çizilir.
 
 - Haritayla aynı dünya kopyasını okur; yani **son harita yenilemesi kadar günceldir**. Açmak sunucunun kaydını
   hiçbir zaman duraklatmaz ve dünyayı hiçbir zaman değiştirmez.
