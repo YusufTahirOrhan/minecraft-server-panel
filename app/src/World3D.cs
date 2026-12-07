@@ -1263,6 +1263,416 @@ namespace MinecraftServerPanel.World3D
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ area (MSW3)
+    // One section of the world for the browser: 4 x 4 chunks (64 x 64 blocks), the subchunks of a window per chunk, block storages
+    // as stored (packed words unchanged) with their palettes mapped to one area palette of render models (BlockResolver).
+    // Little-endian. Header: "MSW3", u16 version 1, u16 flags (bit 0 depth reduced to fit the body cap, bit 1 no atlas),
+    // i32 sx, i32 sz, i16 y1, u16 depth, u32 generation, u8[12] atlas key (ASCII, zeros without an atlas).
+    // Palette: u16 n, n x {u8 shape, u8 layer, u8 rot, u8 flags, u16 tex[6], u32 colour (ARGB), u16 name length, UTF-8 name[states]}.
+    // Chunks: 16, row-major (z then x): u8 subchunk count, per subchunk: i8 subchunk y, u8 flags (bit 0 a waterlog layer follows),
+    // then the block layer and (flag) the waterlog layer, each: u8 bits per block, u16 local palette size, u16 area id[local size],
+    // u32 words[ceil(4096 / floor(32 / bits))] (none for bits 0). Block index inside a subchunk: (x << 8) | (z << 4) | y.
+    sealed class AreaStats
+    {
+        public int Chunks, Subchunks, Skipped, Palette, Depth, Bytes;
+        public bool Reduced;
+        public long ReadMs, BuildMs;
+    }
+
+    static class AreaFormat
+    {
+        internal const ushort Version = 1;
+        internal const ushort FlagReduced = 1, FlagNoAtlas = 2;
+        internal const int SectionChunks = 4, MaxSection = 29297, MinY = -64, MaxY = 320;
+        internal static int BodyCap = 8 << 20;   // tests lower it
+        internal static readonly byte[] Magic = { (byte)'M', (byte)'S', (byte)'W', (byte)'3' };
+
+        internal static bool ValidDepth(int d) { return d >= 16 && d <= 384 && d % 16 == 0; }
+
+        static int FloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+        // Subchunk values (overworld) of the section's 16 chunks: index (z - z0) * 4 + (x - x0); subchunk y -> stored value.
+        internal static SortedDictionary<int, byte[]>[] Read(DbReader db, int sx, int sz)
+        {
+            int x0 = sx * SectionChunks, z0 = sz * SectionChunks;
+            var chunks = new SortedDictionary<int, byte[]>[SectionChunks * SectionChunks];
+            var prefixes = new List<ulong>();
+            for (int j = 0; j < SectionChunks; j++)
+                for (int i = 0; i < SectionChunks; i++)
+                {
+                    chunks[j * SectionChunks + i] = new SortedDictionary<int, byte[]>();
+                    prefixes.Add(KeyFilter.ChunkPrefix(x0 + i, z0 + j));
+                }
+            foreach (var e in db.Entries(new KeyFilter(prefixes)))
+            {
+                ChunkKey c;
+                if (!ChunkKey.TryParse(e.Key, out c) || c.Dimension != 0 || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
+                int i = c.X - x0, j = c.Z - z0;
+                if (i < 0 || i >= SectionChunks || j < 0 || j >= SectionChunks) continue;
+                chunks[j * SectionChunks + i][c.SubIndex] = e.Value;
+            }
+            return chunks;
+        }
+
+        sealed class Sub
+        {
+            public int Y;
+            public StorageData Blocks, Water;
+        }
+
+        static bool OnlyInvisible(StorageData d, BlockResolver res)
+        {
+            if (d == null || d.Palette == null) return true;
+            foreach (var b in d.Palette) if (res.Resolve(b).Shape != Shape.Invisible) return false;
+            return true;
+        }
+
+        // The MSW3 body (uncompressed). Window per chunk: from the highest subchunk at or below y1 that is not only air, down
+        // depth blocks (whole subchunks). If the body would exceed BodyCap the depth is halved (flag 0) until it fits or is 16.
+        internal static byte[] Write(SortedDictionary<int, byte[]>[] chunks, BlockResolver res, int sx, int sz, int y1, int depth, uint generation, string atlasKey, AreaStats st)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var decoded = new List<Sub>[chunks.Length];
+            int skipped = 0;
+            for (int c = 0; c < chunks.Length; c++)
+            {
+                var l = new List<Sub>();
+                foreach (var kv in chunks[c])
+                {
+                    SubChunk s;
+                    try { s = SubChunkDecoder.Decode(kv.Value, false, true); }
+                    catch (InvalidDataException) { skipped++; continue; }
+                    catch (ArgumentException) { skipped++; continue; }
+                    if (s.Legacy || s.Runtime) { skipped++; continue; }
+                    if (s.Empty || s.Storages.Count == 0) continue;
+                    var sub = new Sub { Y = kv.Key, Blocks = s.Storages[0] };
+                    if (s.Storages.Count > 1 && !OnlyInvisible(s.Storages[1], res)) sub.Water = s.Storages[1];
+                    if (OnlyInvisible(sub.Blocks, res) && sub.Water == null) continue;
+                    l.Add(sub);
+                }
+                decoded[c] = l;
+            }
+            int topLimit = FloorDiv(y1, 16);
+            bool reduced = false;
+            byte[] body;
+            while (true)
+            {
+                body = Encode(decoded, res, sx, sz, y1, depth, topLimit, generation, atlasKey, reduced, st);
+                if (body.Length <= BodyCap || depth <= 16) break;
+                depth = Math.Max(16, depth / 32 * 16);
+                reduced = true;
+            }
+            st.Skipped = skipped;
+            st.Depth = depth;
+            st.Reduced = reduced;
+            st.Bytes = body.Length;
+            st.BuildMs = clock.ElapsedMilliseconds;
+            return body;
+        }
+
+        static byte[] Encode(List<Sub>[] decoded, BlockResolver res, int sx, int sz, int y1, int depth, int topLimit, uint generation, string atlasKey, bool reduced, AreaStats st)
+        {
+            var ids = new Dictionary<BlockState, int>();                      // per palette object (cheap), then by key
+            var byKey = new Dictionary<string, int>(StringComparer.Ordinal);
+            var palette = new List<BlockState>();
+            var body = new MemoryStream();
+            var w = new BinaryWriter(body);
+            int chunksWithData = 0, subs = 0;
+            Action<StorageData> layer = d =>
+            {
+                w.Write((byte)d.Bits);
+                w.Write((ushort)d.Palette.Length);
+                foreach (var b in d.Palette)
+                {
+                    int id;
+                    if (!ids.TryGetValue(b, out id))
+                    {
+                        var key = BlockResolver.Key(b);
+                        if (!byKey.TryGetValue(key, out id))
+                        {
+                            if (palette.Count >= 65535) throw new InvalidDataException("too many different blocks in one area");
+                            id = palette.Count;
+                            palette.Add(b);
+                            byKey[key] = id;
+                        }
+                        ids[b] = id;
+                    }
+                    w.Write((ushort)id);
+                }
+                w.Write(d.Words);
+            };
+            foreach (var l in decoded)
+            {
+                int top = int.MinValue;
+                foreach (var s in l) if (s.Y <= topLimit && s.Y > top) top = s.Y;
+                var window = top == int.MinValue ? new List<Sub>() : l.Where(s => s.Y <= top && s.Y > top - depth / 16).OrderByDescending(s => s.Y).ToList();
+                w.Write((byte)window.Count);
+                if (window.Count > 0) chunksWithData++;
+                foreach (var s in window)
+                {
+                    w.Write((sbyte)s.Y);
+                    w.Write((byte)(s.Water != null ? 1 : 0));
+                    layer(s.Blocks);
+                    if (s.Water != null) layer(s.Water);
+                    subs++;
+                }
+            }
+            w.Flush();
+            var o = new MemoryStream();
+            var h = new BinaryWriter(o);
+            h.Write(Magic);
+            h.Write(Version);
+            h.Write((ushort)((reduced ? FlagReduced : 0) | (atlasKey == null ? FlagNoAtlas : 0)));
+            h.Write(sx);
+            h.Write(sz);
+            h.Write((short)y1);
+            h.Write((ushort)depth);
+            h.Write(generation);
+            var k = new byte[12];
+            if (atlasKey != null) Encoding.ASCII.GetBytes(atlasKey, 0, Math.Min(12, atlasKey.Length), k, 0);
+            h.Write(k);
+            h.Write((ushort)palette.Count);
+            var utf8 = new UTF8Encoding(false);
+            foreach (var b in palette)
+            {
+                var m = res.Resolve(b);
+                h.Write(m.Shape);
+                h.Write(m.Layer);
+                h.Write(m.Rot);
+                h.Write(m.Flags);
+                foreach (var t in m.Tex) h.Write(t);
+                h.Write(m.Colour);
+                var name = b.Name;
+                if (b.States.Count > 0) name += "[" + string.Join(",", b.States.Select(kv => kv.Key + "=" + kv.Value)) + "]";
+                var nb = utf8.GetBytes(name);
+                if (nb.Length > 1024) nb = utf8.GetBytes(b.Name.Length > 512 ? b.Name.Substring(0, 512) : b.Name);
+                h.Write((ushort)nb.Length);
+                h.Write(nb);
+            }
+            h.Flush();
+            body.Position = 0;
+            body.CopyTo(o);
+            st.Chunks = chunksWithData;
+            st.Subchunks = subs;
+            st.Palette = palette.Count;
+            return o.ToArray();
+        }
+
+        internal static byte[] Gzip(byte[] data)
+        {
+            var o = new MemoryStream();
+            using (var z = new GZipStream(o, CompressionLevel.Fastest, true)) z.Write(data, 0, data.Length);
+            return o.ToArray();
+        }
+
+        internal static byte[] Gunzip(byte[] data)
+        {
+            using (var z = new GZipStream(new MemoryStream(data), CompressionMode.Decompress))
+            {
+                var o = new MemoryStream();
+                z.CopyTo(o);
+                return o.ToArray();
+            }
+        }
+    }
+
+    // Serves areas to the panel's GET /api/world3d/area: one build at a time (a queue of at most MaxQueue more, else 429), the
+    // snapshot mutex held while reading (503 if not free within SnapshotWait), one DbReader kept per snapshot state, the gzipped
+    // bodies kept in an LRU of at most CacheLimit bytes. Trim (the panel's watchdog) releases everything after IdleRelease.
+    sealed class AreaService
+    {
+        internal sealed class Result
+        {
+            public int Code;            // 200, 404 (no snapshot), 429 (queue full), 503 (snapshot busy), 500 (error)
+            public byte[] Gzip;
+            public uint Generation;
+            public bool Cached;
+            public string Error;
+            public AreaStats Stats;
+        }
+
+        public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
+        public TimeSpan SnapshotWait = TimeSpan.FromSeconds(2);
+        public TimeSpan GateWait = TimeSpan.FromSeconds(30);
+        public int MaxQueue = 4;
+        public long CacheLimit = 32L << 20;
+        public TimeSpan IdleRelease = TimeSpan.FromMinutes(2);
+        public Action BeforeBuild;   // tests: runs inside the gate, before the snapshot is read
+
+        readonly object sync = new object();
+        readonly System.Threading.SemaphoreSlim gate = new System.Threading.SemaphoreSlim(1);
+        int pending;
+        DbReader reader;
+        string readerDir;
+        uint readerGeneration;
+        BlockResolver resolver;
+        string resolverKey = "";
+        bool resolverAtlas;
+        readonly LinkedList<KeyValuePair<string, byte[]>> lru = new LinkedList<KeyValuePair<string, byte[]>>();
+        readonly Dictionary<string, LinkedListNode<KeyValuePair<string, byte[]>>> index = new Dictionary<string, LinkedListNode<KeyValuePair<string, byte[]>>>(StringComparer.Ordinal);
+        long cached;
+        DateTime lastUsed = DateTime.MinValue;
+        public int Builds, ReaderOpens;
+
+        internal long CachedBytes { get { lock (sync) return cached; } }
+        internal bool ReaderOpen { get { lock (sync) return reader != null; } }
+
+        static readonly System.Text.RegularExpressions.Regex DbFile = new System.Text.RegularExpressions.Regex(@"^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(ldb|sst|log))$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        // State of the snapshot: FNV-1a over the database files' names, lengths and times; 0 if there is no snapshot (no CURRENT).
+        internal static uint Generation(string snapDir)
+        {
+            if (snapDir == null || !File.Exists(Path.Combine(snapDir, "CURRENT"))) return 0;
+            var parts = new List<string>();
+            foreach (var f in new DirectoryInfo(snapDir).GetFiles())
+                if (DbFile.IsMatch(f.Name))
+                    parts.Add(f.Name + ":" + f.Length.ToString(CultureInfo.InvariantCulture) + ":" + f.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
+            parts.Sort(StringComparer.Ordinal);
+            uint h = 2166136261;
+            foreach (var b in Encoding.UTF8.GetBytes(string.Join("|", parts))) { h ^= b; h = unchecked(h * 16777619); }
+            return h == 0 ? 1 : h;
+        }
+
+        static string CacheKey(uint g, string atlasKey, int sx, int sz, int y1, int depth)
+        {
+            return string.Join(" ", g.ToString(CultureInfo.InvariantCulture), atlasKey ?? "-", sx.ToString(CultureInfo.InvariantCulture), sz.ToString(CultureInfo.InvariantCulture),
+                y1.ToString(CultureInfo.InvariantCulture), depth.ToString(CultureInfo.InvariantCulture));
+        }
+
+        byte[] Lookup(string key)
+        {
+            lock (sync)
+            {
+                LinkedListNode<KeyValuePair<string, byte[]>> n;
+                if (!index.TryGetValue(key, out n)) return null;
+                lru.Remove(n);
+                lru.AddFirst(n);
+                return n.Value.Value;
+            }
+        }
+
+        void Store(string key, byte[] gz)
+        {
+            lock (sync)
+            {
+                if (index.ContainsKey(key) || gz.Length > CacheLimit) return;
+                index[key] = lru.AddFirst(new KeyValuePair<string, byte[]>(key, gz));
+                cached += gz.Length;
+                while (cached > CacheLimit && lru.Last != null)
+                {
+                    var last = lru.Last;
+                    lru.RemoveLast();
+                    index.Remove(last.Value.Key);
+                    cached -= last.Value.Value.Length;
+                }
+            }
+        }
+
+        // atlasKey: the current atlas (null: none); loadAtlas reads its description (called when the key changes; null or an
+        // exception: drawn without textures).
+        internal Result Get(string snapDir, string atlasKey, Func<string, AtlasInfo> loadAtlas, int sx, int sz, int y1, int depth, DateTime now)
+        {
+            lock (sync) lastUsed = now;
+            var g = Generation(snapDir);
+            if (g == 0) return new Result { Code = 404 };
+            var hit = Lookup(CacheKey(g, atlasKey, sx, sz, y1, depth));
+            if (hit != null) return new Result { Code = 200, Gzip = hit, Generation = g, Cached = true };
+            if (System.Threading.Interlocked.Increment(ref pending) > MaxQueue + 1)
+            {
+                System.Threading.Interlocked.Decrement(ref pending);
+                return new Result { Code = 429 };
+            }
+            try
+            {
+                if (!gate.Wait(GateWait)) return new Result { Code = 503 };
+                try { return Build(snapDir, atlasKey, loadAtlas, sx, sz, y1, depth); }
+                finally { gate.Release(); }
+            }
+            finally { System.Threading.Interlocked.Decrement(ref pending); }
+        }
+
+        Result Build(string snapDir, string atlasKey, Func<string, AtlasInfo> loadAtlas, int sx, int sz, int y1, int depth)
+        {
+            if (BeforeBuild != null) BeforeBuild();
+            var st = new AreaStats();
+            SortedDictionary<int, byte[]>[] chunks;
+            uint g;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            using (var guard = SnapshotLock.Acquire(SnapshotMutex, SnapshotWait))
+            {
+                if (guard == null) return new Result { Code = 503 };
+                g = Generation(snapDir);
+                if (g == 0) return new Result { Code = 404 };
+                var hit = Lookup(CacheKey(g, atlasKey, sx, sz, y1, depth));   // built while this request waited
+                if (hit != null) return new Result { Code = 200, Gzip = hit, Generation = g, Cached = true };
+                try
+                {
+                    DbReader db;
+                    lock (sync)
+                    {
+                        if (reader != null && (readerDir != snapDir || readerGeneration != g)) { reader.Dispose(); reader = null; }
+                        db = reader;
+                    }
+                    if (db == null)
+                    {
+                        db = new DbReader(snapDir) { ReuseTables = true };
+                        lock (sync) { reader = db; readerDir = snapDir; readerGeneration = g; ReaderOpens++; }
+                    }
+                    chunks = AreaFormat.Read(db, sx, sz);
+                }
+                catch (Exception e)
+                {
+                    lock (sync) { if (reader != null) reader.Dispose(); reader = null; }
+                    return new Result { Code = 500, Error = e.GetType().Name + ": " + e.Message };
+                }
+            }
+            st.ReadMs = clock.ElapsedMilliseconds;
+            try
+            {
+                if (resolver == null || resolverKey != (atlasKey ?? ""))
+                {
+                    AtlasInfo a = null;
+                    if (atlasKey != null && loadAtlas != null)
+                    {
+                        try { a = loadAtlas(atlasKey); } catch (Exception) { a = null; }
+                    }
+                    resolver = new BlockResolver(a);
+                    resolverKey = atlasKey ?? "";
+                    resolverAtlas = a != null;   // a description that cannot be read is not tried again until the key changes
+                }
+                var body = AreaFormat.Write(chunks, resolver, sx, sz, y1, depth, g, resolverAtlas ? resolverKey : null, st);
+                var gz = AreaFormat.Gzip(body);
+                Builds++;
+                Store(CacheKey(g, atlasKey, sx, sz, y1, depth), gz);
+                return new Result { Code = 200, Gzip = gz, Generation = g, Stats = st };
+            }
+            catch (Exception e) { return new Result { Code = 500, Error = e.GetType().Name + ": " + e.Message }; }
+        }
+
+        // Releases the reader, the resolver and the cached bodies when nothing was asked for IdleRelease (or always: force).
+        internal void Trim(DateTime now, bool force)
+        {
+            if (!gate.Wait(0)) return;
+            try
+            {
+                lock (sync)
+                {
+                    if (!force && now - lastUsed < IdleRelease) return;
+                    if (reader != null) reader.Dispose();
+                    reader = null;
+                    resolver = null;
+                    resolverKey = "";
+                    resolverAtlas = false;
+                    lru.Clear();
+                    index.Clear();
+                    cached = 0;
+                }
+            }
+            finally { gate.Release(); }
+        }
+    }
+
     // ServerPanel.exe --world3d-atlas --pack <path> --out <app\world3d>: builds the atlas (one builder at a time) and records the
     // result in <out>\atlas-run.txt (time, pack, result ok | error, key, name, version, count, unresolved, reused, ms, error).
     static class World3DTool

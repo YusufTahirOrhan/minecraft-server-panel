@@ -1076,6 +1076,7 @@ namespace ServerPanel
                 try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
                 try { CheckForAppUpdate(DateTime.UtcNow); } catch (Exception e) { LogError(e); }   // at most once every 24 h; usually only reads the time of the last check
                 try { MinimapTick(DateTime.UtcNow); } catch (Exception e) { LogError(e); }        // world map: starts the background worker when due
+                try { world3dArea.Trim(DateTime.UtcNow, false); } catch (Exception e) { LogError(e); }   // 3D view: releases its reader and cache when idle
                 if (phoneAccess) continue;
                 var empty = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastRequestTicks), DateTimeKind.Utc);
                 if (empty > IdleExitTimeout) Environment.Exit(0);
@@ -1545,6 +1546,9 @@ namespace ServerPanel
                 && run.ContainsKey("result") && run["result"] == "error")
                 run.TryGetValue("error", out error);
             d["error"] = error;
+            // State of the map's snapshot that the areas are read from (0: none yet); part of the area URLs (cache).
+            var world = (string)d["world"];
+            d["generation"] = world != null ? (long)MinecraftServerPanel.World3D.AreaService.Generation(MinecraftServerPanel.Minimap.SnapshotManager.SnapshotDir(MinimapWorldDir(world))) : 0L;
             return d;
         }
 
@@ -1564,6 +1568,65 @@ namespace ServerPanel
             y.ContentType = "image/png";
             y.Data = data;
             y.CacheControl = MinimapTileCache;
+            return y;
+        }
+
+        // Areas of the 3D view (World3D.cs AreaService): one build at a time, a short queue, the snapshot mutex while reading, an
+        // LRU of the gzipped bodies; released by the watchdog after 2 minutes without a request. Tests change its fields.
+        static readonly MinecraftServerPanel.World3D.AreaService world3dArea = new MinecraftServerPanel.World3D.AreaService();
+
+        // GET /api/world3d/area?d=0&sx=<section x>&sz=<section z>[&y1=<top>][&depth=<blocks>][&g=<generation>][&a=<atlas key>]: one
+        // section (4 x 4 chunks) in the MSW3 format, gzipped when the browser accepts it. Only the map's existing snapshot is read
+        // (never a new save hold). Private immutable cache only when g and a name the current snapshot and atlas (the URL then
+        // changes with them); everything else no-store. Phones need a session (Route).
+        static Response World3DArea(Request i)
+        {
+            int d, sx, sz, y1 = MinecraftServerPanel.World3D.AreaFormat.MaxY, depth = 64;
+            long g = -1;
+            string ys = i.Param("y1"), ds = i.Param("depth"), gs = i.Param("g"), a = i.Param("a");
+            int max = MinecraftServerPanel.World3D.AreaFormat.MaxSection;
+            if (!MinimapInt(i.Param("d"), 0, 2, out d) || !MinimapInt(i.Param("sx"), -max, max, out sx) || !MinimapInt(i.Param("sz"), -max, max, out sz)
+                || (ys != null && !MinimapInt(ys, MinecraftServerPanel.World3D.AreaFormat.MinY, MinecraftServerPanel.World3D.AreaFormat.MaxY, out y1))
+                || (ds != null && (!MinimapInt(ds, 16, 384, out depth) || !MinecraftServerPanel.World3D.AreaFormat.ValidDepth(depth)))
+                || (gs != null && !long.TryParse(gs, NumberStyles.None, CultureInfo.InvariantCulture, out g)) || g > uint.MaxValue
+                || (a != null && a.Length > 0 && !Regex.IsMatch(a, "^[0-9a-f]{12}\\z")))
+                return TextResponse(400, T("Geçersiz istek", "Bad request"));
+            var m = ReadManagementSettings();
+            if (d != 0 || !(bool)m["MinimapEnabled"]) return NotFound();   // v1: the overworld only
+            var world = MinimapWorld();
+            if (world == null) return NotFound();
+            var snap = MinecraftServerPanel.Minimap.SnapshotManager.SnapshotDir(MinimapWorldDir(world));
+            var key = World3DAtlasKey((string)m["World3DPackPath"], World3DAtlasRun());
+            var r = world3dArea.Get(snap, key, k => MinecraftServerPanel.World3D.AtlasInfo.Load(Path.Combine(Path.Combine(World3DDir, "atlas"), k)), sx, sz, y1, depth, DateTime.UtcNow);
+            if (r.Code == 404) return NotFound();
+            if (r.Code == 429)
+            {
+                var busy = TextResponse(429, T("Çok fazla istek; biraz sonra yeniden deneyin.", "Too many requests; try again shortly."));
+                busy.ExtraHeaders.Add("Retry-After: 2");
+                return busy;
+            }
+            if (r.Code == 503)
+            {
+                var wait = TextResponse(503, T("Harita verisi şu an güncelleniyor; birkaç saniye sonra yeniden deneyin.", "The map data is being updated; try again in a few seconds."));
+                wait.ExtraHeaders.Add("Retry-After: 5");
+                return wait;
+            }
+            if (r.Code != 200)
+            {
+                LogError(T("3B görünüm alanı okunamadı: ", "The 3D view area could not be read: ") + r.Error);
+                return TextResponse(500, T("Alan okunamadı.", "The area could not be read."));
+            }
+            var y = new Response();
+            y.ContentType = "application/octet-stream";
+            string accept;
+            if (i.Headers.TryGetValue("Accept-Encoding", out accept) && Regex.IsMatch(accept, "(^|[ ,])gzip\\b", RegexOptions.IgnoreCase) && !Regex.IsMatch(accept, "gzip\\s*;\\s*q=0(\\.0*)?\\s*($|,)", RegexOptions.IgnoreCase))
+            {
+                y.Data = r.Gzip;
+                y.ExtraHeaders.Add("Content-Encoding: gzip");
+            }
+            else y.Data = MinecraftServerPanel.World3D.AreaFormat.Gunzip(r.Gzip);
+            y.ExtraHeaders.Add("Vary: Accept-Encoding");
+            if (g == r.Generation && (a ?? "") == (key ?? "")) y.CacheControl = MinimapTileCache;
             return y;
         }
 
@@ -1818,6 +1881,7 @@ namespace ServerPanel
                 case 405: return "Method Not Allowed";
                 case 429: return "Too Many Requests";
                 case 500: return "Internal Server Error";
+                case 503: return "Service Unavailable";
                 default: return "Error";
             }
         }
@@ -1954,6 +2018,7 @@ namespace ServerPanel
                     case "/api/minimap/tile": return MinimapTile(i);
                     case "/api/world3d": return JsonResponse(GetWorld3D(i.IsLocal));
                     case "/api/world3d/atlas": return World3DAtlas(i);
+                    case "/api/world3d/area": return World3DArea(i);
                 }
                 return NotFound();
             }

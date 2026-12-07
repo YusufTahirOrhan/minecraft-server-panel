@@ -653,7 +653,11 @@ namespace MinecraftServerPanel.Minimap
         public readonly List<FileMeta> Tables = new List<FileMeta>();
         public readonly List<string> Logs = new List<string>();
         readonly List<TableReader> readers = new List<TableReader>();
+        readonly Dictionary<ulong, TableReader> reused = new Dictionary<ulong, TableReader>();
         readonly MemTable mem = new MemTable();
+        // true: Entries opens each table once and keeps it open for later calls (a reader kept by the 3D view between requests;
+        // one caller at a time). false: every call opens its own readers (closed by Dispose).
+        public bool ReuseTables;
         readonly string dir;
 
         public DbReader(string dbDir)
@@ -750,11 +754,17 @@ namespace MinecraftServerPanel.Minimap
             var byLevel = new SortedDictionary<int, List<TableReader>>();
             foreach (var f in Tables)
             {
-                var path = TablePath(f.Number);
-                if (!File.Exists(path)) { Stats.MissingTables++; Stats.Error("table missing: " + Path.GetFileName(path)); continue; }
-                var t = TableReader.Open(path, Stats);
+                TableReader t;
+                if (!ReuseTables || !reused.TryGetValue(f.Number, out t))
+                {
+                    var path = TablePath(f.Number);
+                    if (!File.Exists(path)) { Stats.MissingTables++; Stats.Error("table missing: " + Path.GetFileName(path)); continue; }
+                    t = TableReader.Open(path, Stats);
+                    if (ReuseTables) reused[f.Number] = t;   // null (unusable) is kept too: not tried again
+                    if (t == null) continue;
+                    readers.Add(t);
+                }
                 if (t == null) continue;
-                readers.Add(t);
                 if (f.Level == 0 || FallbackAllFiles) sources.Add(t.Entries(filter));
                 else
                 {
@@ -787,6 +797,7 @@ namespace MinecraftServerPanel.Minimap
         {
             foreach (var r in readers) r.Dispose();
             readers.Clear();
+            reused.Clear();
         }
     }
 
@@ -1002,6 +1013,16 @@ namespace MinecraftServerPanel.Minimap
         public ushort[] Indices;              // storage 0
         public BlockState[] Palette;          // storage 0
         public readonly List<BlockState[]> OtherPalettes = new List<BlockState[]>();
+        public readonly List<StorageData> Storages = new List<StorageData>();   // every storage as stored (Decode with keepStorages)
+    }
+
+    // One block storage of a subchunk as stored: bits per block, the packed words (little-endian u32, unchanged) and its palette.
+    // Storage 0 holds the blocks, storage 1 (if any) the "liquid" layer (waterlogged blocks).
+    sealed class StorageData
+    {
+        public int Bits;
+        public byte[] Words;
+        public BlockState[] Palette;
     }
 
     static class SubChunkDecoder
@@ -1011,7 +1032,33 @@ namespace MinecraftServerPanel.Minimap
 
         internal static readonly int[] ValidBits = { 0, 1, 2, 3, 4, 5, 6, 8, 16 };
 
-        internal static SubChunk Decode(byte[] v, bool wantIndices)
+        internal static SubChunk Decode(byte[] v, bool wantIndices) { return Decode(v, wantIndices, false); }
+
+        // Number of u32 words of a storage with the given bits per block (0 for bits 0).
+        internal static int WordCount(int bits) { if (bits == 0) return 0; int perWord = 32 / bits; return (4096 + perWord - 1) / perWord; }
+
+        // Palette indices (XZY) of a stored storage; indices outside the palette become 0 (the first entry).
+        internal static ushort[] Unpack(StorageData d)
+        {
+            var indices = new ushort[4096];
+            if (d.Bits == 0) return indices;
+            int perWord = 32 / d.Bits, words = WordCount(d.Bits), count = d.Palette != null ? d.Palette.Length : 1;
+            uint mask = (1u << d.Bits) - 1;
+            int idx = 0;
+            for (int w = 0; w < words && idx < 4096; w++)
+            {
+                uint word = Bin.U32(d.Words, 4 * w);
+                for (int k = 0; k < perWord && idx < 4096; k++)
+                {
+                    var x = (ushort)((word >> (k * d.Bits)) & mask);
+                    indices[idx++] = x < count ? x : (ushort)0;
+                }
+            }
+            return indices;
+        }
+
+        // keepStorages: every storage in palette form is also kept as stored (SubChunk.Storages; the 3D view sends them as they are).
+        internal static SubChunk Decode(byte[] v, bool wantIndices, bool keepStorages)
         {
             var s = new SubChunk();
             if (v.Length < 1) throw new InvalidDataException("empty subchunk");
@@ -1048,6 +1095,8 @@ namespace MinecraftServerPanel.Minimap
                 }
                 if (Array.IndexOf(ValidBits, bits) < 0) throw new InvalidDataException("unsupported bits per block " + bits);
                 ushort[] indices = null;
+                StorageData kept = keepStorages ? new StorageData { Bits = bits, Words = new byte[4 * WordCount(bits)] } : null;
+                if (kept != null && kept.Words.Length > 0 && (long)pos + kept.Words.Length <= end) Buffer.BlockCopy(v, pos, kept.Words, 0, kept.Words.Length);
                 if (bits == 0)
                 {
                     if (i == 0 && wantIndices) indices = new ushort[4096];
@@ -1082,6 +1131,7 @@ namespace MinecraftServerPanel.Minimap
                 if (count < 1 || count > 4096) throw new InvalidDataException("bad palette size " + count);
                 var palette = new BlockState[count];
                 for (int p = 0; p < count; p++) palette[p] = BlockState.FromNbt(LeNbt.ReadRootCompound(v, ref pos, end));
+                if (kept != null) { kept.Palette = palette; s.Storages.Add(kept); }
                 if (i == 0)
                 {
                     s.Palette = palette;
@@ -2656,6 +2706,8 @@ namespace MinecraftServerPanel.Minimap
         public long CopyBytesPerSecond = 8L * 1024 * 1024;
         public bool UseHold = true;        // false (locked-fallback): never ask the host; render only while the server is stopped
         public Action BeforeRecheck;       // tests: runs between the stopped-server copy and its re-check
+        public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
+        public TimeSpan SnapshotMutexWait = TimeSpan.FromSeconds(30);
     }
 
     class SnapshotResult
@@ -2680,6 +2732,9 @@ namespace MinecraftServerPanel.Minimap
     {
         internal const string HostMutexName = @"Local\MinecraftServerPanel.Host";
         internal const string WorkerMutexName = @"Local\MinecraftServerPanel.Minimap";
+        // Held while the snapshot's CURRENT, MANIFEST, logs and the table set change (Take after the pre-copy) and while the
+        // panel's 3D view reads the snapshot, so that a reader never sees a half-updated snapshot.
+        internal const string SnapshotMutexName = @"Local\MinecraftServerPanel.MinimapSnapshot";
         internal const string Command = "__MINIMAP_SNAPSHOT__:";
         static readonly Regex DbFileName = new Regex(@"^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(log|ldb|sst))$", RegexOptions.IgnoreCase);
         static readonly Regex TableFileName = new Regex(@"^[0-9]{1,20}\.(ldb|sst)$", RegexOptions.IgnoreCase);
@@ -2824,18 +2879,27 @@ namespace MinecraftServerPanel.Minimap
             var snap = SnapshotDir(o.OutDir);
             if (!Directory.Exists(o.LiveDb)) { r.Skipped = "world database not found"; return r; }
             Directory.CreateDirectory(snap);
-            PreCopyTables(o, snap, r);
+            PreCopyTables(o, snap, r);   // only adds tables that no MANIFEST of the snapshot names yet: no lock needed
+            using (var guard = SnapshotLock.Acquire(o.SnapshotMutex, o.SnapshotMutexWait))
+            {
+                if (guard == null) { r.Skipped = "the snapshot is being read"; return r; }
+                TakeLocked(o, snap, r);
+            }
+            return r;
+        }
+
+        static void TakeLocked(SnapshotOptions o, string snap, SnapshotResult r)
+        {
             if (MutexExists(o.HostMutex))
             {
                 var status = HostStatus(o.StatusFile);
-                if (status != "running") { r.Skipped = "server " + (status ?? "state unknown"); return r; }
-                if (!o.UseHold) { r.Skipped = "server running (the map refreshes only while it is stopped)"; return r; }
+                if (status != "running") { r.Skipped = "server " + (status ?? "state unknown"); return; }
+                if (!o.UseHold) { r.Skipped = "server running (the map refreshes only while it is stopped)"; return; }
                 TakeWithHold(o, snap, r);
-                return r;
+                return;
             }
-            if (File.Exists(o.StatusFile) || ServerProcessRunning(o.ServerExe)) { r.Skipped = "server state unclear"; return r; }
+            if (File.Exists(o.StatusFile) || ServerProcessRunning(o.ServerExe)) { r.Skipped = "server state unclear"; return; }
             TakeStopped(o, snap, r);
-            return r;
         }
 
         static void TakeStopped(SnapshotOptions o, string snap, SnapshotResult r)
@@ -2933,6 +2997,28 @@ namespace MinecraftServerPanel.Minimap
         }
     }
 
+    // A named mutex held by this thread (Acquire: null if it was not free within the wait). An abandoned mutex counts as acquired.
+    sealed class SnapshotLock : IDisposable
+    {
+        System.Threading.Mutex mutex;
+
+        internal static SnapshotLock Acquire(string name, TimeSpan wait)
+        {
+            var m = new System.Threading.Mutex(false, name);
+            bool got;
+            try { got = m.WaitOne(wait); }
+            catch (System.Threading.AbandonedMutexException) { got = true; }
+            if (!got) { m.Dispose(); return null; }
+            return new SnapshotLock { mutex = m };
+        }
+
+        public void Dispose()
+        {
+            if (mutex == null) return;
+            try { mutex.ReleaseMutex(); } finally { mutex.Dispose(); mutex = null; }
+        }
+    }
+
     class PanelWorkerOptions
     {
         public string AppDir;              // <install>\app (the layout: ..\bedrock\worlds, app\commands, app\minimap)
@@ -2944,6 +3030,7 @@ namespace MinecraftServerPanel.Minimap
         public long CopyBytesPerSecond = 8L * 1024 * 1024;
         public bool Background = true;     // background process mode + lowest thread priority + duty cycle
         public Action BeforeRecheck;
+        public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
     }
 
     // ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--force]: one refresh started by the panel
@@ -3040,7 +3127,8 @@ namespace MinecraftServerPanel.Minimap
                 ReadyTimeout = o.ReadyTimeout,
                 CopyBytesPerSecond = o.CopyBytesPerSecond,
                 UseHold = !locked,
-                BeforeRecheck = o.BeforeRecheck
+                BeforeRecheck = o.BeforeRecheck,
+                SnapshotMutex = o.SnapshotMutex
             });
             if (snap.HoldMs > 0) run["holdMs"] = snap.HoldMs.ToString(CultureInfo.InvariantCulture);
             if (snap.Mode == "hold") run.Remove("locked");
