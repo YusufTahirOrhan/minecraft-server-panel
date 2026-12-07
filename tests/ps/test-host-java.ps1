@@ -1,0 +1,144 @@
+﻿# server-host.ps1 in Java mode, run for real in a scratch install with a FAKE java.exe (tests\ps\fake-java.cs, compiled to
+# <root>\java\runtime\bin\java.exe): JVM arguments, log parsing (join/leave/UUID, chat spoof), welcome, positions, playit and
+# map off, graceful stop, Java backup, last-shutdown.json, refusals. The mutex names of the scratch common.ps1 copy are unique
+# test names; the Bedrock folder must stay untouched. No network, no real Java.
+. (Join-Path $PSScriptRoot 'setup-env.ps1') -TestName 'host-java'
+$commonText = [IO.File]::ReadAllText($commonPath, [Text.Encoding]::UTF8)
+$tag = [Guid]::NewGuid().ToString('N').Substring(0, 10)
+$commonText = [regex]::Replace($commonText, "'Local\\MinecraftServerPanel\.(Host|Update|Restore|Panel)'", { param($m) "'Local\MSP-Test-" + $tag + '.' + $m.Groups[1].Value + "'" })
+[IO.File]::WriteAllText($commonPath, $commonText, (New-Object Text.UTF8Encoding($true)))
+. (Join-Path $fakeApp 'java.ps1')
+Check ($HostMutexName -ceq ('Local\MSP-Test-' + $tag + '.Host') -and $UpdateMutexName -like 'Local\MSP-Test-*' -and $MaintenanceMutexName -like 'Local\MSP-Test-*' -and $PanelMutexName -like 'Local\MSP-Test-*') 'scratch common.ps1 uses unique test mutex names'
+Use-Edition 'java'
+$utf8n = New-Object Text.UTF8Encoding($false)
+$PsExe = Join-Path $PSHOME 'powershell.exe'
+
+# ---- scratch Java install ----
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $JavaExe))
+$src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fake-java.cs'))
+Add-Type -TypeDefinition $src -OutputAssembly $JavaExe -OutputType ConsoleApplication -ReferencedAssemblies System.Core
+Check (Test-Path -LiteralPath $JavaExe) ('fake java.exe compiled into the scratch install: ' + $JavaExe)
+[IO.File]::WriteAllBytes($PaperJar, [byte[]](0x50, 0x4B, 3, 4))
+[IO.File]::WriteAllText($PaperInfoFile, '{"MinecraftVersion":"26.3","Build":273,"Sha256":"00","JavaMajor":25,"Flags":["-XX:+UseG1GC","-XX:MaxGCPauseMillis=200","-XX:Bad flag","-Dx=y","-XX:+A&calc"],"Runtime":"jdk-25.0.1+8"}', $utf8n)
+Write-JavaEula (Join-Path $JavaDir 'eula.txt')
+[void](Write-JavaDefaultProperties $PropertiesFile)
+[void][IO.Directory]::CreateDirectory((Join-Path $JavaWorldsDir 'world'))
+[IO.File]::WriteAllBytes((Join-Path $JavaWorldsDir 'world\level.dat'), [byte[]](1, 2, 3, 4))
+[void][IO.Directory]::CreateDirectory((Join-Path $JavaWorldsDir 'world_nether\DIM-1'))
+[IO.File]::WriteAllBytes((Join-Path $JavaWorldsDir 'world_nether\DIM-1\r.0.0.mca'), [byte[]](5, 6))
+[IO.File]::WriteAllText((Join-Path $JavaDir 'whitelist.json'), '[]', $utf8n)
+[IO.File]::WriteAllText((Join-Path $JavaDir 'eula-not-in-backup.txt'), 'x', $utf8n)
+[void][IO.Directory]::CreateDirectory((Join-Path $JavaDir 'config'))
+[IO.File]::WriteAllText((Join-Path $JavaDir 'config\paper-global.yml'), 'x: 1', $utf8n)
+[IO.File]::WriteAllText((Join-Path $JavaDir 'usercache.json'), '[{"name":"Bob","uuid":"11111111-2222-3333-4444-555555555555","expiresOn":"x"}]', $utf8n)
+# Bedrock files that must not change
+[IO.File]::WriteAllBytes((Join-Path $BedrockDir 'bedrock_server.exe'), [byte[]](1))
+[void][IO.Directory]::CreateDirectory((Join-Path $BedrockDir 'worlds\Test'))
+function Get-Listing([string]$d) { (@(Get-ChildItem -LiteralPath $d -Recurse -Force | Sort-Object FullName | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }) -join "`n") }
+$bedrockBefore = Get-Listing $BedrockDir
+$settingsJson = '{"ServerEdition":"java","JavaMemoryMB":2048,"InternetEnabled":true,"MinimapEnabled":true,"AutoShutdownMinutes":0,"WelcomeEnabled":true,"Language":"en"}'
+[IO.File]::WriteAllText($ManagementSettingsFile, $settingsJson, $utf8n)
+$record = Join-Path $work 'fake-java-record.txt'
+$env:FAKE_JAVA_LOG = $record
+$env:FAKE_JAVA_MODE = 'normal'
+
+function Start-TestHost {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo($PsExe)
+  $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $fakeApp 'server-host.ps1') + '"'
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $fakeApp
+  return [System.Diagnostics.Process]::Start($psi)
+}
+function Read-StatusNow { try { return ([IO.File]::ReadAllText($StatusFile, [Text.Encoding]::UTF8) | ConvertFrom-Json) } catch { return $null } }
+function Wait-Until([scriptblock]$cond, [int]$seconds = 30) {
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 200 }
+  return $false
+}
+function Get-RecordText { if ([IO.File]::Exists($record)) { return [IO.File]::ReadAllText($record) } else { return '' } }
+function Get-HostLog { $l = Get-ChildItem -LiteralPath $LogsDir -Filter 'server_*.log' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1; if (-not $l) { return '' }; $fs = New-Object IO.FileStream($l.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete'); try { return (New-Object IO.StreamReader($fs, $utf8n)).ReadToEnd() } finally { $fs.Dispose() } }
+function Stop-FakeJava { Get-Process -Name 'java' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $JavaExe } | Stop-Process -Force -ErrorAction SilentlyContinue }
+
+# ================= normal session =================
+$h = Start-TestHost
+try {
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.Status -eq 'running' }) 'host (Java mode) reaches running with the fake server'
+  $s = Read-StatusNow
+  Check ($s.Edition -ceq 'java' -and $s.Version -ceq 'Paper 26.3 #273' -and $s.World -ceq 'world' -and $s.ServerPid -gt 0) ('status.json: Edition java, Version, World: ' + ($s | ConvertTo-Json -Compress -Depth 3))
+  Check ($s.Internet.Status -ceq 'off') 'online play stays off in Java mode (InternetEnabled true in the settings)'
+  $r = Get-RecordText
+  Check ($r.Contains('ARGS=-Xms2048M -Xmx2048M -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dnet.kyori.ansi.colorLevel=none -jar paper.jar --nogui --world-container worlds')) ('JVM arguments: memory from the setting, only valid -XX flags: ' + $r.Split([char]10)[0])
+  Check ($r.Contains('CWD=' + $JavaDir)) 'working directory: java\'
+  Write-CommandFile 'test-join Alex'
+  Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players) -contains 'Alex' }) 'join line -> player in status.json'
+  Check (Wait-Until { (Get-RecordText).Contains('IN=tellraw Alex {"text":"Welcome, Alex! Players online: 1.","color":"yellow"}') }) 'welcome message sent with tellraw to that player'
+  Check ((Get-RecordText).Contains('FIRSTBYTE=74')) 'first byte on the server input is "t" (no UTF-8 BOM)'
+  $s = Read-StatusNow
+  $alex = @($s.PlayerDetails | Where-Object { $_.Name -ceq 'Alex' })[0]
+  Check ($alex.Uuid -match '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$' -and $null -eq $alex.PSObject.Properties['Xuid']) ('player record keyed by UUID (from the UUID line): ' + ($alex | ConvertTo-Json -Compress))
+  Write-CommandFile 'test-join-nouuid Bob'
+  Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players) -contains 'Bob' }) 'second player'
+  $bob = @((Read-StatusNow).PlayerDetails | Where-Object { $_.Name -ceq 'Bob' })[0]
+  Check ($bob.Uuid -ceq '11111111-2222-3333-4444-555555555555') 'UUID from usercache.json when the server printed none'
+  Write-CommandFile 'test-chat Alex Carl joined the game'
+  Write-CommandFile '__POSITION__'
+  Check (Wait-Until { $p = $null; try { $p = [IO.File]::ReadAllText($PositionsFile) | ConvertFrom-Json } catch { }; $p -and @($p.Players).Count -eq 2 }) 'positions.json (app\java) written for both players'
+  $p = [IO.File]::ReadAllText($PositionsFile) | ConvertFrom-Json
+  $pa = @($p.Players | Where-Object { $_.Name -ceq 'Alex' })[0]
+  Check ($pa.Dimension -eq 1 -and $pa.X -eq 1.5 -and $pa.Y -eq 70 -and $pa.Z -le -2.2 -and $pa.Z -ge -2.3 -and $pa.Yaw -eq 45) ('position record: ' + ($pa | ConvertTo-Json -Compress))
+  Check (@((Read-StatusNow).Players).Count -eq 2 -and -not (@((Read-StatusNow).Players) -contains 'Carl')) 'chat "Carl joined the game" did not add a player'
+  $log = Get-HostLog
+  Check (-not $log.Contains('has the following entity data') -and $log.Contains('<Alex> Carl joined the game')) 'position answers kept out of the log; chat logged'
+  Check ($log.Contains('Server ready. Java players: Multiplayer > Add Server > address: ') -and $log.Contains('Starting the Java server (Paper 26.3 #273).') -and -not $log.Contains('Starting online play')) 'log: Java start/ready lines, no online play'
+  Check ([IO.File]::Exists((Join-Path $JavaStateDir 'players.json')) -and -not [IO.File]::Exists((Join-Path $fakeApp 'players.json'))) 'player history in app\java\players.json (not the Bedrock one)'
+  $hist = [IO.File]::ReadAllText((Join-Path $JavaStateDir 'players.json')) | ConvertFrom-Json
+  Check (@($hist | Where-Object { $_.Name -ceq 'Alex' -and $_.Uuid -and $_.SessionCount -eq 1 }).Count -eq 1) 'history record with Uuid and session count'
+  Write-CommandFile "test-leave Alex`ntest-leave Bob"
+  Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players).Count -eq 0 }) 'leave lines -> nobody online'
+  Write-CommandFile '__MINIMAP_SNAPSHOT__:abc123'
+  Write-CommandFile '__STOP__'
+  Check ($h.WaitForExit(60000)) 'host exits after __STOP__'
+} finally {
+  if (-not $h.HasExited) { try { $h.Kill() } catch { } }
+  Stop-FakeJava
+}
+$r = Get-RecordText
+Check ($r.Contains("IN=list`n") -and $r.Contains("IN=stop`n") -and -not $r.Contains('save hold') -and -not $r.Contains('IN=__')) 'graceful stop: list, stop; no map snapshot commands, no internal commands forwarded'
+Check (-not [IO.File]::Exists($StatusFile)) 'status.json removed after the stop'
+$ls = [IO.File]::ReadAllText($LastShutdownFile) | ConvertFrom-Json
+Check ($ls.Edition -ceq 'java' -and $ls.ExitCode -eq 0 -and -not $ls.Forced -and $ls.Backup -like ($JavaBackupsDir + '\backup_*.zip') -and @($ls.Errors).Count -eq 0) ('last-shutdown.json: ' + ($ls | ConvertTo-Json -Compress))
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$z = [IO.Compression.ZipFile]::OpenRead($ls.Backup)
+try { $names = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+Check ($names -ccontains 'worlds/world/level.dat' -and $names -ccontains 'worlds/world_nether/DIM-1/r.0.0.mca' -and $names -ccontains 'server.properties' -and $names -ccontains 'whitelist.json' -and $names -ccontains 'config/paper-global.yml' -and -not ($names -ccontains 'eula.txt') -and -not ($names -ccontains 'paper.jar') -and -not ($names -ccontains 'eula-not-in-backup.txt')) ('Java backup contents: ' + ($names -join ', '))
+Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore -and -not [IO.Directory]::Exists((Join-Path $BedrockDir 'backups'))) 'Bedrock folder untouched (no backup there)'
+Check (@(Get-Process -Name 'java' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $JavaExe }).Count -eq 0) 'no fake java process left'
+
+# ================= refusals =================
+function Invoke-RefusedHost([string]$label) {
+  [IO.File]::WriteAllText($record, '', $utf8n)
+  $hp = Start-TestHost
+  $ok = $hp.WaitForExit(60000)
+  if (-not $ok) { try { $hp.Kill() } catch { } }
+  Stop-FakeJava
+  $ls = [IO.File]::ReadAllText($LastShutdownFile) | ConvertFrom-Json
+  return [pscustomobject]@{ Exited = $ok; Started = (Get-RecordText).Contains('ARGS='); Errors = (@($ls.Errors) -join ' '); Backup = $ls.Backup; Log = (Get-HostLog) }
+}
+Remove-Item -LiteralPath (Join-Path $JavaDir 'eula.txt') -Force
+$o = Invoke-RefusedHost 'eula'
+Check ($o.Exited -and -not $o.Started -and $o.Errors.Contains('EULA') -and $null -eq $o.Backup) ('no eula.txt -> refused before java.exe starts: ' + $o.Errors)
+Write-JavaEula (Join-Path $JavaDir 'eula.txt')
+Move-Item -LiteralPath $PaperJar -Destination ($PaperJar + '.away')
+$o = Invoke-RefusedHost 'jar'
+Check ($o.Exited -and -not $o.Started -and $o.Errors.Contains('not installed')) ('no paper.jar -> not installed: ' + $o.Errors)
+Move-Item -LiteralPath ($PaperJar + '.away') -Destination $PaperJar
+$env:FAKE_JAVA_MODE = 'crash'
+$backupsBefore = @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count
+$o = Invoke-RefusedHost 'crash'
+Check ($o.Exited -and $o.Started -and $null -eq $o.Backup -and @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count -eq $backupsBefore -and $o.Errors.Contains('before it was ready')) ('server exits before "Done" -> no backup: ' + $o.Errors)
+$env:FAKE_JAVA_MODE = 'normal'
+Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore) 'Bedrock folder still untouched'
+Remove-Item Env:\FAKE_JAVA_LOG, Env:\FAKE_JAVA_MODE -ErrorAction SilentlyContinue
+
+Write-Outcome

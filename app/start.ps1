@@ -2,9 +2,11 @@
 # Closing this window does NOT stop the server; to stop it, type "stop" or use the "Stop Server" shortcut.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+Use-Edition (Get-ServerEdition)   # Bedrock or Java (Paper): the edition chosen in the panel
 try { $Host.UI.RawUI.WindowTitle = (Get-LocalizedText 'Minecraft Sunucusu' 'Minecraft Server') } catch { }
 
-Write-Host (Get-LocalizedText '=== Minecraft Bedrock Sunucusu ===' '=== Minecraft Bedrock Server ===') -ForegroundColor Green
+if ($Edition -ceq 'java') { Write-Host (Get-LocalizedText '=== Minecraft Java Sunucusu ===' '=== Minecraft Java Server ===') -ForegroundColor Green }
+else { Write-Host (Get-LocalizedText '=== Minecraft Bedrock Sunucusu ===' '=== Minecraft Bedrock Server ===') -ForegroundColor Green }
 Initialize-Folders
 
 $connect = $false
@@ -35,7 +37,8 @@ if (Test-HostRunning) {
   }
   if (-not (Test-Path -LiteralPath $ServerExe)) {
     Write-Host ((Get-LocalizedText 'Sunucu programı bulunamadı: ' 'Server program not found: ') + $ServerExe) -ForegroundColor Red
-    Write-Host (Get-LocalizedText 'Sunucu kurulu değil; Setup.cmd ile kurun.' 'The server is not installed; install it with Setup.cmd.') -ForegroundColor Red
+    if ($Edition -ceq 'java') { Write-Host (Get-LocalizedText 'Java sunucusu kurulu değil; panelde kurun.' 'The Java server is not installed; install it in the panel.') -ForegroundColor Red }
+    else { Write-Host (Get-LocalizedText 'Sunucu kurulu değil; Setup.cmd ile kurun.' 'The server is not installed; install it with Setup.cmd.') -ForegroundColor Red }
     Wait-WindowClose 60
     exit 1
   }

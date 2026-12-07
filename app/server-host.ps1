@@ -1,4 +1,5 @@
-﻿# Management process that runs the Minecraft Bedrock server in the background (without a window).
+﻿# Management process that runs the Minecraft server in the background (without a window): the Bedrock Dedicated Server, or the
+# Java Edition server (Paper) when the ServerEdition setting is 'java' (read once at start; see java.ps1 for the Java specifics).
 # Started by the "Start Server" shortcut; you do not need to run it by hand.
 #  - Keeps the computer from going to sleep while the server is running (always).
 #  - If ChangePowerPlan is on in the management settings, switches the power plan to High performance and keeps the
@@ -20,6 +21,8 @@
 #    sends 'stop' to the server (the world is saved).
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+# The edition (ServerEdition setting: Bedrock or Java/Paper) is read once at start; every server path points at its files.
+Use-Edition (Get-ServerEdition)
 
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, $HostMutexName, [ref]$created)
@@ -29,6 +32,19 @@ if (-not $created) { $mutex.Dispose(); exit 3 }
 $script:internetLoaded = $false
 $script:internetLoadError = $null
 try { . (Join-Path $PSScriptRoot 'internet.ps1'); $script:internetLoaded = $true } catch { $script:internetLoadError = $_.Exception.Message }
+# Java Edition helpers (log parsers, command builders, JVM arguments). In Java mode online play (playit) and the world map are off.
+$script:javaMode = $false
+$script:javaLoadError = $null
+$script:playerIdKey = 'Xuid'           # key of a player record: Bedrock xuid, Java UUID ('Uuid')
+$script:javaUuids = @{}                # Java: name -> UUID from the server's "UUID of player" line, until the player joins
+$script:javaPositionData = @{}         # Java: name -> @{ Pos; Dim; Rot } while a position request is answered
+$script:paperInfo = $null              # Java: paper.json (installed Paper version, recommended flags)
+$script:serverVersion = $null          # version shown in status.json
+if ($Edition -ceq 'java') {
+  $script:javaMode = $true
+  $script:playerIdKey = 'Uuid'
+  try { . (Join-Path $PSScriptRoot 'java.ps1') } catch { $script:javaLoadError = $_.Exception.Message }
+}
 
 $script:writer = $null
 function Write-Log([string]$m) {
@@ -99,11 +115,14 @@ function Read-PlayerHistory {
   try {
     $data = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($PlayersFile, [Text.Encoding]::UTF8))
     foreach ($o in $data) {
-      if ($o -and $o.Xuid) {
-        $script:history[[string]$o.Xuid] = [ordered]@{
-          Name = [string]$o.Name; Xuid = [string]$o.Xuid; FirstJoin = $o.FirstJoin; LastJoin = $o.LastJoin
-          LastLeave = $o.LastLeave; TotalMinutes = [double]$o.TotalMinutes; SessionCount = [int]$o.SessionCount
-        }
+      $id = $null
+      if ($o) { $id = [string]$o.($script:playerIdKey) }
+      if ($id) {
+        $k = [ordered]@{ Name = [string]$o.Name }
+        $k[$script:playerIdKey] = $id
+        $k.FirstJoin = $o.FirstJoin; $k.LastJoin = $o.LastJoin
+        $k.LastLeave = $o.LastLeave; $k.TotalMinutes = [double]$o.TotalMinutes; $k.SessionCount = [int]$o.SessionCount
+        $script:history[$id] = $k
       }
     }
   } catch { Write-Log ((Get-LocalizedText 'WARNING: oyuncu geçmişi okunamadı: ' 'WARNING: could not read the player history: ') + $_.Exception.Message) }
@@ -197,6 +216,7 @@ function Update-ManagementSettings {
   $script:settingTime = Get-Date
   $new = Get-ManagementSettings -Strict
   if ($null -eq $new) { return }   # the file could not be read right now (the panel is writing it): keep the old settings, retry in 5 s
+  if ($script:javaMode) { $new.InternetEnabled = $false; $new.MinimapEnabled = $false }   # Bedrock-only features
   if ($new.AutoShutdownMinutes -ne $script:settings.AutoShutdownMinutes) { Write-Log ((Get-LocalizedText 'Otomatik kapanma ayarı değişti. ' 'Automatic shutdown setting changed. ') + (Get-AutoShutdownDescription $new.AutoShutdownMinutes)) }
   if ($new.WelcomeEnabled -ne $script:settings.WelcomeEnabled) {
     if ($new.WelcomeEnabled) { Write-Log (Get-LocalizedText 'Hoş geldin mesajı açıldı.' 'Welcome message turned on.') } else { Write-Log (Get-LocalizedText 'Hoş geldin mesajı kapatıldı.' 'Welcome message turned off.') }
@@ -228,11 +248,16 @@ function Write-StatusPlayers {
 function Set-PlayerJoined([string]$name, [string]$xuid) {
   $now = (Get-Date).ToString('s')
   $script:idleSince = $null
-  $playerDetails[$name] = [ordered]@{ Name = $name; Xuid = $xuid; Joined = $now }
+  $d = [ordered]@{ Name = $name }
+  $d[$script:playerIdKey] = $xuid   # Bedrock: Xuid; Java: Uuid
+  $d.Joined = $now
+  $playerDetails[$name] = $d
   if ($xuid) {
     $k = $script:history[$xuid]
     if (-not $k) {
-      $k = [ordered]@{ Name = $name; Xuid = $xuid; FirstJoin = $now; LastJoin = $now; LastLeave = $null; TotalMinutes = 0.0; SessionCount = 0 }
+      $k = [ordered]@{ Name = $name }
+      $k[$script:playerIdKey] = $xuid
+      $k.FirstJoin = $now; $k.LastJoin = $now; $k.LastLeave = $null; $k.TotalMinutes = 0.0; $k.SessionCount = 0
       $script:history[$xuid] = $k
     }
     $k.Name = $name; $k.LastJoin = $now; $k.SessionCount = [int]$k.SessionCount + 1
@@ -243,8 +268,10 @@ function Set-PlayerJoined([string]$name, [string]$xuid) {
 
 function Set-PlayerLeft([string]$name) {
   $d = $playerDetails[$name]
-  if ($d -and $d.Xuid -and $script:history[$d.Xuid]) {
-    $k = $script:history[$d.Xuid]
+  $id = $null
+  if ($d) { $id = [string]$d[$script:playerIdKey] }
+  if ($id -and $script:history[$id]) {
+    $k = $script:history[$id]
     $now = Get-Date
     $k.TotalMinutes = [math]::Round([double]$k.TotalMinutes + ($now - [datetime]$d.Joined).TotalMinutes, 1)
     $k.LastLeave = $now.ToString('s')
@@ -265,6 +292,7 @@ function Write-Positions($list) {
 }
 
 function Request-Positions {
+  if ($script:javaMode) { Request-JavaPositions; return }
   $now = Get-Date
   if ($script:positionQueue.Count -gt 0 -and ($now - $script:positionQueue.Peek().Time).TotalSeconds -gt 5) {
     $script:positionQueue.Clear(); $script:positionBuffer = $null
@@ -303,6 +331,7 @@ function Complete-Positions {
 
 # If a server output line is a position answer, catches it and returns $true (these lines are not logged).
 function Receive-PositionLine([string]$s) {
+  if ($script:javaMode) { return (Receive-JavaPositionLine $s) }
   if ($null -ne $script:positionBuffer) {
     [void]$script:positionBuffer.AppendLine($s)
     $script:positionDepth += Get-BracketBalance $s
@@ -325,6 +354,44 @@ function Receive-PositionLine([string]$s) {
     return $true
   }
   return $false
+}
+
+# Java: three "data get entity <name> Pos|Dimension|Rotation" commands per player; each answer (or "No entity was found")
+# takes the next expected answer from the queue, in order. The answers are caught without being logged.
+function Request-JavaPositions {
+  $now = Get-Date
+  if ($script:positionQueue.Count -gt 0 -and ($now - $script:positionQueue.Peek().Time).TotalSeconds -gt 5) { $script:positionQueue.Clear() }
+  if ($script:positionQueue.Count -gt 0) { return }
+  $script:positionResults.Clear()
+  $script:javaPositionData = @{}
+  foreach ($name in @($playerDetails.Keys)) {
+    $commands = Get-JavaPositionCommands $name
+    if (-not $commands) { continue }
+    $script:javaPositionData[$name] = @{ Pos = $null; Dim = $null; Rot = $null }
+    foreach ($f in 'Pos', 'Dim', 'Rot') { $script:positionQueue.Enqueue(@{ Name = $name; Field = $f; Time = $now }) }
+    foreach ($c in $commands) { Send-ServerInputRaw $c }
+  }
+  if ($script:positionQueue.Count -eq 0) { Write-Positions @() }
+}
+
+function Receive-JavaPositionLine([string]$s) {
+  if ($script:positionQueue.Count -eq 0) { return $false }
+  $d = Get-JavaEntityData $s
+  if (-not $d -and -not (Test-JavaNoEntity $s)) { return $false }
+  $r = $script:positionQueue.Dequeue()
+  $k = $script:javaPositionData[$r.Name]
+  if ($d -and $k -and $d.Name -ceq $r.Name) {
+    if ($r.Field -eq 'Dim') { $k.Dim = $d.Text } else { $k[$r.Field] = $d.Numbers }
+  }
+  if ($script:positionQueue.Count -eq 0) {
+    foreach ($name in @($script:javaPositionData.Keys | Sort-Object)) {
+      $k = $script:javaPositionData[$name]
+      $p = New-JavaPositionRecord $name $k.Pos ([string]$k.Dim) $k.Rot
+      if ($p) { $script:positionResults.Add($p) }
+    }
+    Write-Positions $script:positionResults
+  }
+  return $true
 }
 
 # --- Map snapshot (the panel's map worker asks with "__MINIMAP_SNAPSHOT__:<id>") ---
@@ -440,7 +507,7 @@ function Write-MinimapResult($m) {
 
 # Why a snapshot cannot start now ($null: it can).
 function Get-MinimapRefusal([datetime]$now) {
-  if (-not $script:settings.MinimapEnabled) { return 'disabled' }
+  if ($script:javaMode -or -not $script:settings.MinimapEnabled) { return 'disabled' }   # no world map for the Java server
   if ($shutdown) { return 'stopping' }
   if ([string]$status.Status -ne 'running') { return 'not running' }
   if (-not $status.World) { return 'no world' }
@@ -576,7 +643,17 @@ function Register-ConsoleCommand([string]$line, [datetime]$now) {
 }
 
 # Texts sent to the game are inside JSON: ConvertTo-JsonEscaped (common.ps1) escapes non-ASCII characters as \uXXXX.
-function Send-Announcement([string]$text) { Send-ServerInput ('tellraw @a {"rawtext":[{"text":"' + (ConvertTo-JsonEscaped $text) + '"}]}') }
+function Send-Announcement([string]$text) {
+  if ($script:javaMode) {
+    # Java: colour from the leading legacy code (red for the last seconds, otherwise yellow); the codes themselves are removed.
+    $color = 'yellow'
+    if ($text.StartsWith([string][char]0xA7 + 'c')) { $color = 'red' }
+    $c = Get-JavaTellrawCommand '@a' $text $color
+    if ($c) { Send-ServerInput $c }
+    return
+  }
+  Send-ServerInput ('tellraw @a {"rawtext":[{"text":"' + (ConvertTo-JsonEscaped $text) + '"}]}')
+}
 
 # --- Welcome message ---
 # Gets the player name from a "Player Spawned: <name> xuid: ..." line (the name can contain spaces); $null if not such a line.
@@ -600,7 +677,8 @@ function Send-Welcome([string]$name) {
   if (-not $name -or $script:matched.Contains($name)) { return }   # once per session
   $count = $playerDetails.Count
   if (-not $playerDetails.Contains($name)) { $count++ }
-  $command = Get-WelcomeCommand $name $count $script:settings
+  if ($script:javaMode) { $command = Get-JavaWelcomeCommand $name $count $script:settings }
+  else { $command = Get-WelcomeCommand $name $count $script:settings }
   if (-not $command) { return }
   try {
     Send-ServerInputRaw $command   # the JSON is not logged
@@ -1250,14 +1328,11 @@ function Reset-InternetRetry {
 }
 
 function Receive-ServerLine([string]$s) {
+  if ($script:javaMode) { Receive-JavaServerLine $s; return }
   if ($s -match 'Server started\.') {
     # If a shutdown was requested while loading: the status stays 'stopping', online play is not started.
     if ($shutdown) { Write-Log (Get-LocalizedText 'Sunucu hazır oldu ama kapanış sürüyor; internetten katılım başlatılmadı.' 'The server became ready, but it is shutting down; online play was not started.'); return }
-    $status.Status = 'running'
-    $status.Ready = (Get-Date).ToString('s')
-    $script:idleSince = Get-Date
-    [void](Update-AutoShutdownFields)
-    Write-Status $status
+    Set-ServerReady
     $ip = (Get-LocalIPs) -join ', '
     Write-Log ((Get-LocalizedText 'Sunucu hazır. Telefonlardan: Oyna > Arkadaşlar > LAN Oyunları; ya da Sunucular > Sunucu Ekle: ' 'Server ready. On phones: Play > Friends > LAN Games; or Servers > Add Server: ') + $ip + (Get-LocalizedText ', bağlantı noktası 19132.' ', port 19132.'))
     if ($script:settings.InternetEnabled) { Start-Internet }
@@ -1269,6 +1344,41 @@ function Receive-ServerLine([string]$s) {
     Send-Welcome (Get-SpawnedPlayer $s)
   } elseif ($s -match 'There are (\d+)/(\d+) players online') {
     $script:listResult = [int]$Matches[1]
+  }
+}
+
+# The server is ready: status 'running', the idle time counts from now.
+function Set-ServerReady {
+  $status.Status = 'running'
+  $status.Ready = (Get-Date).ToString('s')
+  $script:idleSince = Get-Date
+  [void](Update-AutoShutdownFields)
+  Write-Status $status
+}
+
+# Java (Paper) output line: ready, UUID, join, leave and list answers (java.ps1 Get-JavaLogEvent; chat cannot fake them).
+function Receive-JavaServerLine([string]$s) {
+  $e = Get-JavaLogEvent $s
+  if (-not $e) { return }
+  switch ($e.Kind) {
+    'ready' {
+      if ($shutdown) { Write-Log (Get-LocalizedText 'Sunucu hazır oldu ama kapanış sürüyor.' 'The server became ready, but it is shutting down.'); return }
+      Set-ServerReady
+      $port = Read-ServerProperty 'server-port'
+      if (-not $port) { $port = [string]$JavaServerPort }
+      $addresses = @(Get-LocalIPs | ForEach-Object { $_ + ':' + $port })
+      Write-Log ((Get-LocalizedText 'Sunucu hazır. Java oyuncuları: Çok Oyunculu > Sunucu Ekle > adres: ' 'Server ready. Java players: Multiplayer > Add Server > address: ') + ($addresses -join ', '))
+    }
+    'uuid' { $script:javaUuids[$e.Name] = $e.Uuid }
+    'join' {
+      $u = [string]$script:javaUuids[$e.Name]
+      if (-not $u) { $u = [string](Read-JavaUserCache (Join-Path $ServerDir 'usercache.json'))[$e.Name] }
+      $script:javaUuids.Remove($e.Name)
+      Set-PlayerJoined $e.Name $u
+      Send-Welcome $e.Name
+    }
+    'leave' { if ($playerDetails.Contains($e.Name)) { Set-PlayerLeft $e.Name } }
+    'list' { $script:listResult = [int]$e.Count }
   }
 }
 
@@ -1362,10 +1472,25 @@ try {
   $fs = New-Object System.IO.FileStream($logPath, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]'ReadWrite, Delete')
   $script:writer = New-Object System.IO.StreamWriter($fs, $utf8)
   $script:writer.AutoFlush = $true
+  if ($script:javaMode) {
+    if ($script:javaLoadError) { throw ((Get-LocalizedText 'java.ps1 yüklenemedi: ' 'Could not load java.ps1: ') + $script:javaLoadError) }
+    if (-not (Test-Path -LiteralPath $ServerExe) -or -not (Test-Path -LiteralPath $PaperJar)) { throw (Get-LocalizedText 'Java sunucusu kurulu değil (java\paper.jar ya da java\runtime eksik). Panelde Java sunucusunu kurun.' 'The Java server is not installed (java\paper.jar or java\runtime is missing). Install the Java server in the panel.') }
+    if (-not (Test-JavaEula (Join-Path $ServerDir 'eula.txt'))) { throw (Get-LocalizedText 'Minecraft EULA kabul edilmemiş (java\eula.txt). Panelde Java sunucusu kurulurken EULA''yı kabul edin.' 'The Minecraft EULA has not been accepted (java\eula.txt). Accept the EULA in the panel when installing the Java server.') }
+    # Bedrock-only features stay off for the Java server: online play (playit) and the world map.
+    $script:settings.InternetEnabled = $false
+    $script:settings.MinimapEnabled = $false
+    [void][IO.Directory]::CreateDirectory($JavaStateDir)   # app\java: player history and positions of the Java server
+    $script:paperInfo = Read-PaperInfo
+    $script:serverVersion = Get-PaperVersionText $script:paperInfo
+    Write-Log ((Get-LocalizedText 'Java sunucusu başlatılıyor ({0}).' 'Starting the Java server ({0}).') -f $script:serverVersion)
+    if ((Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Yönetim süreci olmadan çalışan bir Java sunucusu (java.exe) var. Önce "Sunucuyu Kapat"ı çalıştırın.' 'A Java server (java.exe) is running without the server manager. Run "Stop Server" first.') }
+  } else {
   if (-not (Test-Path -LiteralPath $ServerExe)) { throw ((Get-LocalizedText 'Sunucu programı bulunamadı: {0}. Sunucu kurulu değil; Setup.cmd ile kurun.' 'Server program not found: {0}. The server is not installed; install it with Setup.cmd.') -f $ServerExe) }
-  Write-Log ((Get-LocalizedText 'Sunucu başlatılıyor (bedrock_server {0}).' 'Starting the server (bedrock_server {0}).') -f (Get-Item -LiteralPath $ServerExe).VersionInfo.FileVersion)
+  $script:serverVersion = (Get-Item -LiteralPath $ServerExe).VersionInfo.FileVersion
+  Write-Log ((Get-LocalizedText 'Sunucu başlatılıyor (bedrock_server {0}).' 'Starting the server (bedrock_server {0}).') -f $script:serverVersion)
 
   if ((Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Yönetim süreci olmadan çalışan bir bedrock_server.exe var. Önce "Sunucuyu Kapat"ı çalıştırın.' 'A bedrock_server.exe is running without the server manager. Run "Stop Server" first.') }
+  }
   if (Test-UpdateRunning) { throw (Get-LocalizedText 'Sunucu şu anda güncelleniyor. Güncelleme bitince yeniden başlatın.' 'The server is being updated right now. Start it again when the update finishes.') }
   if (Test-MaintenanceRunning) { throw (Get-LocalizedText 'Yedekten geri yükleme sürüyor; sunucu başlatılmadı. Geri yükleme bitince yeniden başlatın.' 'A backup is being restored; the server was not started. Start it again when the restore finishes.') }
   # An unfinished restore may have left the selected world in app\restore\previous-<name>-<time>:
@@ -1395,7 +1520,7 @@ try {
     Log              = $logPath
     Start        = (Get-Date).ToString('s')
     Ready            = $null
-    Version            = (Get-Item -LiteralPath $ServerExe).VersionInfo.FileVersion
+    Version            = $script:serverVersion   # bedrock_server's file version, or 'Paper <version> #<build>'
     World            = (Read-ServerProperty 'level-name')
     Players        = @()
     PlayerDetails      = @()
@@ -1475,7 +1600,9 @@ try {
   } catch { Write-Log ((Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
 
   $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)
-  $psi.WorkingDirectory = $ServerDir   # BDS reads server.properties and worlds from its working directory
+  $psi.WorkingDirectory = $ServerDir   # the server reads server.properties and worlds from its working directory
+  # Java: memory from the JavaMemoryMB setting, Paper's recommended -XX flags from paper.json (others dropped), worlds in java\worlds.
+  if ($script:javaMode) { $psi.Arguments = Join-ProcessArguments (Get-JavaArguments ([int]$script:settings.JavaMemoryMB) $script:paperInfo.Flags) }
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
   $psi.RedirectStandardInput = $true
@@ -1501,7 +1628,8 @@ try {
   [void](Update-AutoShutdownFields)
   if ($script:settings.ScheduledStopEnabled) { Write-Log ((Get-ScheduledStopDescription $script:settings) + (Get-LocalizedText ' Sonraki: ' ' Next: ') + $(if ($script:scheduledStopAt) { $script:scheduledStopAt.ToString('yyyy-MM-dd HH:mm') } else { '-' })) }
   Write-Status $status
-  Write-Log ((Get-LocalizedText 'bedrock_server.exe başlatıldı (PID {0}).' 'bedrock_server.exe started (PID {0}).') -f $p.Id)
+  if ($script:javaMode) { Write-Log ((Get-LocalizedText 'Java sunucusu başlatıldı (java.exe, PID {0}, bellek {1} MB).' 'Java server started (java.exe, PID {0}, memory {1} MB).') -f $p.Id, [int]$script:settings.JavaMemoryMB) }
+  else { Write-Log ((Get-LocalizedText 'bedrock_server.exe başlatıldı (PID {0}).' 'bedrock_server.exe started (PID {0}).') -f $p.Id) }
   if ($script:settings.PhoneAccess) { Start-Panel }
 
   $outputTask = $p.StandardOutput.ReadLineAsync()

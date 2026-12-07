@@ -1,0 +1,127 @@
+// FAKE java.exe for the Java Edition tests (own test double; not Java, not Paper). Compiled by the tests into a scratch
+// install as <root>\java\runtime\bin\java.exe. It never opens a network port and only writes the record file named by
+// FAKE_JAVA_LOG.
+//   java.exe ... -Dpaperclip.patchonly=true -jar paper.jar   smoke test of java-update.ps1: exit 0 (FAKE_JAVA_PATCH=fail: exit 3)
+//   java.exe -version                                         prints a version line
+//   java.exe ... -jar paper.jar --nogui ...                   a tiny "server": Paper-like log lines, answers list, data get entity,
+//                                                             stop, and test commands (test-join, test-leave, test-chat, ...)
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading;
+
+public static class FakeJava
+{
+    static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+    static StreamWriter output;
+    static readonly List<string> players = new List<string>();
+
+    static void Record(string s)
+    {
+        var f = Environment.GetEnvironmentVariable("FAKE_JAVA_LOG");
+        if (string.IsNullOrEmpty(f)) return;
+        for (int i = 0; i < 20; i++)
+        {
+            try { File.AppendAllText(f, s + "\n", Utf8); return; } catch (IOException) { Thread.Sleep(20); }
+        }
+    }
+
+    static void Say(string s) { output.WriteLine("[" + DateTime.Now.ToString("HH:mm:ss") + " INFO]: " + s); }
+
+    static string ReadLine(Stream input, ref bool first)
+    {
+        var bytes = new List<byte>();
+        while (true)
+        {
+            int b = input.ReadByte();
+            if (b < 0) return bytes.Count == 0 ? null : Utf8.GetString(bytes.ToArray());
+            if (first)
+            {
+                first = false;
+                Record("FIRSTBYTE=" + b.ToString("X2"));
+            }
+            if (b == 10) return Utf8.GetString(bytes.ToArray()).TrimEnd('\r');
+            bytes.Add((byte)b);
+        }
+    }
+
+    public static int Main(string[] args)
+    {
+        Record("ARGS=" + string.Join(" ", args));
+        Record("CWD=" + Environment.CurrentDirectory);
+        var all = " " + string.Join(" ", args) + " ";
+        if (all.Contains(" -version "))
+        {
+            Console.Error.WriteLine("openjdk version \"25.0.1\" (fake)");
+            return 0;
+        }
+        if (all.Contains(" -Dpaperclip.patchonly=true "))
+        {
+            if (!File.Exists(Path.Combine(Environment.CurrentDirectory, "paper.jar"))) { Record("PATCH=nojar"); return 4; }
+            var mode = Environment.GetEnvironmentVariable("FAKE_JAVA_PATCH") ?? "ok";
+            Record("PATCH=" + mode);
+            if (mode == "fail") return 3;
+            Console.WriteLine("Applying patches (fake)");
+            return 0;
+        }
+        output = new StreamWriter(Console.OpenStandardOutput(), Utf8);
+        output.AutoFlush = true;
+        Say("Starting minecraft server version 26.3 (fake)");
+        if (Environment.GetEnvironmentVariable("FAKE_JAVA_MODE") == "crash") { Say("Fake crash before ready"); return 1; }
+        Say("Preparing level \"world\"");
+        Say("Done (0.512s)! For help, type \"help\"");
+        var input = Console.OpenStandardInput();
+        bool first = true;
+        while (true)
+        {
+            var line = ReadLine(input, ref first);
+            if (line == null) { Record("EOF"); return 2; }
+            Record("IN=" + line);
+            var parts = line.Split(' ');
+            if (line == "stop")
+            {
+                Say("Stopping the server");
+                Say("Saving worlds");
+                return 0;
+            }
+            if (line == "list")
+            {
+                Say("There are " + players.Count + " of a max of 10 players online: " + string.Join(", ", players));
+                continue;
+            }
+            if (parts.Length == 2 && (parts[0] == "test-join" || parts[0] == "test-join-nouuid"))
+            {
+                if (parts[0] == "test-join")
+                {
+                    var md5 = System.Security.Cryptography.MD5.Create();
+                    var h = md5.ComputeHash(Utf8.GetBytes("online:" + parts[1]));
+                    var x = BitConverter.ToString(h).Replace("-", "").ToLowerInvariant();
+                    Say("UUID of player " + parts[1] + " is " + x.Substring(0, 8) + "-" + x.Substring(8, 4) + "-4" + x.Substring(13, 3) + "-a" + x.Substring(17, 3) + "-" + x.Substring(20, 12));
+                }
+                players.Add(parts[1]);
+                Say(parts[1] + " joined the game");
+                continue;
+            }
+            if (parts.Length == 2 && parts[0] == "test-leave")
+            {
+                players.Remove(parts[1]);
+                Say(parts[1] + " left the game");
+                continue;
+            }
+            if (parts.Length >= 3 && parts[0] == "test-chat")
+            {
+                Say("<" + parts[1] + "> " + line.Substring(parts[0].Length + parts[1].Length + 2));
+                continue;
+            }
+            if (parts.Length == 5 && parts[0] == "data" && parts[1] == "get" && parts[2] == "entity")
+            {
+                if (!players.Contains(parts[3])) { Say("No entity was found"); continue; }
+                if (parts[4] == "Pos") Say(parts[3] + " has the following entity data: [1.5d, 70.0d, -2.25d]");
+                else if (parts[4] == "Dimension") Say(parts[3] + " has the following entity data: \"minecraft:the_nether\"");
+                else if (parts[4] == "Rotation") Say(parts[3] + " has the following entity data: [45.0f, 0.0f]");
+                continue;
+            }
+        }
+    }
+}

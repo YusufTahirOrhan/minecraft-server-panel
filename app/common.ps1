@@ -217,9 +217,11 @@ function Get-PowerPlanName([string]$guid) {
 }
 
 function Initialize-Folders {
-  foreach ($k in $CommandsDir, $LogsDir, $BackupsDir) {
+  foreach ($k in $CommandsDir, $LogsDir) {
     if (-not (Test-Path -LiteralPath $k)) { New-Item -ItemType Directory -Path $k -Force | Out-Null }
   }
+  # Java: only inside an existing java\ folder (it is created by the Java setup, never here). Bedrock: always (a fresh install creates bedrock\ this way).
+  if (($Edition -cne 'java' -or (Test-Path -LiteralPath $ServerDir)) -and -not (Test-Path -LiteralPath $BackupsDir)) { New-Item -ItemType Directory -Path $BackupsDir -Force | Out-Null }
 }
 
 function Read-Status {
@@ -665,7 +667,7 @@ function Restore-PowerSettings($status, $counter = $null) {
   return , $result
 }
 
-# Backs up the worlds and the three settings files; the newest $BackupCount backups are kept. -Keep <zip name>: that backup
+# Backs up the worlds and the settings files of the current edition; the newest $BackupCount backups are kept. -Keep <zip name>: that backup
 # (e.g. the one being restored) is not deleted even if its turn comes; until the next backup one more than the limit may remain (Kept is set).
 function New-Backup([string]$Keep) {
   Initialize-Folders
@@ -684,8 +686,14 @@ function New-Backup([string]$Keep) {
         $count++
       }
     }
-    foreach ($n in 'server.properties', 'allowlist.json', 'permissions.json') {
-      $f = Join-Path $BedrockDir $n
+    $names = @('server.properties', 'allowlist.json', 'permissions.json')
+    if ($Edition -ceq 'java') {
+      # Java (Paper): the settings files next to paper.jar and the Paper settings in config\*.yml.
+      $names = @('server.properties', 'whitelist.json', 'ops.json', 'banned-players.json', 'banned-ips.json', 'bukkit.yml', 'spigot.yml')
+      foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $ServerDir 'config') -File -Filter '*.yml' -ErrorAction SilentlyContinue)) { $names += 'config/' + $f.Name }
+    }
+    foreach ($n in $names) {
+      $f = Join-Path $ServerDir $n.Replace('/', '\')
       if (Test-Path -LiteralPath $f) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n, [IO.Compression.CompressionLevel]::Optimal); $count++ }
     }
   } finally { $zip.Dispose() }
