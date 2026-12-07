@@ -344,7 +344,7 @@ $MinimapBds = @{
   Already  = @('The command is already running')                  # 'save hold' while a hold is in place
   NotReady = @('A previous save has not been completed')          # 'save query' while BDS is still saving
   Ready    = @('Data saved. Files are now ready to be copied')    # 'save query' when the files can be copied; the file list follows
-  Resumed  = @('Changes to the level are resumed')                # answer to 'save resume'
+  Resumed  = @('Changes to the level are resumed', 'Changes to the world are resumed')   # answer to 'save resume' (BDS 1.26.66 says "world")
 }
 $MinimapQueryFirstMs = 250         # first 'save query' this long after 'save hold', then every $MinimapQueryEveryMs
 $MinimapQueryEveryMs = 1000

@@ -120,10 +120,12 @@ Check ([IO.File]::ReadAllText((Join-Path $snap 'CURRENT')) -ceq "MANIFEST-000002
 Check ([IO.File]::GetLastWriteTime((Join-Path $snap '000216.ldb')) -eq $old) 'a table the worker already copied (same length) is not copied again'
 Check (@(Get-ChildItem -LiteralPath $snap -Filter '*.tmp').Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $snap 'level.dat'))) 'no temp files; level.dat not copied'
 Check ((Receive-MinimapLine 'Changes to the level are resumed.') -and (Receive-MinimapLine 'Data saved. Files are now ready to be copied.') -and (Receive-MinimapLine $listLine)) 'resume answer and a late query answer swallowed shortly after'
+Check (Receive-MinimapLine '[2026-12-07 21:14:03:512 INFO] Changes to the world are resumed.') 'resume answer as the live BDS 1.26.66.1 prints it ("world", not "level") swallowed too'
 Check (-not (Receive-MinimapLine 'Player disconnected: Ali, xuid: 123')) 'other lines after the resume are logged'
 Check (@(Get-Messages).Count -eq 0) ('nothing written to the log: ' + (Get-Messages -join ' / '))
 $script:minimapSwallowUntil = (Get-Date).AddSeconds(-1)
 Check (-not (Receive-MinimapLine 'Changes to the level are resumed.')) 'after the short window a resume line (e.g. typed by the user) is logged again'
+Check (-not (Receive-MinimapLine 'Changes to the world are resumed.')) 'after the short window the live resume text is logged again'
 
 # ================= ready + list on one line, 60-second gap =================
 $t1 = $t0.AddSeconds(30)
