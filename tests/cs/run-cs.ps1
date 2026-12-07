@@ -1,6 +1,7 @@
 ﻿# Builds ServerPanel.exe from a COPY of the repo's app folder (never in place) inside the test work folder,
 # then runs Probe.exe against k1\app\ServerPanel.exe and ProbeFeatures.exe against k2\app\ServerPanel.exe,
-# and ProbeMinimap.exe (app\src\Minimap.cs compiled with LevelDbFixture.cs; synthetic worlds only).
+# ProbeMinimap.exe (app\src\Minimap.cs compiled with LevelDbFixture.cs; synthetic worlds only) and ProbeWorld3D.exe
+# (app\src\World3D.cs + Minimap.cs; synthetic packs and worlds only).
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'test-paths.ps1')
 $t = $PSScriptRoot
@@ -34,7 +35,7 @@ foreach ($d in (Join-Path $w 'k2'), (Join-Path $w 'k2-work')) { if (Test-Path -L
 [void](New-Item -ItemType Directory -Path $k2)
 Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
 Copy-Item -LiteralPath (Join-Path $b 'app\panel') -Destination $k2 -Recurse   # the page (index.html: map card)
-& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs')
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs')
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
@@ -43,7 +44,13 @@ $second = $LASTEXITCODE
 if ($LASTEXITCODE -ne 0) { throw 'minimap probe compile failed' }
 & (Join-Path $w 'ProbeMinimap.exe') (Join-Path $w 'minimap-work')
 $third = $LASTEXITCODE
-Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third)
+# 3D view (app\src\World3D.cs with Minimap.cs): synthetic packs and worlds only; writes only below world3d-work.
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeWorld3D.cs')
+if ($LASTEXITCODE -ne 0) { throw 'world3d probe compile failed' }
+& (Join-Path $w 'ProbeWorld3D.exe') (Join-Path $w 'world3d-work')
+$fourth = $LASTEXITCODE
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth)
 if ($first -ne 0) { exit $first }
 if ($second -ne 0) { exit $second }
-exit $third
+if ($third -ne 0) { exit $third }
+exit $fourth

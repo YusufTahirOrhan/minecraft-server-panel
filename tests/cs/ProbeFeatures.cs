@@ -55,7 +55,7 @@ static partial class ProbeFeatures
         P.GetField("internetDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-playit"));
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests })
+        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }

@@ -901,6 +901,7 @@ namespace ServerPanel
         static readonly string ServerExe = Path.Combine(BedrockDir, "bedrock_server.exe");
         static readonly string HostScript = Path.Combine(AppDir, "server-host.ps1");
         static readonly string MinimapDir = Path.Combine(AppDir, "minimap");   // world map cache: minimap\<world key>\ (Minimap.cs PanelWorker)
+        static readonly string World3DDir = Path.Combine(AppDir, "world3d");   // 3D view: atlas\<pack key>\ built from the user's own pack (World3D.cs)
         static readonly string CommonScript = Path.Combine(AppDir, "common.ps1");
         static readonly string UpdateScript = Path.Combine(AppDir, "update.ps1");
         static readonly string RestoreScript = Path.Combine(AppDir, "restore.ps1");
@@ -1015,6 +1016,11 @@ namespace ServerPanel
             {
                 MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
                 return MinecraftServerPanel.Minimap.MinimapWorker.Run(args, Console.Out);
+            }
+            if (args.Length > 0 && args[0] == "--world3d-atlas")
+            {
+                MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
+                return MinecraftServerPanel.World3D.World3DTool.Run(args, Console.Out);
             }
             RefreshLanguage();
             bool browser = !args.Contains("--no-browser") && !args.Contains("--tarayici-yok");   // also accept the 2.x flag (old startup shortcuts)
@@ -1399,6 +1405,166 @@ namespace ServerPanel
             var why = MinimapTick(now);
             return JsonResponse(Result(true, why == null ? T("Harita yenileniyor.", "Refreshing the map.")
                 : T("Harita ilk uygun anda yenilenecek.", "The map will be refreshed as soon as possible.")));
+        }
+
+        // ---------------------------------------------------------------- 3D world view
+        // The 3D view reads the world map's snapshot (so it needs the map to be on) and, if the user chose their own copy of the
+        // vanilla resource pack (World3DPackPath, server computer only), draws with its textures. The texture atlas is built by
+        // a separate process (ServerPanel.exe --world3d-atlas, World3D.cs) into app\world3d\atlas\<pack key>\ when the setting
+        // is saved (or the first time the view's status is asked for and no atlas of the pack exists). Nothing of the pack is
+        // ever shipped with the panel; the atlas is served only to this computer and signed-in phones (private cache).
+        const string World3DAtlasMutexName = @"Local\MinecraftServerPanel.World3DAtlas";
+        static readonly object world3dLock = new object();
+        static Process world3dAtlasProcess;
+        static string world3dAtlasTried;                 // pack path the lazy start already tried in this panel run
+        // Starts the atlas builder for a pack; tests replace it. Returns false if the process could not be started.
+        static Func<string, bool> world3dAtlasStarter = StartWorld3DAtlas;
+
+        static bool StartWorld3DAtlas(string pack)
+        {
+            var psi = new ProcessStartInfo(PanelExe, "--world3d-atlas --pack \"" + pack + "\" --out \"" + World3DDir + "\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = AppDir;
+            try
+            {
+                var p = Process.Start(psi);
+                lock (world3dLock)
+                {
+                    if (world3dAtlasProcess != null) world3dAtlasProcess.Dispose();
+                    world3dAtlasProcess = p;
+                }
+                return p != null;
+            }
+            catch (Exception e)
+            {
+                LogError(T("3B görünümün doku atlası hazırlanamadı: " + e.Message, "The 3D view's texture atlas could not be prepared: " + e.Message));
+                return false;
+            }
+        }
+
+        static bool World3DAtlasBuilding()
+        {
+            lock (world3dLock)
+            {
+                if (world3dAtlasProcess != null)
+                {
+                    bool exited;
+                    try { exited = world3dAtlasProcess.HasExited; } catch (InvalidOperationException) { exited = true; }
+                    if (!exited) return true;
+                    world3dAtlasProcess.Dispose();
+                    world3dAtlasProcess = null;
+                }
+            }
+            return MutexExists(World3DAtlasMutexName);
+        }
+
+        // Pack path (World3DPackPath; "" = none): an absolute path on a drive letter, at most 260 characters, no network path, no
+        // "." / ".." / empty parts, no characters Windows does not allow. Whether it exists is checked when saving.
+        internal static bool IsValidPackPath(string s)
+        {
+            if (s == null || s.Length < 3 || s.Length > 260) return false;
+            char d = s[0];
+            if (!((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z')) || s[1] != ':' || s[2] != '\\' || s.Contains("\\\\")) return false;
+            var rest = s.Substring(3).TrimEnd('\\');
+            if (rest.Length > 0)
+                foreach (var part in rest.Split('\\'))
+                {
+                    if (part.Length == 0 || part == "." || part == ".." || part.EndsWith(" ")) return false;
+                    if (part.IndexOfAny("<>:\"/|?*".ToCharArray()) >= 0 || part.Any(ch => ch < 32)) return false;
+                }
+            return true;
+        }
+
+        // The last atlas run (app\world3d\atlas-run.txt) as key=value pairs; empty if none.
+        static Dictionary<string, string> World3DAtlasRun()
+        {
+            var d = new Dictionary<string, string>(StringComparer.Ordinal);
+            var text = ReadText(Path.Combine(World3DDir, "atlas-run.txt"));
+            if (text == null) return d;
+            foreach (var line in text.Split('\n'))
+            {
+                int e = line.IndexOf('=');
+                if (e > 0) d[line.Substring(0, e).Trim()] = line.Substring(e + 1).TrimEnd('\r');
+            }
+            return d;
+        }
+
+        // Key of the usable atlas of the chosen pack (the last run built it from this path and its files are there); null if none.
+        static string World3DAtlasKey(string pack, Dictionary<string, string> run)
+        {
+            string key, path, result;
+            if (string.IsNullOrEmpty(pack) || !run.TryGetValue("result", out result) || result != "ok" || !run.TryGetValue("pack", out path)
+                || !string.Equals(path, pack, StringComparison.OrdinalIgnoreCase) || !run.TryGetValue("key", out key) || !Regex.IsMatch(key, "^[0-9a-f]{12}\\z")) return null;
+            var dir = Path.Combine(Path.Combine(World3DDir, "atlas"), key);
+            return File.Exists(Path.Combine(dir, "atlas.png")) && File.Exists(Path.Combine(dir, "atlas.json")) ? key : null;
+        }
+
+        // GET /api/world3d: whether the view can be opened (the map is on), the world, the pack and its atlas (or why there is none).
+        static Dictionary<string, object> GetWorld3D(bool local)
+        {
+            var m = ReadManagementSettings();
+            var pack = (string)m["World3DPackPath"];
+            var d = new Dictionary<string, object>();
+            d["enabled"] = (bool)m["MinimapEnabled"];
+            d["world"] = MinimapWorld();
+            d["packSet"] = pack.Length > 0;
+            if (local) d["packPath"] = pack;
+            var run = World3DAtlasRun();
+            var key = World3DAtlasKey(pack, run);
+            bool building = World3DAtlasBuilding();
+            if (pack.Length > 0 && key == null && !building)
+            {
+                lock (world3dLock)
+                {
+                    // No atlas of this pack yet (e.g. app\world3d was deleted): built once per panel run without being asked.
+                    bool sameRun = run.ContainsKey("pack") && string.Equals(run["pack"], pack, StringComparison.OrdinalIgnoreCase) && run.ContainsKey("result") && run["result"] == "error";
+                    if (!sameRun && world3dAtlasTried != pack)
+                    {
+                        world3dAtlasTried = pack;
+                        building = world3dAtlasStarter(pack);
+                    }
+                }
+            }
+            d["building"] = building;
+            Dictionary<string, object> atlas = null;
+            if (key != null)
+            {
+                atlas = new Dictionary<string, object>();
+                atlas["key"] = key;
+                string s;
+                atlas["name"] = run.TryGetValue("name", out s) ? s : "";
+                atlas["version"] = run.TryGetValue("version", out s) ? s : "";
+                int n;
+                atlas["count"] = run.TryGetValue("count", out s) && int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0;
+                atlas["unresolved"] = run.TryGetValue("unresolved", out s) && int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0;
+            }
+            d["atlas"] = atlas;
+            string error = null, runPack;
+            if (pack.Length > 0 && key == null && !building && run.TryGetValue("pack", out runPack) && string.Equals(runPack, pack, StringComparison.OrdinalIgnoreCase)
+                && run.ContainsKey("result") && run["result"] == "error")
+                run.TryGetValue("error", out error);
+            d["error"] = error;
+            return d;
+        }
+
+        // GET /api/world3d/atlas?a=<key>: the atlas picture of the current pack (12 hex digits); cached privately (the key changes
+        // with the pack). Phones need a session (Route); there is no other way to get it.
+        static Response World3DAtlas(Request i)
+        {
+            var a = i.Param("a");
+            if (a == null || !Regex.IsMatch(a, "^[0-9a-f]{12}\\z")) return TextResponse(400, T("Geçersiz istek", "Bad request"));
+            var key = World3DAtlasKey((string)ReadManagementSettings()["World3DPackPath"], World3DAtlasRun());
+            if (key == null || key != a) return NotFound();
+            byte[] data;
+            try { data = File.ReadAllBytes(Path.Combine(Path.Combine(Path.Combine(World3DDir, "atlas"), key), "atlas.png")); }
+            catch (IOException) { return NotFound(); }
+            catch (UnauthorizedAccessException) { return NotFound(); }
+            var y = new Response();
+            y.ContentType = "image/png";
+            y.Data = data;
+            y.CacheControl = MinimapTileCache;
+            return y;
         }
 
         // ---------------------------------------------------------------- HTTP
@@ -1786,6 +1952,8 @@ namespace ServerPanel
                     case "/api/packs": return JsonResponse(GetPacks(i.Param("world")));
                     case "/api/minimap": return JsonResponse(GetMinimap());
                     case "/api/minimap/tile": return MinimapTile(i);
+                    case "/api/world3d": return JsonResponse(GetWorld3D(i.IsLocal));
+                    case "/api/world3d/atlas": return World3DAtlas(i);
                 }
                 return NotFound();
             }
@@ -4340,7 +4508,8 @@ namespace ServerPanel
         const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
-            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes"
+            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
+            "World3DPackPath"
         };
         // World map refresh interval in minutes (MinimapIntervalMinutes; the same list as common.ps1 $MinimapIntervalOptions).
         internal static readonly int[] MinimapIntervalOptions = { 1, 5, 15, 30, 60 };
@@ -4473,6 +4642,9 @@ namespace ServerPanel
             a["MinimapEnabled"] = o is bool && (bool)o;
             int? interval = MinimapIntervalOrNull(ValueOf(raw, "MinimapIntervalMinutes"));
             a["MinimapIntervalMinutes"] = interval.HasValue ? interval.Value : DefaultMinimapInterval;
+            // 3D view: the user's own copy of the vanilla resource pack ("" = none, flat colours).
+            var packPath = ValueOf(raw, "World3DPackPath") as string;
+            a["World3DPackPath"] = IsValidPackPath(packPath) ? packPath : "";
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -4510,6 +4682,7 @@ namespace ServerPanel
             d["updateCheckEnabled"] = a["UpdateCheckEnabled"];
             d["minimapEnabled"] = a["MinimapEnabled"];
             d["minimapIntervalMinutes"] = a["MinimapIntervalMinutes"];
+            d["world3dPackPath"] = a["World3DPackPath"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -4532,8 +4705,9 @@ namespace ServerPanel
                 if (incoming == null || incoming.Count == 0) return Result(false, NoChanges);
                 var a = ReadManagementSettingsForUpdate();
                 bool powerChanged = false;
+                string startAtlas = null;
                 // If only the power plan setting was sent, "within a few seconds" is not said (that setting applies on the next start).
-                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan" && k != "updateCheckEnabled");
+                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan" && k != "updateCheckEnabled" && k != "world3dPackPath");
                 foreach (var kv in incoming)
                 {
                     switch (kv.Key)
@@ -4621,6 +4795,26 @@ namespace ServerPanel
                                 a["MinimapIntervalMinutes"] = minutes.Value;
                                 break;
                             }
+                        case "world3dPackPath":
+                            {
+                                // Only from the server computer (a phone must not make the panel read files of this computer).
+                                if (!local) return Result(false, T("3B görünümün doku paketi yalnızca sunucu bilgisayarından seçilebilir.", "The 3D view's texture pack can only be chosen on the server computer."));
+                                var pack = kv.Value as string;
+                                if (pack == null) return Result(false, InvalidValue);
+                                pack = pack.Trim().Trim('"');
+                                if (pack.Length > 0)
+                                {
+                                    bool zip = pack.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || pack.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase);
+                                    if (!IsValidPackPath(pack))
+                                        return Result(false, T("Doku paketi tam bir yol olmalı (örn. D:\\bedrock-samples ya da D:\\bedrock-samples.zip); ağ yolları kabul edilmez.",
+                                            "The texture pack must be a full path (e.g. D:\\bedrock-samples or D:\\bedrock-samples.zip); network paths are not accepted."));
+                                    if (!Directory.Exists(pack) && !(zip && File.Exists(pack)))
+                                        return Result(false, T("Doku paketi bulunamadı: bir klasör ya da .zip dosyası seçin.", "Texture pack not found: choose a folder or a .zip file."));
+                                }
+                                if (pack.Length > 0 && (pack != (string)a["World3DPackPath"] || World3DAtlasKey(pack, World3DAtlasRun()) == null)) startAtlas = pack;
+                                a["World3DPackPath"] = pack;
+                                break;
+                            }
                         case "internetEnabled":
                             {
                                 // Online play is turned on/off in its own section; the same value is ignored.
@@ -4652,6 +4846,11 @@ namespace ServerPanel
                 }
                 WriteManagementSettings(a);   // if the language changed, texts from here on (including this response) are in the new language
                 var message = T("Kaydedildi.", "Saved.");
+                if (startAtlas != null)
+                {
+                    lock (world3dLock) world3dAtlasTried = startAtlas;
+                    if (world3dAtlasStarter(startAtlas)) message += T(" Doku atlası hazırlanıyor.", " Preparing the texture atlas.");
+                }
                 if (IsHostRunning())
                 {
                     if (otherSetting) message += T(" Sunucu birkaç saniye içinde yeni ayarı kullanır.", " The server picks up the new setting in a few seconds.");
