@@ -13,6 +13,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 
 - **One-click start and stop.** When stopping, players are warned 30 seconds in advance, the world is saved and (unless Windows is shutting down) a backup is made automatically.
 - **Automatic shutdown when nobody is playing.** If the server stays empty for a while, it stops by itself. The default is 2 hours for new installations; in the panel you can choose between 30 minutes and 4 hours, or turn it off.
+- **Scheduled nightly stop (optional, off by default).** The server can also stop every day at a time you choose (for example 23:00), with the same warning, save and backup. It never starts the server. See below.
 - **Keeps the computer awake.** The computer does not go to sleep while the server is running. Optionally (off by default) the computer also switches to the High Performance power plan while the server runs, and the server keeps running when you close the lid of a plugged-in laptop; the power settings are restored when the server stops. See below.
 - **Two languages.** Setup and the panel are available in English and Turkish; you pick the language during setup and can change it later in the panel.
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
@@ -99,6 +100,16 @@ dinner) and come back later, check the panel to see whether the server is still 
 left, the server stops by itself when the **automatic shutdown** time runs out; start it again with
 **Start Server**. If you do not want it to stop during long breaks, choose a longer time in the panel or turn
 automatic shutdown off.
+
+### Scheduled nightly stop
+
+In the panel's **Management** section, turn on **Stop every day at a set time** and choose the time (24-hour
+clock, the computer's local time; off by default). If the server is running at that time, players online are
+warned 30 seconds in advance, the world is saved, a backup is made and the power settings are restored, exactly
+as with **Stop Server**. A player joining at the last moment does not cancel it. It only stops a running server
+and never starts one. If the server is started after the time (or is still loading at that time), it stops at
+the same time the next day; a time missed while the computer was asleep is skipped until the next day too.
+While the server runs, the panel's status shows the next scheduled stop.
 
 ### Connecting from phones
 

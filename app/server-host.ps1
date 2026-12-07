@@ -8,6 +8,9 @@
 #  - Writes the server output to the logs\ folder; forwards commands dropped in the commands\ folder to the server.
 #  - Following the management settings (management-settings.json): stops the server itself when nobody has been online for the
 #    set time, and sends a welcome message to players who join.
+#  - If the scheduled nightly stop is on (ScheduledStopEnabled / ScheduledStopTime), stops a running server at that time with
+#    the same graceful shutdown (countdown for players online, world saved, backup, power settings restored). It never
+#    starts anything; a server started after the time is only stopped at the next day's time.
 #  - If online play is on (InternetEnabled), starts and watches the playit agent (playitd) when the server is ready;
 #    stops it before the server stops.
 #  - On shutdown, backs up the world (last 10 backups) and restores the power (if changed) and sleep settings.
@@ -46,6 +49,8 @@ $script:positionDepth = 0
 $script:settings = Get-ManagementSettings     # management settings; re-read at most every 5 seconds in the loop
 $script:settingTime = Get-Date
 $script:idleSince = $null           # since nobody has been online (for automatic shutdown); $null while someone is connected
+$script:scheduledStopAt = $null     # next scheduled nightly stop (local time); $null while that setting is off
+$ScheduledStopGraceMinutes = 15     # a scheduled stop missed by more than this (e.g. the computer was asleep) waits for the next day
 $script:matched = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 # Online play (playit) state
@@ -126,14 +131,63 @@ function Test-AutoShutdownDue([int]$minutes, $idleSince, [int]$playerCount, [str
   return (($now - [datetime]$idleSince).TotalMinutes -ge $minutes)
 }
 
-# Updates the AutoShutdownMinutes / IdleSince fields in status.json; returns $true if a value changed (does not write the file).
+# --- Scheduled nightly stop ---
+# Next occurrence of the time 'HH:mm' strictly after $after (local time); $null if the time is invalid.
+function Get-NextScheduledStop([string]$time, [datetime]$after) {
+  if (-not (Test-ScheduledStopTime $time)) { return $null }
+  $at = $after.Date.AddHours([int]$time.Substring(0, 2)).AddMinutes([int]$time.Substring(3, 2))
+  if ($at -le $after) { $at = $at.AddDays(1) }
+  return $at
+}
+
+function Get-ScheduledStopDescription($settings) {
+  if (-not $settings.ScheduledStopEnabled) { return (Get-LocalizedText 'Planlı gece kapanışı kapalı.' 'Scheduled nightly stop is off.') }
+  return ((Get-LocalizedText 'Planlı gece kapanışı açık: sunucu açıksa her gün saat {0} olunca kapatılır.' 'Scheduled nightly stop is on: if the server is running it is stopped every day at {0}.') -f [string]$settings.ScheduledStopTime)
+}
+
+# Recomputes the next scheduled stop from the settings: the first time after $now (a server started after today's time is
+# stopped only tomorrow).
+function Update-ScheduledStop([datetime]$now) {
+  $script:scheduledStopAt = $null
+  if ($script:settings.ScheduledStopEnabled) { $script:scheduledStopAt = Get-NextScheduledStop ([string]$script:settings.ScheduledStopTime) $now }
+}
+
+# Is the scheduled stop due? 'stop' (the server is running and the time passed less than the grace time ago), 'skip' (the
+# time passed but the server is not running yet or the time was missed, e.g. while the computer slept), $null (not yet / off).
+function Test-ScheduledStopDue($at, [string]$statusName, [datetime]$now) {
+  if ($null -eq $at -or $now -lt [datetime]$at) { return $null }
+  if ($statusName -eq 'running' -and ($now - [datetime]$at).TotalMinutes -lt $ScheduledStopGraceMinutes) { return 'stop' }
+  return 'skip'
+}
+
+# Called from the main loop while no shutdown is in progress. Returns a shutdown record (Start-ServerShutdown) when the
+# scheduled time has come, otherwise $null. Either way the next stop moves to the following day once the time has passed.
+function Invoke-ScheduledStopCheck([datetime]$now) {
+  $due = Test-ScheduledStopDue $script:scheduledStopAt ([string]$status.Status) $now
+  if (-not $due) { return $null }
+  $at = [datetime]$script:scheduledStopAt
+  $script:scheduledStopAt = Get-NextScheduledStop ([string]$script:settings.ScheduledStopTime) $now
+  if ($due -eq 'skip') {
+    Write-Log ((Get-LocalizedText 'Planlı kapanış saati ({0}) geçti ama sunucu o sırada hazır değildi ya da saat kaçırıldı; sonraki planlı kapanış: {1}.' 'The scheduled stop time ({0}) passed but the server was not ready then or the time was missed; next scheduled stop: {1}.') -f $at.ToString('HH:mm'), $(if ($script:scheduledStopAt) { $script:scheduledStopAt.ToString('yyyy-MM-dd HH:mm') } else { '-' }))
+    if (Update-AutoShutdownFields) { try { Write-Status $status } catch { } }
+    return $null
+  }
+  Write-Log ((Get-LocalizedText 'Planlı kapanış saati ({0}); sunucu kapatılıyor.' 'Scheduled stop time ({0}); shutting the server down.') -f $at.ToString('HH:mm'))
+  [void](Update-AutoShutdownFields)
+  return (Start-ServerShutdown $false $false $true)
+}
+
+# Updates the AutoShutdownMinutes / IdleSince / ScheduledStop fields in status.json; returns $true if a value changed (does not write the file).
 function Update-AutoShutdownFields {
   $autoMinutes = [int]$script:settings.AutoShutdownMinutes
   $idleText = $null
   if ($null -ne $script:idleSince) { $idleText = $script:idleSince.ToString('s') }
-  if ($status.AutoShutdownMinutes -eq $autoMinutes -and [string]$status.IdleSince -eq [string]$idleText) { return $false }
+  $scheduledText = $null
+  if ($null -ne $script:scheduledStopAt) { $scheduledText = ([datetime]$script:scheduledStopAt).ToString('s') }
+  if ($status.AutoShutdownMinutes -eq $autoMinutes -and [string]$status.IdleSince -eq [string]$idleText -and [string]$status.ScheduledStop -eq [string]$scheduledText) { return $false }
   $status.AutoShutdownMinutes = $autoMinutes
   $status.IdleSince = $idleText
+  $status.ScheduledStop = $scheduledText
   return $true
 }
 
@@ -150,8 +204,13 @@ function Update-ManagementSettings {
   if ([bool]$new.ChangePowerPlan -ne [bool]$script:settings.ChangePowerPlan) {
     Write-Log (Get-LocalizedText 'Güç planı ayarı değişti; sunucu bir sonraki açılışında geçerli olacak.' 'Power plan setting changed; it takes effect the next time the server starts.')
   }
+  $scheduledChanged = ([bool]$new.ScheduledStopEnabled -ne [bool]$script:settings.ScheduledStopEnabled) -or ([bool]$new.ScheduledStopEnabled -and [string]$new.ScheduledStopTime -cne [string]$script:settings.ScheduledStopTime)
   $oldInternet = [bool]$script:settings.InternetEnabled
   $script:settings = $new
+  if ($scheduledChanged) {
+    Update-ScheduledStop (Get-Date)
+    Write-Log ((Get-LocalizedText 'Planlı kapanış ayarı değişti. ' 'Scheduled stop setting changed. ') + (Get-ScheduledStopDescription $new))
+  }
   # The periodic refresh cannot stop the server: if status.json cannot be written, only a warning (it is written again on the next change).
   if ($status -and (Update-AutoShutdownFields)) { try { Write-Status $status } catch { Write-Log ((Get-LocalizedText 'WARNING: status.json yazılamadı: ' 'WARNING: could not write status.json: ') + $_.Exception.Message) } }
   if ([bool]$new.InternetEnabled -ne $oldInternet) { Sync-InternetSetting }
@@ -965,13 +1024,14 @@ function Receive-ServerLine([string]$s) {
 
 # Automatic = started because nobody was online for the set time. An automatic shutdown is cancelled if someone joins at the last moment;
 # if a manual shutdown is requested meanwhile (ManualRequest), it is no longer cancelled.
-function Start-ServerShutdown([bool]$forceCountdown, [bool]$automatic = $false) {
+# Scheduled = the scheduled nightly stop: not cancelled when someone joins (players online get the countdown).
+function Start-ServerShutdown([bool]$forceCountdown, [bool]$automatic = $false, [bool]$scheduled = $false) {
   $status.Status = 'stopping'
   Write-Status $status
-  if (-not $automatic) { Write-Log (Get-LocalizedText 'Kapatma isteği alındı.' 'Shutdown requested.') }
+  if (-not $automatic -and -not $scheduled) { Write-Log (Get-LocalizedText 'Kapatma isteği alındı.' 'Shutdown requested.') }
   $script:listResult = $null
   Send-ServerInput 'list'
-  @{ Stage = 'list'; Time = Get-Date; ForceCountdown = $forceCountdown; Automatic = $automatic; ManualRequest = $false; Announced = New-Object 'System.Collections.Generic.HashSet[int]'; Forced = $false; End = $null; StopTime = $null; InternetStopped = $false }
+  @{ Stage = 'list'; Time = Get-Date; ForceCountdown = $forceCountdown; Automatic = $automatic; Scheduled = $scheduled; ManualRequest = $false; Announced = New-Object 'System.Collections.Generic.HashSet[int]'; Forced = $false; End = $null; StopTime = $null; InternetStopped = $false }
 }
 
 function Stop-AutoShutdownCountdown($k) {
@@ -1088,6 +1148,7 @@ try {
     PlayerDetails      = @()
     AutoShutdownMinutes = [int]$script:settings.AutoShutdownMinutes
     IdleSince     = $null
+    ScheduledStop = $null   # next scheduled nightly stop (local time, 's' format) while that setting is on
     Internet         = (New-InternetStatus)
     PreviousPlan       = $null
     PreviousLidAc    = $null
@@ -1182,6 +1243,10 @@ try {
   $serverStarted = $true
   if ($script:sessionEnd) { try { [BedrockServerPanel.SessionEnd]::SetServer($p) } catch { } }
   $status.ServerPid = $p.Id
+  # The first scheduled stop is the next occurrence of the time after this start.
+  Update-ScheduledStop (Get-Date)
+  [void](Update-AutoShutdownFields)
+  if ($script:settings.ScheduledStopEnabled) { Write-Log ((Get-ScheduledStopDescription $script:settings) + (Get-LocalizedText ' Sonraki: ' ' Next: ') + $(if ($script:scheduledStopAt) { $script:scheduledStopAt.ToString('yyyy-MM-dd HH:mm') } else { '-' })) }
   Write-Status $status
   Write-Log ((Get-LocalizedText 'bedrock_server.exe başlatıldı (PID {0}).' 'bedrock_server.exe started (PID {0}).') -f $p.Id)
   if ($script:settings.PhoneAccess) { Start-Panel }
@@ -1243,6 +1308,7 @@ try {
         Write-Log ((Get-LocalizedText '{0} dakikadır kimse bağlı değil; sunucu otomatik kapatılıyor.' 'Nobody has been online for {0} minutes; shutting the server down automatically.') -f [int]$script:settings.AutoShutdownMinutes)
         $shutdown = Start-ServerShutdown $false $true
       }
+      if (-not $shutdown) { $shutdown = Invoke-ScheduledStopCheck (Get-Date) }
       if ($shutdown) {
         Step-ServerShutdown $shutdown
         if ($shutdown.Stage -eq 'cancel') { $shutdown = $null }
@@ -1272,6 +1338,7 @@ try {
     ExitCode       = $null
     Forced           = $false
     Automatic        = $false   # stopped automatically because nobody was online
+    Scheduled        = $false   # stopped by the scheduled nightly stop
     Backup           = $null
     BackupMB         = $null
     BackupCount     = $null
@@ -1292,7 +1359,7 @@ try {
   if ($serverStarted) { try { Stop-Internet } catch { } }
   if ($p) {
     try { [void]$p.WaitForExit(5000); $summary.ExitCode = $p.ExitCode } catch { }
-    if ($shutdown) { $summary.Forced = [bool]$shutdown.Forced; $summary.Automatic = [bool]$shutdown.Automatic }
+    if ($shutdown) { $summary.Forced = [bool]$shutdown.Forced; $summary.Automatic = [bool]$shutdown.Automatic; $summary.Scheduled = [bool]$shutdown.Scheduled }
     Write-Log ((Get-LocalizedText 'Sunucu kapandı (çıkış kodu {0}).' 'Server stopped (exit code {0}).') -f $summary.ExitCode)
   }
   if ($status) {

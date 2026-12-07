@@ -26,6 +26,7 @@ $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
 $ManagementSettingsFile   = Join-Path $AppDir 'management-settings.json'   # management settings written by the panel
 $AutoShutdownOptions = @(0, 30, 60, 90, 120, 180, 240)          # minutes; 0 = automatic shutdown off
+$DefaultScheduledStopTime = '23:00'                                # scheduled nightly stop: default time (the setting itself is off by default)
 $DefaultWelcome   = 'Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.'   # Turkish default (the panel uses the same text)
 $DefaultWelcomeEn = 'Welcome, {ad}! Players online: {sayi}.'            # English default
 $BackupCount = 10
@@ -326,7 +327,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 7 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 9 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -341,6 +342,8 @@ function Get-ManagementSettings([switch]$Strict) {
     PhoneAccess   = $false                 # the panel can be opened from a phone (local network); only with a PIN set (checked by the panel)
     Language              = 'tr'                   # 'tr' or 'en'; any other value means 'tr'
     ChangePowerPlan = $false                 # High performance power plan and lid setting while the server runs (off if missing)
+    ScheduledStopEnabled = $false            # scheduled nightly stop (off if missing)
+    ScheduledStopTime    = $DefaultScheduledStopTime   # 'HH:mm' (local time, 24-hour clock)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -351,6 +354,9 @@ function Get-ManagementSettings([switch]$Strict) {
   }
   return $a
 }
+
+# Is the text a valid scheduled stop time ('HH:mm', 00:00-23:59, two digits each; the same rule as the panel)?
+function Test-ScheduledStopTime([string]$s) { return ($s -cmatch '^([01][0-9]|2[0-3]):[0-5][0-9]$') }
 
 function Read-ManagementSettingsFile($a, [bool]$Strict) {
   try {
@@ -388,6 +394,10 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [string] -and [string]$p.Value -ceq 'en') { $a.Language = 'en' }
     $p = $o['ChangePowerPlan']
     if ($p -and $p.Value -is [bool]) { $a.ChangePowerPlan = [bool]$p.Value }
+    $p = $o['ScheduledStopEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.ScheduledStopEnabled = [bool]$p.Value }
+    $p = $o['ScheduledStopTime']
+    if ($p -and $p.Value -is [string] -and (Test-ScheduledStopTime ([string]$p.Value))) { $a.ScheduledStopTime = [string]$p.Value }
   } catch { }
   return $a
 }

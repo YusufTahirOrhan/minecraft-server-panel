@@ -54,6 +54,7 @@
       'time.minutesAgo': '{n} dk önce',
       'time.today': 'bugün {clock}',
       'time.yesterday': 'dün {clock}',
+      'time.tomorrow': 'yarın {clock}',
 
       'status.name.off': 'Kapalı',
       'status.name.starting': 'Başlıyor…',
@@ -106,10 +107,12 @@
       'status.max': 'en fazla {n}',
       'status.updateAvailable': 'güncelleme var',
       'status.autoShutdown': 'kimse yok · {ne} otomatik kapanır',
+      'status.scheduledStop': 'planlı kapanış: {when}',
       'status.soon': 'birazdan',
       'status.later': '{duration} sonra',
       'lastShutdown.none': 'Henüz kayıt yok',
       'lastShutdown.automatic': 'kimse olmadığı için otomatik kapandı',
+      'lastShutdown.scheduled': 'planlı gece kapanışı',
       'lastShutdown.backup': 'yedek alındı ({mb} MB)',
       'lastShutdown.force': 'sunucu zorla kapatıldı',
       'lastShutdown.problem': 'Sorun: {errors}',
@@ -244,6 +247,10 @@
       'management.min180': '3 saat',
       'management.min240': '4 saat',
       'management.autoShutdownNote': 'Süre, son oyuncu çıkınca ya da sunucu açılınca başlar. Kapanırken dünya kaydedilir ve yedek alınır; tam o sırada biri girerse kapanma iptal edilir.',
+      'management.scheduledStop': 'Her gün belirli bir saatte kapat (planlı gece kapanışı)',
+      'management.scheduledStopTime': 'Kapanış saati',
+      'management.scheduledStopNote': 'Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.',
+      'management.scheduledStopInvalid': 'Kapanış saatini SS:DD biçiminde girin (örn. 23:00).',
       'management.power': 'Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al',
       'management.powerNote': 'Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez. Değişiklik sunucunun bir sonraki açılışında geçerli olur.',
       'management.welcome': 'Girenlere hoş geldin mesajı',
@@ -254,6 +261,7 @@
       'management.summaryShutsDown': 'kimse yokken {duration} sonra kapanır',
       'management.summaryAutoOff': 'otomatik kapanma kapalı',
       'management.summaryWelcome': 'hoş geldin mesajı {status}',
+      'management.summaryScheduledStop': 'her gün {time} kapanır',
       'management.notSaved': '· kaydedilmedi',
 
       'allowlist.title': 'İzinli oyuncular',
@@ -578,6 +586,7 @@
       'time.minutesAgo': '{n} min ago',
       'time.today': 'today {clock}',
       'time.yesterday': 'yesterday {clock}',
+      'time.tomorrow': 'tomorrow {clock}',
 
       'status.name.off': 'Stopped',
       'status.name.starting': 'Starting…',
@@ -630,10 +639,12 @@
       'status.max': 'up to {n}',
       'status.updateAvailable': 'update available',
       'status.autoShutdown': 'nobody online · stops automatically {ne}',
+      'status.scheduledStop': 'scheduled stop: {when}',
       'status.soon': 'any moment now',
       'status.later': 'in {duration}',
       'lastShutdown.none': 'Nothing recorded yet',
       'lastShutdown.automatic': 'stopped automatically because nobody was online',
+      'lastShutdown.scheduled': 'scheduled nightly stop',
       'lastShutdown.backup': 'backed up ({mb} MB)',
       'lastShutdown.force': 'the server was force-stopped',
       'lastShutdown.problem': 'Problem: {errors}',
@@ -768,6 +779,10 @@
       'management.min180': '3 hours',
       'management.min240': '4 hours',
       'management.autoShutdownNote': 'The timer starts when the last player leaves or when the server starts. On shutdown the world is saved and backed up; if someone joins at that very moment, the shutdown is cancelled.',
+      'management.scheduledStop': 'Stop every day at a set time (scheduled nightly stop)',
+      'management.scheduledStopTime': 'Stop time',
+      'management.scheduledStopNote': 'If the server is running at that time, players online are warned 30 seconds in advance; the world is saved and backed up. It never starts the server. If the server is started after that time, it stops at the same time the next day.',
+      'management.scheduledStopInvalid': 'Enter the stop time as HH:MM (e.g. 23:00).',
       'management.power': 'Switch to the High Performance power plan while the server runs, and switch back when it stops',
       'management.powerNote': "When on, closing the lid of a plugged-in laptop won't stop the server either. When off, the computer's power settings are never touched. Either way, the computer won't go to sleep while the server is running. Changes apply the next time the server starts.",
       'management.welcome': 'Welcome message for players who join',
@@ -778,6 +793,7 @@
       'management.summaryShutsDown': 'stops after {duration} with nobody online',
       'management.summaryAutoOff': 'auto-stop off',
       'management.summaryWelcome': 'welcome message {status}',
+      'management.summaryScheduledStop': 'stops daily at {time}',
       'management.notSaved': '· not saved',
 
       'allowlist.title': 'Allowlist',
@@ -1476,6 +1492,8 @@
       const startup = date(d.ready || d.start);
       const mins = startup ? (Date.now() - startup.getTime()) / 60000 : 0;
       dd.append(statusName('running'), el('span', { class: 'alt' }, mins < 1 ? t('status.justStarted') : t('status.upFor', { duration: duration(mins) })));
+      const scheduled = scheduledStopText(d.scheduledStop);
+      if (scheduled) dd.append(el('span', { class: 'alt' }, scheduled));
     } else if (d.status === 'starting') {
       dd.append(statusName('starting'), el('span', { class: 'alt' }, t('status.worldLoading')));
     } else if (d.status === 'stopping') {
@@ -1547,6 +1565,7 @@
       const automatic = t('lastShutdown.automatic');
       const part = [];
       if (lastShutdown.Automatic) part.push(automatic);
+      if (lastShutdown.Scheduled) part.push(t('lastShutdown.scheduled'));
       if (lastShutdown.Backup) part.push(t('lastShutdown.backup', { mb: count(lastShutdown.BackupMB) }));
       if (lastShutdown.Forced) part.push(t('lastShutdown.force'));
       if (errors.length) {
@@ -1561,6 +1580,17 @@
   function addressOrder(ips) {
     const h = location.hostname;
     return state.local === false && ips.includes(h) ? [h].concat(ips.filter((x) => x !== h)) : ips;
+  }
+
+  // Next scheduled nightly stop reported by the server manager ("today 23:00" / "tomorrow 23:00"); null if there is none.
+  function scheduledStopText(s) {
+    const at = date(s);
+    if (!at) return null;
+    const tomorrow = new Date();
+    tomorrow.setHours(0, 0, 0, 0);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const clock = timeFormat.format(at);
+    return t('status.scheduledStop', { when: at >= tomorrow ? t('time.tomorrow', { clock }) : t('time.today', { clock }) });
   }
 
   // Time left until auto shutdown while the server is on and nobody is online (null if the setting is off or someone is online).
@@ -1971,11 +2001,20 @@
         choice.value = mins;
       }
       if (powerExists) f.namedItem('ChangePowerPlan').checked = a.ChangePowerPlan === true;
+      f.namedItem('scheduledStopEnabled').checked = a.scheduledStopEnabled === true;
+      if (a.scheduledStopTime) f.namedItem('scheduledStopTime').value = String(a.scheduledStopTime);
       f.namedItem('welcomeEnabled').checked = !!a.welcomeEnabled;
       f.namedItem('welcomeText').value = a.welcomeText == null ? '' : String(a.welcomeText);
       state.managementDirty = false;
     }
+    scheduledStopRow();
     managementButtons();
+  }
+
+  // The time can only be changed while the scheduled stop is on.
+  function scheduledStopRow() {
+    const f = $('formManagement').elements;
+    f.namedItem('scheduledStopTime').disabled = !f.namedItem('scheduledStopEnabled').checked;
   }
 
   function managementButtons() {
@@ -2000,6 +2039,7 @@
       } else {
         part.push(t('management.summaryAutoOff'));
       }
+      if (a.scheduledStopEnabled === true && a.scheduledStopTime) part.push(t('management.summaryScheduledStop', { time: String(a.scheduledStopTime) }));
       part.push(t('management.summaryWelcome', { status: a.welcomeEnabled ? t('common.onLower') : t('common.offLower') }));
     }
     const summary = $('managementSummary');
@@ -3449,9 +3489,12 @@
   });
 
   const managementForm = $('formManagement');
+  // Scheduled stop time: HH:MM, 00:00-23:59 (the panel and the scripts use the same rule).
+  const STOP_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   const managementChanged = (e) => {
     if (e.target === $('selectLanguage')) return;   // the language choice is saved separately, right away
     state.managementDirty = true;
+    scheduledStopRow();
     managementButtons();
   };
   managementForm.addEventListener('input', managementChanged);
@@ -3471,9 +3514,17 @@
       report(t('management.welcomeEmpty'), true);
       return;
     }
+    const scheduledOn = f.namedItem('scheduledStopEnabled').checked;
+    const stopTime = f.namedItem('scheduledStopTime').value;
+    if (scheduledOn && !STOP_TIME.test(stopTime)) {
+      report(t('management.scheduledStopInvalid'), true);
+      return;
+    }
     const mins = f.namedItem('autoShutdownMinutes').value;
     const newValue = {
       autoShutdownMinutes: mins === '' ? null : Number(mins),
+      scheduledStopEnabled: scheduledOn,
+      scheduledStopTime: STOP_TIME.test(stopTime) ? stopTime : null,
       welcomeEnabled: f.namedItem('welcomeEnabled').checked,
       welcomeText: text
     };

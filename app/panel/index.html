@@ -168,6 +168,9 @@
           </select>
         </label>
         <p class="note" data-i18n="management.autoShutdownNote">Süre, son oyuncu çıkınca ya da sunucu açılınca başlar. Kapanırken dünya kaydedilir ve yedek alınır; tam o sırada biri girerse kapanma iptal edilir.</p>
+        <label class="box full"><input type="checkbox" name="scheduledStopEnabled"> <span data-i18n="management.scheduledStop">Her gün belirli bir saatte kapat (planlı gece kapanışı)</span></label>
+        <label class="full"><span data-i18n="management.scheduledStopTime">Kapanış saati</span><input name="scheduledStopTime" type="time" step="60" value="23:00" disabled></label>
+        <p class="note" data-i18n="management.scheduledStopNote">Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>

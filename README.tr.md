@@ -13,6 +13,7 @@ bir panelden yönetilir.
 
 - **Tek tıkla başlatma ve kapatma.** Kapatırken içerideki oyuncular 30 saniye önceden uyarılır, dünya kaydedilir ve (Windows kapanmıyorsa) otomatik yedek alınır.
 - **Kimse yokken otomatik kapanma.** Sunucuda bir süre kimse olmazsa kendiliğinden kapanır. Yeni kurulumlarda varsayılan 2 saattir; panelden 30 dakika ile 4 saat arasında seçilebilir ya da tamamen kapatılabilir.
+- **Planlı gece kapanışı (isteğe bağlı, varsayılan kapalı).** Sunucu her gün seçtiğiniz bir saatte (örneğin 23:00) aynı uyarı, kayıt ve yedekle kendiliğinden kapanabilir. Sunucuyu hiçbir zaman açmaz. Ayrıntılar aşağıda.
 - **Bilgisayarı uyanık tutar.** Sunucu açıkken bilgisayar uykuya geçmez. İsterseniz (isteğe bağlı, varsayılan kapalı) sunucu açılınca Yüksek Performans güç planına da geçilir ve prize takılı dizüstü bilgisayarın kapağı kapansa da sunucu çalışmaya devam eder; sunucu kapanınca güç ayarları eski haline döner. Ayrıntılar aşağıda.
 - **İki dil.** Kurulum ve panel Türkçe ya da İngilizce kullanılabilir; dil kurulumda seçilir, sonra panelden değiştirilebilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
@@ -96,6 +97,15 @@ Sunucu yalnızca bilgisayar açıkken ve sunucu başlatılmışken çalışır. 
 döndüğünüzde sunucu hâlâ açık mı diye panele bakın: içeride kimse kalmayınca **otomatik kapanma** süresi dolarsa
 sunucu kendiliğinden kapanır; o zaman **Sunucuyu Başlat** ile yeniden açın. Uzun molalarda kapanmasın
 istiyorsanız panelde süreyi uzatın ya da otomatik kapanmayı kapatın.
+
+### Planlı gece kapanışı
+
+Panelin **Yönetim** bölümünde **Her gün belirli bir saatte kapat** seçeneğini açıp saati seçin (24 saat biçimi,
+bilgisayarın saati; varsayılan kapalı). Sunucu o saatte açıksa içerideki oyuncular 30 saniye önceden uyarılır,
+dünya kaydedilir, yedek alınır ve güç ayarları eski haline döner; **Sunucuyu Kapat** ile tamamen aynıdır. Son
+anda biri girse de iptal edilmez. Yalnızca açık olan sunucuyu kapatır, sunucuyu hiçbir zaman açmaz. Sunucu bu
+saatten sonra açılırsa (ya da o saatte hâlâ yükleniyorsa) ertesi gün aynı saatte kapanır; bilgisayar uykudayken
+kaçırılan saat de ertesi güne kalır. Sunucu açıkken panelin durum satırında bir sonraki planlı kapanış görünür.
 
 ### Telefonlardan bağlanma
 

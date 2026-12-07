@@ -2040,6 +2040,7 @@ namespace ServerPanel
             int? auto = host ? ToIntOrNull(ValueOf(d, "AutoShutdownMinutes")) : null;
             s["autoShutdownMinutes"] = auto.HasValue ? auto.Value : (int)mgmtSettings["AutoShutdownMinutes"];
             s["idleSince"] = host ? Str(d, "IdleSince") : null;
+            s["scheduledStop"] = host ? Str(d, "ScheduledStop") : null;   // next scheduled nightly stop (only while the server manager runs)
             s["maintenanceRunning"] = IsMaintenanceRunning();
             s["allowlistEnabled"] = ReadProperty("allow-list") == "true";
             s["internet"] = GetInternetInfo(mgmtSettings, host, d, host ? null : ReadInternetRecord());
@@ -3100,8 +3101,21 @@ namespace ServerPanel
         const string DefaultWelcomeTr = "Hoş geldin {ad}! Şu an sunucuda {sayi} kişi var.";
         const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
         static readonly string[] ManagementKeys = {
-            "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan"
+            "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
+            "ScheduledStopEnabled", "ScheduledStopTime"
         };
+
+        // Scheduled nightly stop (applied by server-host.ps1): off by default; the time is "HH:mm" (local, 24-hour clock).
+        const string DefaultScheduledStopTime = "23:00";
+
+        // "HH:mm" with 00:00-23:59 (the same rule as common.ps1 Test-ScheduledStopTime).
+        static bool IsValidStopTime(string s)
+        {
+            if (s == null || s.Length != 5 || s[2] != ':') return false;
+            foreach (int i in new[] { 0, 1, 3, 4 }) if (s[i] < '0' || s[i] > '9') return false;
+            int h = (s[0] - '0') * 10 + (s[1] - '0'), m = (s[3] - '0') * 10 + (s[4] - '0');
+            return h <= 23 && m <= 59;
+        }
 
         static string DefaultWelcome(string language) { return language == "en" ? DefaultWelcomeEn : DefaultWelcomeTr; }
 
@@ -3168,6 +3182,10 @@ namespace ServerPanel
                 ? text : DefaultWelcome(LanguageOf(a));
             o = ValueOf(raw, "InternetEnabled");
             a["InternetEnabled"] = o is bool ? (bool)o : false;
+            o = ValueOf(raw, "ScheduledStopEnabled");
+            a["ScheduledStopEnabled"] = o is bool && (bool)o;
+            var stopTime = ValueOf(raw, "ScheduledStopTime") as string;
+            a["ScheduledStopTime"] = IsValidStopTime(stopTime) ? stopTime : DefaultScheduledStopTime;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -3199,6 +3217,8 @@ namespace ServerPanel
             d["welcomeEnabled"] = a["WelcomeEnabled"];
             d["welcomeText"] = a["WelcomeText"];
             d["internetEnabled"] = a["InternetEnabled"];
+            d["scheduledStopEnabled"] = a["ScheduledStopEnabled"];
+            d["scheduledStopTime"] = a["ScheduledStopTime"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -3246,6 +3266,21 @@ namespace ServerPanel
                                 var error = text == null ? WelcomeLengthError : ValidateWelcome(ref text);
                                 if (error != null) return Result(false, error);
                                 a["WelcomeText"] = text;
+                                break;
+                            }
+                        case "scheduledStopEnabled":
+                            {
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["ScheduledStopEnabled"] = on.Value;
+                                break;
+                            }
+                        case "scheduledStopTime":
+                            {
+                                var time = kv.Value as string;
+                                if (!IsValidStopTime(time))
+                                    return Result(false, T("Planlı kapanış saati SS:DD biçiminde olmalı (örn. 23:00).", "The scheduled stop time must be HH:MM (e.g. 23:00)."));
+                                a["ScheduledStopTime"] = time;
                                 break;
                             }
                         case "internetEnabled":
