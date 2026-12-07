@@ -1,4 +1,4 @@
-// Bedrock Server Panel 2.1 – local management panel for a Minecraft Bedrock server.
+// Bedrock Server Panel 3.0 – local management panel for a Minecraft Bedrock server.
 // By default it opens only on this computer (http://127.0.0.1:19150). If "Phone access" is on, phones on the same network
 // can also sign in with a PIN at http://<this computer's local network address>:19150.
 // "Online play" (optional, playit.gg) lets players on other networks join too: the panel starts the setup
@@ -865,17 +865,18 @@ namespace ServerPanel
     static class Program
     {
         const int Port = 19150;
-        const string PanelVersion = "2.1";
+        const string PanelVersion = "3.0";
         // Paths are derived from the exe's location: <install folder>\app\ServerPanel.exe (order matters: PanelExe first, then
-        // AppDir, then RootDir). Application.ExecutablePath is not used: it returns a wrong path if the folder name contains
+        // AppDir, then RootDir and BedrockDir). Application.ExecutablePath is not used: it returns a wrong path if the folder name contains
         // something like '#' or '%41'. PanelExe is also used in the firewall rules and the startup shortcut.
         static readonly string PanelExe = Path.GetFullPath(typeof(Program).Assembly.Location);
         static readonly string AppDir = Path.GetDirectoryName(PanelExe);
         static readonly string RootDir = Path.GetDirectoryName(AppDir) ?? AppDir;
+        static readonly string BedrockDir = Path.Combine(RootDir, "bedrock");   // Bedrock server root (exe, worlds, settings, backups)
         static readonly string CommandsDir = Path.Combine(AppDir, "commands");
         static readonly string LogsDir = Path.Combine(AppDir, "logs");
-        static readonly string BackupsDir = Path.Combine(RootDir, "backups");
-        static readonly string WorldsDir = Path.Combine(RootDir, "worlds");
+        static readonly string BackupsDir = Path.Combine(BedrockDir, "backups");
+        static readonly string WorldsDir = Path.Combine(BedrockDir, "worlds");
         static readonly string WebRoot = Path.Combine(AppDir, "panel");
         static readonly string StatusFile = Path.Combine(AppDir, "status.json");
         static readonly string LastShutdownFile = Path.Combine(AppDir, "last-shutdown.json");
@@ -888,10 +889,10 @@ namespace ServerPanel
         static readonly string HostErrorFile = Path.Combine(AppDir, "host-error.txt");
         static readonly string ManagementSettingsFile = Path.Combine(AppDir, "management-settings.json");
         static readonly string SessionsFile = Path.Combine(AppDir, "sessions.json");    // phone sessions (token hashes)
-        static readonly string PropertiesFile = Path.Combine(RootDir, "server.properties");
-        static readonly string AllowlistFile = Path.Combine(RootDir, "allowlist.json");
-        static readonly string PermissionsFile = Path.Combine(RootDir, "permissions.json");
-        static readonly string ServerExe = Path.Combine(RootDir, "bedrock_server.exe");
+        static readonly string PropertiesFile = Path.Combine(BedrockDir, "server.properties");
+        static readonly string AllowlistFile = Path.Combine(BedrockDir, "allowlist.json");
+        static readonly string PermissionsFile = Path.Combine(BedrockDir, "permissions.json");
+        static readonly string ServerExe = Path.Combine(BedrockDir, "bedrock_server.exe");
         static readonly string HostScript = Path.Combine(AppDir, "server-host.ps1");
         static readonly string CommonScript = Path.Combine(AppDir, "common.ps1");
         static readonly string UpdateScript = Path.Combine(AppDir, "update.ps1");
@@ -4545,7 +4546,7 @@ namespace ServerPanel
                 case "backups": path = BackupsDir; break;
                 case "worlds": path = WorldsDir; break;
                 case "logs": path = LogsDir; break;
-                case "server": path = RootDir; break;
+                case "server": path = BedrockDir; break;
             }
             if (path == null || !Directory.Exists(path)) return Result(false, T("Klasör bulunamadı.", "Folder not found."));
 

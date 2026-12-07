@@ -187,6 +187,16 @@ settings and logs stay as they are.
 - The desktop shortcuts are recreated with names in the panel's language (the scripts and the panel refer to
   them by these names). This installation's old shortcuts (in the other language, or even if you renamed them)
   are removed, so no duplicates are left.
+- **Updating from version 2.x:** version 3.0 uses a new folder layout: `app` holds the panel and its data,
+  `bedrock` holds the Minecraft server with its worlds, settings and backups (a `java` folder is reserved for later).
+  Setup lists what will be moved where and asks first. It then moves everything once inside the install folder
+  (nothing is copied or deleted; backups are renamed to `backup_<date>.zip`), converts the panel's settings
+  and data (the phone PIN, the language and the power plan option are kept) and replaces the firewall rules and the
+  shortcuts. If a step fails, everything is undone. If the move is interrupted (for example by a power cut),
+  running setup again offers to finish it or to undo it. The old app files are kept in `app\migration\v2-app`;
+  you can delete that folder once the panel works. Phones sign in to the panel again with the same PIN. If you
+  decline the administrator prompt during this update, phone access is turned off until you turn it on again in
+  the panel.
 
 ## Updating the Minecraft server
 
@@ -199,8 +209,8 @@ worlds and settings are kept.
 
 - The server is backed up automatically every time it stops and before every update. Exceptions: if Windows
   shuts down while the server is running, the world is saved but no backup is made; no backup is made either
-  if the server stops before it was ever ready (older backups are kept). Backups are in the `backups`
-  folder inside the install folder; the 10 newest backups are kept.
+  if the server stops before it was ever ready (older backups are kept). Backups are in the
+  `bedrock\backups` folder inside the install folder; the 10 newest backups are kept.
 - In the panel's **Backups** card, **Restore** next to a backup brings a world back to its state in that
   backup (while the server is stopped). The current state of the world is backed up separately first; the
   restored world is selected for the next start. Server settings and the allowlist are not
@@ -213,7 +223,7 @@ worlds and settings are kept.
    background for about 10 more minutes and then exits by itself. If you do not want to wait, open Task Manager
    (Ctrl+Shift+Esc), select `ServerPanel.exe` on the **Details** tab and choose **End task**.
 2. Delete the install folder (for example `C:\mcserver`). **Careful:** worlds and backups are in this folder
-   too; to keep them, first copy the `backups` folder somewhere else. If Windows says the folder or
+   too; to keep them, first copy the `bedrock\backups` folder somewhere else. If Windows says the folder or
    `ServerPanel.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager.
 3. Delete the three desktop shortcuts (**Server Panel**, **Start Server**, **Stop Server**; in a Turkish
    installation **Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**).

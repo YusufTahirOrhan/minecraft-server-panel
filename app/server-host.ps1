@@ -1060,7 +1060,7 @@ try {
   # the server must not create a new, empty world with that name.
   $selectedWorld = Read-ServerProperty 'level-name'
   $worldNone = $false
-  if ($selectedWorld) { try { $worldNone = -not (Test-Path -LiteralPath (Join-Path (Join-Path $RootDir 'worlds') $selectedWorld)) } catch { } }
+  if ($selectedWorld) { try { $worldNone = -not (Test-Path -LiteralPath (Join-Path $WorldsDir $selectedWorld)) } catch { } }
   if ($worldNone) {
     $pattern = '^previous-' + [regex]::Escape($selectedWorld) + '-\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$'
     $remaining = @(Get-ChildItem -LiteralPath (Join-Path $AppDir 'restore') -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pattern } | Sort-Object Name -Descending)
@@ -1161,7 +1161,7 @@ try {
   } catch { Write-Log ((Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
 
   $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)
-  $psi.WorkingDirectory = $RootDir
+  $psi.WorkingDirectory = $BedrockDir   # BDS reads server.properties and worlds from its working directory
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
   $psi.RedirectStandardInput = $true

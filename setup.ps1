@@ -1,13 +1,14 @@
-﻿# Bedrock Server Panel 2.1 - setup and update.
+﻿# Bedrock Server Panel 3.0 - setup and update.
 #
 # Run it by double-clicking Setup.cmd; it does not need to run as administrator.
 #   0. Asks for the setup language (Türkçe / English); the panel is installed in that language too.
 #   1. Asks for the install folder (recommended: C:\mcserver).
 #   2. If the folder already has an installation, it performs an "update": only the app files are replaced;
-#      worlds, backups, settings, logs and status files are left untouched.
+#      worlds, backups, settings, logs and status files are left untouched. A 2.x installation is first moved to the 3.0
+#      layout (app\, bedrock\) once, after confirmation (app\migrate.ps1; resumable and undoable).
 #   3. Copies the app files (app) to the install folder (byte for byte, encoding unchanged) and writes the panel's
 #      language and power plan settings (on a new install; on an update only the missing ones).
-#   4. If the Minecraft server (Bedrock Dedicated Server) is missing, downloads it from minecraft.net after the license is accepted.
+#   4. If the Minecraft server (Bedrock Dedicated Server) is missing, downloads it from minecraft.net into bedrock\ after the license is accepted.
 #   5. Builds the panel (ServerPanel.exe) with the .NET Framework compiler that ships with Windows.
 #   6. Checks the firewall rules; adds them with a single administrator prompt if needed.
 #   7. Creates the desktop shortcuts (replacing this installation's old shortcuts in either language).
@@ -52,7 +53,7 @@ if ('ğ'.Length -ne 1) {
 # ---------------------------------------------------------------- Constants
 
 $ProductName          = 'Bedrock Server Panel'
-$Version              = '2.1'
+$Version              = '3.0'
 $DefaultFolder        = 'C:\mcserver'
 $DefaultServerName    = 'Minecraft Sunucusu'
 $DefaultServerNameEn  = 'Minecraft Server'
@@ -71,7 +72,7 @@ $RepoDir              = $PSScriptRoot
 $SourceDir            = [IO.Path]::Combine($RepoDir, 'app')
 $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
 $Csc                  = [IO.Path]::Combine($env:WINDIR, 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
-$RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'restore.ps1', 'internet.ps1',
+$RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1',
                           'panel\index.html', 'panel\panel.js', 'panel\panel.css', 'panel\manifest.webmanifest',
                           'src\ServerPanel.cs', 'src\build.ps1')
 
@@ -224,9 +225,11 @@ function Test-DriveRoot([string]$path) { $path.TrimEnd('\').Length -le 2 }
 
 function Test-Installation([string]$k) {
   if (-not $k) { return $false }
-  # Hook point for the 3.0 migration: '_yonetim\ortak.ps1' marks a 2.x installation.
-  return ([IO.File]::Exists((Join-PathString $k 'app\common.ps1')) -or [IO.File]::Exists((Join-PathString $k '_yonetim\ortak.ps1')) -or
-          [IO.File]::Exists((Join-PathString $k 'bedrock_server.exe')))
+  # 3.0: app\common.ps1 or bedrock\bedrock_server.exe; 2.x (moved to the 3.0 layout by app\migrate.ps1): _yonetim\ortak.ps1 or
+  # bedrock_server.exe at the root; an interrupted migration: its journal.
+  return ([IO.File]::Exists((Join-PathString $k 'app\common.ps1')) -or [IO.File]::Exists((Join-PathString $k 'bedrock\bedrock_server.exe')) -or
+          [IO.File]::Exists((Join-PathString $k '_yonetim\ortak.ps1')) -or [IO.File]::Exists((Join-PathString $k 'bedrock_server.exe')) -or
+          [IO.File]::Exists((Join-PathString $k 'app\migration\journal.json')))
 }
 
 function Test-FolderEmpty([string]$k) {
@@ -432,31 +435,35 @@ function Assert-Environment {
 
 # Update mode: stops if that installation's server, update or restore is running.
 function Assert-NotRunning([string]$target) {
-  $exe = Join-PathString $target 'bedrock_server.exe'
+  $exe = Join-PathString $target 'bedrock\bedrock_server.exe'
   if ((Test-Mutex $HostMutexName) -or @(Get-ProcessesByPath 'bedrock_server' $exe).Count -gt 0) {
     Stop-WithError (Get-SetupText ('Minecraft sunucusu şu anda çalışıyor. Önce "' + (Get-ShortcutName 'stop') + '" ile ya da panelden kapatın, sonra kurulumu yeniden çalıştırın.') `
                 ('The Minecraft server is running right now. Stop it first with "' + (Get-ShortcutName 'stop') + '" or from the panel, then run setup again.'))
   }
   if (Test-Mutex $UpdateMutexName) { Stop-WithError (Get-SetupText 'Minecraft sunucusu şu anda güncelleniyor. Güncelleme bitince kurulumu yeniden çalıştırın.' 'The Minecraft server is being updated right now. Run setup again when the update has finished.') }
   if (Test-Mutex $MaintenanceMutexName) { Stop-WithError (Get-SetupText 'Şu anda bir yedek geri yükleniyor. Bitince kurulumu yeniden çalıştırın.' 'A backup is being restored right now. Run setup again when it has finished.') }
-  # A 2.x installation being updated (hook point for the 3.0 migration): its scripts still use the old mutex names.
+  # A 2.x installation being updated: its scripts still use the old mutex names.
   foreach ($legacy in $LegacyMutexNames) {
     if (Test-Mutex $legacy) {
       Stop-WithError (Get-SetupText 'Minecraft sunucusu ya da bakım işlemi (güncelleme, geri yükleme) şu anda çalışıyor. Bitince ya da kapatınca kurulumu yeniden çalıştırın.' `
                                     'The Minecraft server or a maintenance task (update, restore) is running right now. Run setup again when it has finished or been stopped.')
     }
   }
+  # 2.x server at the root, 2.x online play (playit) of this installation (app\migrate.ps1).
+  $problems = @(Get-LegacyRunningProblems $target)
+  if ($problems.Count -gt 0) { Stop-WithError ($problems -join ' ') }
 }
 
 # Closes this installation's open panel (does not affect the server). $true if one was closed.
-function Stop-Panel([string]$panelExe) {
-  $on = @(Get-ProcessesByPath 'ServerPanel' $panelExe)
+# $processName: 'ServerPanel' (3.0) or 'SunucuPaneli' (the 2.x panel, closed before the migration).
+function Stop-Panel([string]$panelExe, [string]$processName = 'ServerPanel') {
+  $on = @(Get-ProcessesByPath $processName $panelExe)
   if ($on.Count -eq 0) { return $false }
   foreach ($p in $on) { try { $p.Kill() } catch { } }
   foreach ($p in $on) { try { [void]$p.WaitForExit(10000) } catch { } }
-  if (@(Get-ProcessesByPath 'ServerPanel' $panelExe).Count -gt 0) {
-    Stop-WithError (Get-SetupText 'Açık olan Sunucu Paneli kapatılamadı. Paneli kapatıp (gerekirse Görev Yöneticisi''nden "ServerPanel") kurulumu yeniden çalıştırın.' `
-                'Could not close the open Server Panel. Close the panel (if needed, end "ServerPanel" in Task Manager) and run setup again.')
+  if (@(Get-ProcessesByPath $processName $panelExe).Count -gt 0) {
+    Stop-WithError (Get-SetupText ('Açık olan Sunucu Paneli kapatılamadı. Paneli kapatıp (gerekirse Görev Yöneticisi''nden "' + $processName + '") kurulumu yeniden çalıştırın.') `
+                ('Could not close the open Server Panel. Close the panel (if needed, end "' + $processName + '" in Task Manager) and run setup again.'))
   }
   return $true
 }
@@ -728,8 +735,13 @@ function ConvertTo-Base64Expression([string]$s) {
 }
 
 # $targets: programs whose rules are (re)created; each is @{ Program; Rules; Description }.
-# The 'rules ...', 'profile ...' and 'ERROR: ...' lines in the result file are internal markers (independent of the language).
-function Get-FirewallScript($targets, [int[]]$interfaces, [string]$resultFile) {
+# $legacyPrograms: programs whose rules in the 2.x group ('Minecraft Sunucu Paneli') are deleted (only this installation's
+# programs; rules of other programs in that group are never touched).
+# $legacyAnyGroup: the exact 2.x program paths of this installation (Get-LegacyExactPrograms); for the ones also in
+# $legacyPrograms, their rules in any group or none are deleted too (early 2.x installers created the server rules
+# without a group). Rules of any other program or path are never touched.
+# The 'rules ...', 'removed ...', 'profile ...' and 'ERROR: ...' lines in the result file are internal markers (independent of the language).
+function Get-FirewallScript($targets, [int[]]$interfaces, [string]$resultFile, [string[]]$legacyPrograms, [string[]]$legacyAnyGroup) {
   $s = New-Object System.Collections.Generic.List[string]
   $s.Add('$ErrorActionPreference = ''Stop''')
   $s.Add('$group = ' + (ConvertTo-Base64Expression $FirewallGroup))
@@ -737,6 +749,23 @@ function Get-FirewallScript($targets, [int[]]$interfaces, [string]$resultFile) {
   $s.Add('$messages = New-Object System.Collections.Generic.List[string]')
   $s.Add('$code = 0')
   $s.Add('try {')
+  if (@($legacyPrograms).Count -gt 0) {
+    $s.Add('  $legacyGroup = ' + (ConvertTo-Base64Expression $MigrationLegacyFirewallGroup))
+    foreach ($lp in @($legacyPrograms)) {
+      $s.Add('  $program = ' + (ConvertTo-Base64Expression $lp))
+      $s.Add('  foreach ($k in @(Get-NetFirewallRule -Group $legacyGroup -ErrorAction SilentlyContinue)) {')
+      $s.Add('    $p = [Environment]::ExpandEnvironmentVariables([string]($k | Get-NetFirewallApplicationFilter).Program)')
+      $s.Add('    if ([string]::Equals($p, $program, [StringComparison]::OrdinalIgnoreCase)) { $k | Remove-NetFirewallRule }')
+      $s.Add('  }')
+      if (@($legacyAnyGroup | Where-Object { $_ -and [string]::Equals($_, $lp, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+        $s.Add('  foreach ($f in @(Get-NetFirewallApplicationFilter -Program ([Management.Automation.WildcardPattern]::Escape($program)) -ErrorAction SilentlyContinue)) {')
+        $s.Add('    $p = [Environment]::ExpandEnvironmentVariables([string]$f.Program)')
+        $s.Add('    if ([string]::Equals($p, $program, [StringComparison]::OrdinalIgnoreCase)) { $f | Get-NetFirewallRule | Remove-NetFirewallRule }')
+        $s.Add('  }')
+      }
+      $s.Add('  $messages.Add(''removed ' + [IO.Path]::GetFileName($lp) + ''')')
+    }
+  }
   foreach ($h in @($targets)) {
     # This group's rules for this program are deleted and recreated; other rules are left alone.
     $s.Add('  $program = ' + (ConvertTo-Base64Expression $h.Program))
@@ -765,9 +794,9 @@ function Get-FirewallScript($targets, [int[]]$interfaces, [string]$resultFile) {
 }
 
 # Sets up the rules and/or the network profile with a single administrator (UAC) prompt.
-function Invoke-FirewallScript($targets, [int[]]$interfaces) {
+function Invoke-FirewallScript($targets, [int[]]$interfaces, [string[]]$legacyPrograms, [string[]]$legacyAnyGroup) {
   $resultFile = Join-PathString ([IO.Path]::GetTempPath()) ('mc-setup-' + [Guid]::NewGuid().ToString('N') + '.txt')
-  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-FirewallScript $targets $interfaces $resultFile)))
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-FirewallScript $targets $interfaces $resultFile $legacyPrograms $legacyAnyGroup)))
   $result = [pscustomobject]@{ Started = $false; Code = $null; Messages = @(); Error = $null }
   try {
     # -WorkingDirectory: without it Start-Process treats the current location as a wildcard path; if it contains [ ] the
@@ -800,6 +829,19 @@ function Get-FirewallResultText([string]$firewall) {
   return $firewall
 }
 
+# After a declined prompt or -SkipFirewall: if bedrock\bedrock_server.exe has no allow rules (ours or equivalent ones;
+# 2.x rules point to the old path and do not count), players on the local network cannot connect. Read-only check.
+function Write-LanFirewallWarning([string]$target, [string]$firewall) {
+  if ($script:serverRulesOk) { return }
+  if ($firewall -eq 'skipped') {
+    $state = $null
+    try { $state = Get-FirewallState (Join-PathString $target 'bedrock\bedrock_server.exe') $ServerRules } catch { }
+    if ($state -eq 'done' -or $state -eq 'equivalent') { $script:serverRulesOk = $true; return }
+  }
+  Write-SetupWarning (Get-SetupText 'Güvenlik duvarında sunucu için izin kuralı yok: yerel ağdaki (LAN) oyuncular, kurulum güvenlik duvarı adımıyla yeniden çalıştırılana (ve Windows izin penceresinde "Evet" denene) kadar sunucuya bağlanamaz.' `
+               'There is no firewall allow rule for the server: players on the local network (LAN) cannot connect until setup is run again with the firewall step (and "Yes" is clicked in the Windows permission prompt).')
+}
+
 # Returns: 'ready' | 'partial' | 'notDone' | 'skipped' | 'unchecked' (internal values; shown with Get-FirewallResultText).
 # Also sets $script:serverRulesOk: whether suitable rules for bedrock_server.exe (ours or equivalent ones) are in place.
 function Invoke-FirewallStep([string]$target) {
@@ -810,7 +852,7 @@ function Invoke-FirewallStep([string]$target) {
   # panel also adds missing rules itself when the feature is turned on.
   $phoneEnabled = Test-PhoneAccess (Join-PathString $target 'app')
   $targets = @(
-    @{ Type = 'server'; Program = (Join-PathString $target 'bedrock_server.exe'); Rules = $ServerRules
+    @{ Type = 'server'; Program = (Join-PathString $target 'bedrock\bedrock_server.exe'); Rules = $ServerRules
        Description = (Get-SetupText 'Minecraft Bedrock sunucusu' 'Minecraft Bedrock server')
        Name = (Get-SetupText 'Minecraft sunucusu' 'Minecraft server')
        NeedText = (Get-SetupText 'Telefonların sunucuya bağlanabilmesi için güvenlik duvarına kural eklenmesi gerekiyor.' 'Firewall rules are needed so that phones can connect to the server.')
@@ -840,6 +882,13 @@ function Invoke-FirewallStep([string]$target) {
     }
     if ($h.Type -ne 'panel' -and ($status -eq 'done' -or $status -eq 'equivalent')) { $script:serverRulesOk = $true }
   }
+  # 2.x rules of this installation (old group, old program paths): replaced on the same prompt.
+  $legacyPrograms = @()
+  try { $legacyPrograms = @(Get-LegacyFirewallPrograms $target) } catch { }
+  if ($legacyPrograms.Count -gt 0) {
+    Write-Info (Get-SetupText ('Bu kurulumun 2.x sürümünden kalan güvenlik duvarı kuralları var (eski program yolları: ' + (($legacyPrograms | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ') + '); yenileriyle değiştirilecek.') `
+                 ('This installation has firewall rules left from version 2.x (old program paths: ' + (($legacyPrograms | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ') + '); they will be replaced by the new ones.'))
+  }
 
   $interfaces = @()
   $common = @()
@@ -860,7 +909,7 @@ function Invoke-FirewallStep([string]$target) {
     }
   }
   if ($panelLater) {
-    if ($missing.Count -gt 0 -or $interfaces.Count -gt 0) {
+    if ($missing.Count -gt 0 -or $interfaces.Count -gt 0 -or $legacyPrograms.Count -gt 0) {
       Write-Info $panelLater.NeedText
       $missing.Add($panelLater)
     } else {
@@ -868,7 +917,7 @@ function Invoke-FirewallStep([string]$target) {
                    'Panel: no rules needed now; they are added when "Phone access" is turned on in the panel (Windows asks for permission once then).')
     }
   }
-  $ruleRequired = ($missing.Count -gt 0)
+  $ruleRequired = ($missing.Count -gt 0 -or $legacyPrograms.Count -gt 0)
   if (-not $ruleRequired -and $interfaces.Count -eq 0) {
     if ($common.Count -gt 0) { return 'partial' }
     return 'ready'
@@ -880,10 +929,14 @@ function Invoke-FirewallStep([string]$target) {
     Write-Info (Get-SetupText ('  - "' + $FirewallGroup + '" grubunda ' + $h.ListText + ' ' + @($h.Rules).Count + ' gelen kuralı: yerel ağdan izin, ortak ağlardan engel') `
                  ('  - ' + @($h.Rules).Count + ' inbound rules ' + $h.ListText + ' in the "' + $FirewallGroup + '" group: allow from the local network, block from public networks'))
   }
+  if ($legacyPrograms.Count -gt 0) {
+    Write-Info (Get-SetupText ('  - bu kurulumun 2.x programları için kalan eski kuralları silmek (' + (($legacyPrograms | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ') + '; "' + $MigrationLegacyFirewallGroup + '" grubunda ya da grupsuz)') `
+                 ('  - deleting the old rules left for this installation''s 2.x programs (' + (($legacyPrograms | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ', ') + '; in the "' + $MigrationLegacyFirewallGroup + '" group or without a group)'))
+  }
   if ($interfaces.Count -gt 0) { Write-Info (Get-SetupText '  - ağ profilini "Özel" yapmak' '  - setting the network profile to "Private"') }
   Write-Info (Get-SetupText 'Pencerede "Evet"e tıklayın. Görünmüyorsa görev çubuğunda yanıp sönen kalkan simgesine tıklayın.' 'Click "Yes" in that window. If you do not see it, click the flashing shield icon on the taskbar.')
   Wait-Enter (Get-SetupText 'Hazır olduğunuzda Enter''a basın' 'Press Enter when you are ready')
-  $r = Invoke-FirewallScript $missing.ToArray() $interfaces
+  $r = Invoke-FirewallScript $missing.ToArray() $interfaces $legacyPrograms (Get-LegacyExactPrograms $target)
   if (-not $r.Started) {
     Write-SetupWarning (Get-SetupText ('Yönetici izni verilmedi; güvenlik duvarı ayarlanmadı (' + $r.Error + '). Bu adımı tekrarlamak için kurulumu aynı klasörle yeniden çalıştırın.') `
                  ('Administrator permission was not given; the firewall was not set up (' + $r.Error + '). To repeat this step, run setup again with the same folder.'))
@@ -906,6 +959,12 @@ function Invoke-FirewallStep([string]$target) {
       Write-SetupWarning (Get-SetupText 'Panel için güvenlik duvarı kuralları eklenemedi; "Telefondan erişim" açılırken panel yeniden izin ister.' 'Could not add the panel''s firewall rules; the panel asks for permission again when "Phone access" is turned on.')
     }
     else { $all = $false; Write-SetupWarning (Get-SetupText 'Güvenlik duvarı kuralları eklenemedi; telefonlar bağlanamayabilir.' 'Could not add the firewall rules; phones may not be able to connect.') }
+  }
+  if ($legacyPrograms.Count -gt 0) {
+    $legacyLeft = @()
+    try { $legacyLeft = @(Get-LegacyFirewallPrograms $target) } catch { }
+    if ($legacyLeft.Count -eq 0) { Write-Ok (Get-SetupText '2.x sürümünden kalan eski kurallar silindi.' 'The old rules left from version 2.x were deleted.') }
+    else { $all = $false; Write-SetupWarning (Get-SetupText 'Bazı eski (2.x) güvenlik duvarı kuralları silinemedi; zararsızdır, kurulum bir sonraki çalıştırmada yeniden dener.' 'Some old (2.x) firewall rules could not be deleted; they do no harm, and setup tries again the next time it runs.') }
   }
   if ($interfaces.Count -gt 0) {
     $remaining = @()
@@ -935,16 +994,53 @@ function Get-ShortcutName([string]$type, [string]$Language) {
 
 function Get-ShortcutDefinitions([string]$target) {
   $management = Join-PathString $target 'app'
+  $legacy = Join-PathString $target '_yonetim'   # 2.x app folder: shortcuts pointing there are replaced too
   $shell32 = Join-PathString $env:SystemRoot 'System32\shell32.dll'
   $panelExe = Join-PathString $management 'ServerPanel.exe'
   @(
     @{ Type = 'panel'; Name = (Get-ShortcutName 'panel'); Target = $panelExe; Arg = ''; Icon = $panelExe + ',0'; Folder = $management
+       Legacy = @{ Target = (Join-PathString $legacy 'SunucuPaneli.exe'); Arg = '' }
        Description = (Get-SetupText 'Minecraft sunucusunun yönetim paneli: durum, oyuncular, ayarlar, dünyalar, sürüm ve yedekler.' 'Management panel for the Minecraft server: status, players, settings, worlds, version and backups.') },
     @{ Type = 'start'; Name = (Get-ShortcutName 'start'); Target = $PsExe; Arg = ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-PathString $management 'start.ps1') + '"'); Icon = $shell32 + ',137'; Folder = $management
+       Legacy = @{ Target = $PsExe; Arg = ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-PathString $legacy 'baslat.ps1') + '"') }
        Description = (Get-SetupText 'Minecraft sunucusunu başlatır ve konsolunu gösterir.' 'Starts the Minecraft server and shows its console.') },
     @{ Type = 'stop'; Name = (Get-ShortcutName 'stop'); Target = $PsExe; Arg = ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-PathString $management 'stop.ps1') + '"'); Icon = $shell32 + ',27'; Folder = $management
+       Legacy = @{ Target = $PsExe; Arg = ('-NoProfile -ExecutionPolicy Bypass -File "' + (Join-PathString $legacy 'kapat.ps1') + '"') }
        Description = (Get-SetupText 'Minecraft sunucusunu dünyayı kaydedip kapatır ve yedek alır.' 'Saves the world, stops the Minecraft server and makes a backup.') }
   )
+}
+
+# Folders used for shortcuts (functions so that tests can point them at scratch folders).
+function Get-DesktopFolder { [Environment]::GetFolderPath('Desktop') }
+function Get-StartupFolder { [Environment]::GetFolderPath('Startup') }
+
+# 2.x startup shortcut "Sunucu Paneli (telefon).lnk" of this installation (-> _yonetim\SunucuPaneli.exe): replaced by the
+# 3.0 one ("Bedrock Server Panel (phone).lnk" -> app\ServerPanel.exe --no-browser, as the panel creates it) while Phone
+# access is on, otherwise only removed. Other shortcuts are not touched. Returns 'replaced' | 'removed' | $null.
+function Update-StartupShortcut([string]$target, [bool]$phoneAccess) {
+  $folder = Get-StartupFolder
+  if (-not $folder) { return $null }
+  $old = Join-PathString $folder $MigrationLegacyStartupName
+  if (-not [IO.File]::Exists($old)) { return $null }
+  $management = Join-PathString $target 'app'
+  $panelExe = Join-PathString $management 'ServerPanel.exe'
+  $sh = New-Object -ComObject WScript.Shell
+  try {
+    $o = $null
+    try { $o = Read-Shortcut $sh $old } catch { return $null }
+    if (-not $o.Target -or -not (Test-SamePath $o.Target (Join-PathString $target '_yonetim\SunucuPaneli.exe'))) { return $null }
+    $result = 'removed'
+    if ($phoneAccess) {
+      # Same description as the panel writes (in the panel language).
+      $description = 'Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.'
+      if ((Get-ShortcutName 'panel') -ceq 'Server Panel') { $description = 'Bedrock Server Panel: runs in the background for phone access.' }
+      $t = @{ Target = $panelExe; Arg = '--no-browser'; Folder = $management; Icon = $panelExe + ',0'; Description = $description }
+      Write-Shortcut $sh (Join-PathString $folder $MigrationStartupName) $t
+      $result = 'replaced'
+    }
+    [IO.File]::Delete($old)
+    return $result
+  } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh) }
 }
 
 # Target and arguments of a shortcut (does not write the file). Throws if it cannot be read.
@@ -987,7 +1083,7 @@ function New-Shortcuts([string]$Folder, [string]$target) {
         if ([IO.Path]::GetExtension($f) -ine '.lnk') { continue }
         $o = $null
         try { $o = Read-Shortcut $sh $f } catch { continue }
-        foreach ($t in $definitions) { if (Test-ShortcutMatch $o $t) { $old[$t.Type].Add($f); break } }
+        foreach ($t in $definitions) { if ((Test-ShortcutMatch $o $t) -or ($t.Legacy -and (Test-ShortcutMatch $o $t.Legacy))) { $old[$t.Type].Add($f); break } }
       }
     }
     foreach ($t in $definitions) {
@@ -1057,6 +1153,103 @@ function Write-SummaryLine([string]$label, [string]$value, [string]$color) {
   if ($color) { Write-Host $value -ForegroundColor $color } else { Write-Host $value }
 }
 
+# ---------------------------------------------------------------- Moving a 2.x installation to the 3.0 layout (app\migrate.ps1)
+
+# Step 2 (update mode): if the folder has the 2.x layout, shows what will be moved where and asks for confirmation (not
+# with -Silent); if a previous migration was interrupted, asks whether to finish it or undo it. Nothing is changed here,
+# except when the user chooses to undo an interrupted migration. Returns 'migrate' | 'resume' | 'rolledBack' | $null.
+function Confirm-Migration([string]$target) {
+  $state = Get-MigrationState $target
+  if ($state -eq 'corrupt') {
+    Stop-WithError (Get-SetupText ('Yarıda kalmış bir klasör taşımasının kaydı okunamadı: ' + (Join-PathString $target 'app\migration\journal.json') + '. Hiçbir şey değiştirilmedi; dosyaları elle denetleyin.') `
+                ('The record of an interrupted folder move could not be read: ' + (Join-PathString $target 'app\migration\journal.json') + '. Nothing was changed; check the files by hand.'))
+  }
+  if ($state -eq 'needed') {
+    $plan = New-MigrationPlan $target -IgnoreLocked @(Get-LegacyPanelExe $target)
+    Write-Host ''
+    Write-Info (Get-SetupText ('Bu klasördeki kurulum 2.x sürümüne ait. ' + $Version + ' sürümünde klasör düzeni değişti; kurulum dosyaları bir kez yeni yerlerine taşıyacak:') `
+                 ('The installation in this folder is version 2.x. Version ' + $Version + ' uses a new folder layout; setup will move the files to their new places once:'))
+    $lines = $plan.SummaryTr
+    if ($script:SetupLanguage -ceq 'en') { $lines = $plan.SummaryEn }
+    foreach ($l in $lines) { Write-Info ('  - ' + $l) }
+    Write-Muted (Get-SetupText 'Her şey aynı disk içinde taşınır, kopyalanmaz; hiçbir dünya, yedek ya da ayar silinmez. Bir adım başarısız olursa yapılan her şey geri alınır. Güvenlik duvarı kuralları ve kısayollar da yeni yollarla değiştirilir.' `
+                 'Everything is moved on the same disk, not copied; no world, backup or setting is deleted. If a step fails, everything done so far is undone. Firewall rules and shortcuts are also replaced with the new paths.')
+    foreach ($n in $plan.Notes) { Write-Muted $n }
+    if ($plan.Problems.Count -gt 0) {
+      Stop-WithError ((Get-SetupText 'Yeni klasör düzenine taşıma yapılamıyor; hiçbir şey değiştirilmedi. ' 'Cannot move to the new folder layout; nothing was changed. ') + ($plan.Problems -join ' '))
+    }
+    if (-not (Read-YesNo (Get-SetupText 'Yeni klasör düzenine taşınsın mı?' 'Move to the new folder layout?') $true)) {
+      Stop-Cancelled (Get-SetupText 'Taşıma yapılmadı; hiçbir değişiklik yapılmadı. Kurulum 2.x haliyle çalışmaya devam eder.' 'The move was not done; nothing was changed. The installation keeps working as 2.x.')
+    }
+    return 'migrate'
+  }
+  if ($state -eq 'interrupted') {
+    $p = Get-MigrationProgress $target
+    Write-Host ''
+    Write-Info (Get-SetupText ('Bu klasörde yarıda kalmış bir klasör taşıması var (2.x -> 3.0; başlangıç ' + $p.Started + ', ' + $p.Done + '/' + $p.Total + ' adım yapıldı).') `
+                 ('This folder has an interrupted folder move (2.x -> 3.0; started ' + $p.Started + ', ' + $p.Done + '/' + $p.Total + ' steps done).'))
+    if ($Silent) {
+      Write-Info (Get-SetupText 'Sessiz kurulum: taşıma kaldığı yerden tamamlanacak.' 'Silent setup: the move will be finished from where it stopped.')
+      return 'resume'
+    }
+    for ($i = 0; $i -lt 10; $i++) {
+      $c = Read-Host ('  ' + (Get-SetupText 'D = devam et (taşımayı tamamla), G = geri al (2.x haline döndür), İ = iptal [D]' 'C = continue (finish the move), U = undo (back to 2.x), X = cancel [C]'))
+      if ($null -eq $c) { $c = '' }
+      $c = $c.Trim().Replace([string][char]0x130, 'i').ToLowerInvariant()
+      if (@('', 'd', 'devam', 'c', 'continue') -contains $c) { return 'resume' }
+      if (@('g', 'geri', 'u', 'undo') -contains $c) {
+        Assert-NotRunning $target
+        Undo-Migration $target
+        Write-Ok (Get-SetupText 'Taşıma geri alındı: kurulum 2.x haliyle duruyor, hiçbir şey silinmedi. Kurulumu yeniden çalıştırarak taşımayı istediğiniz zaman yapabilirsiniz.' `
+                       'The move was undone: the installation is as it was (2.x) and nothing was deleted. You can run setup again to do the move at any time.')
+        return 'rolledBack'
+      }
+      if (@('i', 'iptal', 'x', 'cancel', 'h', 'n') -contains $c) { break }
+      Write-Host ('  ' + (Get-SetupText 'Lütfen D, G ya da İ yazın.' 'Please type C, U or X.')) -ForegroundColor Yellow
+    }
+    Stop-Cancelled (Get-SetupText 'Kurulum yapılmadı; yarıda kalan taşıma olduğu gibi bırakıldı.' 'Setup was cancelled; the interrupted move was left as it is.')
+  }
+  return $null
+}
+
+# Step 3: closes the 2.x panel of this installation (it is stateless) and runs or finishes the migration.
+function Invoke-MigrationStep([string]$target, [string]$mode) {
+  Write-Info (Get-SetupText 'Kurulum yeni klasör düzenine taşınıyor (2.x -> 3.0)...' 'Moving the installation to the new folder layout (2.x -> 3.0)...')
+  if (Stop-Panel (Get-LegacyPanelExe $target) 'SunucuPaneli') { Write-Info (Get-SetupText 'Açık olan 2.x paneli kapatıldı (sunucuyu etkilemez).' 'The open 2.x panel was closed (this does not affect the server).') }
+  if ($mode -eq 'resume') {
+    $script:migrationResult = Resume-Migration $target
+  } else {
+    $plan = New-MigrationPlan $target
+    if ($plan.Problems.Count -gt 0) {
+      Stop-WithError ((Get-SetupText 'Yeni klasör düzenine taşıma yapılamıyor; hiçbir şey değiştirilmedi. ' 'Cannot move to the new folder layout; nothing was changed. ') + ($plan.Problems -join ' '))
+    }
+    $script:migrationResult = Invoke-Migration $plan
+  }
+  Write-Ok (Get-SetupText 'Klasör düzeni taşındı ve doğrulandı.' 'The folder layout was moved and verified.')
+}
+
+# The user declined the administrator prompt right after the migration: the 2.x phone-access rules point to the old exe, so
+# phone access is turned off (the PIN stays). The panel's switch adds the rules (one prompt) when it is turned on again.
+function Disable-PhoneAccessAfterMigration([string]$management) {
+  try {
+    Save-ManagementSettings $management ([ordered]@{ PhoneAccess = $false })
+    Write-SetupWarning (Get-SetupText 'Yönetici izni verilmediği için telefondan erişim kapatıldı (eski güvenlik duvarı kuralları 2.x yollarını gösteriyor). Panelde "Telefondan erişim"i yeniden açtığınızda Windows bir kez izin ister; PIN aynı kalır.' `
+                 'Administrator permission was not given, so phone access was turned off (the old firewall rules point to the 2.x paths). When you turn "Phone access" on again in the panel, Windows asks for permission once; the PIN stays the same.')
+  } catch {
+    Write-SetupWarning ((Get-SetupText 'Telefondan erişim kapatılamadı: ' 'Could not turn off phone access: ') + $_.Exception.Message)
+  }
+}
+
+# Step 8: what was moved where.
+function Write-MigrationSummary([string]$target) {
+  Write-Host ''
+  Write-Host ('  ' + (Get-SetupText 'Yeni klasör düzenine taşınanlar (2.x -> 3.0):' 'Moved to the new folder layout (2.x -> 3.0):')) -ForegroundColor Cyan
+  foreach ($l in $script:migrationResult.Summary) { Write-Info ('  - ' + $l) }
+  foreach ($n in $script:migrationResult.Notes) { Write-Muted ('  ' + $n) }
+  Write-Muted (Get-SetupText ('Eski uygulama dosyaları silinmedi (' + (Join-PathString $target 'app\migration\v2-app') + '); panel düzgün çalıştıktan sonra isterseniz bu klasörü silebilirsiniz.') `
+               ('The old app files were not deleted (' + (Join-PathString $target 'app\migration\v2-app') + '); once the panel works properly, you may delete that folder.'))
+}
+
 # ---------------------------------------------------------------- Main flow
 
 function Invoke-Setup {
@@ -1066,16 +1259,20 @@ function Invoke-Setup {
   Write-Step 1 (Get-SetupText 'Kurulum klasörü' 'Install folder')
   $target = Select-InstallFolder
   $management = Join-PathString $target 'app'
-  $serverExe = Join-PathString $target 'bedrock_server.exe'
+  $serverExe = Join-PathString $target 'bedrock\bedrock_server.exe'
   $panelExe = Join-PathString $management 'ServerPanel.exe'
+  $script:migrationResult = $null
   Write-Ok ((Get-SetupText 'Klasör: ' 'Folder: ') + $target)
 
   Write-Step 2 (Get-SetupText 'Hazırlık' 'Preparation')
   $update = Test-Installation $target
+  $migration = $null   # 'migrate' | 'resume' (2.x installation moved to the 3.0 layout in step 3)
   if ($update) {
     Write-Info (Get-SetupText 'Bu klasörde bir kurulum var: GÜNCELLEME yapılacak.' 'This folder already has an installation: it will be UPDATED.')
     Write-Muted (Get-SetupText 'Yalnızca uygulama dosyaları yenilenir; dünyalar, yedekler, ayarlar, kayıtlar ve durum dosyaları korunur.' 'Only the app files are replaced; worlds, backups, settings, logs and status files are kept.')
     Assert-NotRunning $target
+    $migration = Confirm-Migration $target
+    if ($migration -eq 'rolledBack') { return }
   } else {
     Write-Info (Get-SetupText 'Yeni kurulum yapılacak.' 'A new installation will be made.')
   }
@@ -1093,13 +1290,15 @@ function Invoke-Setup {
       break
     }
   }
-  $serverExists = [IO.File]::Exists($serverExe)
+  # A 2.x server at the root is moved to bedrock\ in step 3.
+  $serverExists = [IO.File]::Exists($serverExe) -or ($migration -and [IO.File]::Exists((Join-PathString $target 'bedrock_server.exe')))
   $toDownload = (-not $serverExists -and -not $SkipServerDownload)
   if ($toDownload) { Confirm-Eula }
   if (-not $Silent) {
     Write-Host ''
     $operation = Get-SetupText 'yeni kurulum' 'new installation'
     if ($update) { $operation = Get-SetupText 'güncelleme (dünyalar, yedekler ve ayarlar korunur)' 'update (worlds, backups and settings are kept)' }
+    if ($migration) { $operation = Get-SetupText 'güncelleme 2.x -> 3.0 (yeni klasör düzenine taşıma; dünyalar, yedekler ve ayarlar korunur)' 'update 2.x -> 3.0 (move to the new folder layout; worlds, backups and settings are kept)' }
     $serverText = Get-SetupText 'zaten kurulu' 'already installed'
     if ($toDownload) { $serverText = Get-SetupText 'minecraft.net''ten indirilecek' 'will be downloaded from minecraft.net' }
     elseif (-not $serverExists) { $serverText = Get-SetupText 'indirilmeyecek (-SkipServerDownload)' 'will not be downloaded (-SkipServerDownload)' }
@@ -1117,10 +1316,13 @@ function Invoke-Setup {
 
   Write-Step 3 (Get-SetupText 'Uygulama dosyaları' 'App files')
   if ($update) { Assert-NotRunning $target }
+  if ($migration) { Invoke-MigrationStep $target $migration }
   if (-not [IO.Directory]::Exists($management)) { [void][IO.Directory]::CreateDirectory($management) }
   if (Stop-Panel $panelExe) { Write-Info (Get-SetupText 'Açık olan panel kapatıldı (sunucuyu etkilemez).' 'The open panel was closed (this does not affect the server).') }
   # Was the app installed before (a folder with only bedrock_server.exe does not count)? The settings defaults depend on it.
-  $previousApp = [IO.File]::Exists((Join-PathString $management 'common.ps1'))
+  # A migrated 2.x installation counts if it had panel settings (they were converted to management-settings.json).
+  $previousApp = [IO.File]::Exists((Join-PathString $management 'common.ps1')) -or
+                 ([IO.File]::Exists((Join-PathString $management 'migration\journal.json')) -and [IO.File]::Exists((Join-PathString $management 'management-settings.json')))
   $list = Get-AppFileList
   Copy-AppFiles $management $list
   Write-Ok ((Get-SetupText ($list.Count.ToString() + ' dosya kopyalandı ve doğrulandı: ') ($list.Count.ToString() + ' files copied and verified: ')) + $management)
@@ -1149,7 +1351,7 @@ function Invoke-Setup {
     $name = Read-ServerName
     try {
       Write-ServerName $management $name
-      if ((Get-ServerProperty (Join-PathString $target 'server.properties') 'server-name') -ne $name) { throw (Get-SetupText 'server.properties''te değer görünmüyor.' 'the value does not appear in server.properties.') }
+      if ((Get-ServerProperty (Join-PathString $target 'bedrock\server.properties') 'server-name') -ne $name) { throw (Get-SetupText 'server.properties''te değer görünmüyor.' 'the value does not appear in server.properties.') }
       Write-Ok ((Get-SetupText 'Sunucu adı: ' 'Server name: ') + $name)
     } catch {
       Write-SetupWarning (Get-SetupText ('Sunucu adı yazılamadı (' + $_.Exception.Message + '). Panelin "Sunucu ayarları" kartından değiştirebilirsiniz.') `
@@ -1174,6 +1376,8 @@ function Invoke-Setup {
 
   Write-Step 6 (Get-SetupText 'Güvenlik duvarı' 'Firewall')
   $firewall = Invoke-FirewallStep $target
+  if ($script:migrationResult -and $firewall -eq 'notDone' -and (Test-PhoneAccess $management)) { Disable-PhoneAccessAfterMigration $management }
+  if ($firewall -eq 'notDone' -or $firewall -eq 'skipped') { Write-LanFirewallWarning $target $firewall }
 
   Write-Step 7 (Get-SetupText 'Masaüstü kısayolları' 'Desktop shortcuts')
   $shortcut = Get-SetupText 'atlandı' 'skipped'
@@ -1182,7 +1386,7 @@ function Invoke-Setup {
     Write-Muted (Get-SetupText 'Atlandı (-SkipShortcuts).' 'Skipped (-SkipShortcuts).')
   } else {
     try {
-      $desktop = [Environment]::GetFolderPath('Desktop')
+      $desktop = Get-DesktopFolder
       $removed = @(New-Shortcuts $desktop $target)
       $shortcut = (Get-SetupText 'masaüstünde: ' 'on the desktop: ') + ((@('panel', 'start', 'stop') | ForEach-Object { Get-ShortcutName $_ }) -join ', ')
       $shortcutExists = $true
@@ -1194,11 +1398,21 @@ function Invoke-Setup {
     }
   }
 
+  if ($update) {
+    try {
+      switch (Update-StartupShortcut $target (Test-PhoneAccess $management)) {
+        'replaced' { Write-Ok ((Get-SetupText 'Windows açılış kısayolu yenisiyle değiştirildi: ' 'The Windows startup shortcut was replaced by the new one: ') + $MigrationStartupName) }
+        'removed'  { Write-Muted (Get-SetupText 'Eski (2.x) Windows açılış kısayolu kaldırıldı (telefondan erişim kapalı).' 'The old (2.x) Windows startup shortcut was removed (phone access is off).') }
+      }
+    } catch { Write-SetupWarning ((Get-SetupText 'Windows açılış kısayolu güncellenemedi: ' 'Could not update the Windows startup shortcut: ') + $_.Exception.Message) }
+  }
+
   Write-Step 8 (Get-SetupText 'Bitti' 'Done')
   Write-Host ''
   Write-Host ('  ' + (Get-SetupText 'Kurulum tamamlandı.' 'Setup complete.')) -ForegroundColor Green
   $operation = Get-SetupText 'yeni kurulum' 'new installation'
   if ($update) { $operation = Get-SetupText 'güncelleme (dünyalar, yedekler ve ayarlar korundu)' 'update (worlds, backups and settings were kept)' }
+  if ($script:migrationResult) { $operation = Get-SetupText 'güncelleme 2.x -> 3.0 (yeni klasör düzeni; dünyalar, yedekler ve ayarlar korundu)' 'update 2.x -> 3.0 (new folder layout; worlds, backups and settings were kept)' }
   $serverText = Get-SetupText 'indirilmedi' 'not downloaded'
   $serverColor = 'Yellow'
   if ([IO.File]::Exists($serverExe)) { $serverText = (Get-SetupText 'sürüm ' 'version ') + (Get-Item -LiteralPath $serverExe).VersionInfo.FileVersion; $serverColor = '' }
@@ -1211,6 +1425,7 @@ function Invoke-Setup {
   if ($script:panelLanguage) { Write-SummaryLine (Get-SetupText 'Panel dili' 'Panel language') (Get-LanguageName $script:panelLanguage) }
   Write-SummaryLine (Get-SetupText 'Güvenlik duvarı' 'Firewall') (Get-FirewallResultText $firewall) $firewallColor
   Write-SummaryLine (Get-SetupText 'Kısayollar' 'Shortcuts') $shortcut
+  if ($script:migrationResult) { Write-MigrationSummary $target }
   Write-Host ''
   Write-Info (Get-SetupText ('Sunucuyu masaüstündeki "' + (Get-ShortcutName 'start') + '" kısayoluyla ya da panelden başlatın.') ('Start the server with the "' + (Get-ShortcutName 'start') + '" shortcut on the desktop or from the panel.'))
   Write-Info (Get-SetupText 'Telefonlardan (aynı Wi-Fi ağında): Minecraft > Oyna > Arkadaşlar > LAN Oyunları,' 'From phones (on the same Wi-Fi network): Minecraft > Play > Friends > LAN Games,')
@@ -1249,6 +1464,10 @@ function Invoke-Setup {
     Start-PanelInBackground $panelExe $management
   }
 }
+
+# The 2.x -> 3.0 migration (functions only); read from the downloaded app folder, it is not installed yet.
+$MigrationScript = [IO.Path]::Combine($SourceDir, 'migrate.ps1')
+if ([IO.File]::Exists($MigrationScript)) { . $MigrationScript }
 
 # For tests: when the file is dot-sourced (". .\setup.ps1") only the functions are defined and setup does not run.
 if ($MyInvocation.InvocationName -eq '.') { return }

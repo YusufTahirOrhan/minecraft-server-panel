@@ -1,5 +1,5 @@
 ﻿# Restores one world from a backup. The panel's Backups card runs this with "Restore"; it can also be run by hand:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File "<install folder>\app\restore.ps1" -Backup "<install folder>\backups\backup_....zip" -World "<world folder>" [-GameMode <game mode>] [-Difficulty <difficulty>]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "<install folder>\app\restore.ps1" -Backup "<install folder>\bedrock\backups\backup_....zip" -World "<world folder>" [-GameMode <game mode>] [-Difficulty <difficulty>]
 # Runs only while the server is stopped; while it runs the server cannot be started and no update can be done.
 #  1. Only worlds/<World>/ is extracted from the backup to a temp folder (file paths that leave the folder are rejected).
 #  2. A normal backup (safety backup) is made of the current state of all worlds; the backup being restored is not
@@ -11,7 +11,7 @@
 #   {"Ok":true|false,"Message":"...","SafetyBackup":"<zip name>"|null}
 # With -Panel nothing else is written to stdout. Exit code: 0 on success, 1 on error.
 param(
-  [string]$Backup,   # full path of the backup file (only <install folder>\backups\backup_*.zip)
+  [string]$Backup,   # full path of the backup file (only <install folder>\bedrock\backups\backup_*.zip)
   [string]$World,   # folder name of the world to restore (worlds/<name>/ in the backup)
   [string]$GameMode,     # optional: this world's game mode (survival, creative, adventure) -> gamemode
   [string]$Difficulty,  # optional: this world's difficulty (peaceful, easy, normal, hard) -> difficulty
@@ -178,7 +178,7 @@ try {
 
   # 5. Replace the world folder (a move on the same disk: fast and atomic). If it fails, the old folder is put back.
   if ((Get-ServerProcesses).Count -gt 0) { Stop-WithError (Get-LocalizedText 'Sunucu (bedrock_server.exe) bu sırada başlatılmış; geri yükleme yapılmadı.' 'The server (bedrock_server.exe) was started in the meantime; nothing was restored.') }
-  $worldsFolder = Join-Path $RootDir 'worlds'
+  $worldsFolder = $WorldsDir
   [void][IO.Directory]::CreateDirectory($worldsFolder)
   $targetWorld = Join-Path $worldsFolder $World
   if (Test-Path -LiteralPath $targetWorld) {

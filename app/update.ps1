@@ -1,7 +1,7 @@
 ﻿# Updates the Bedrock server to the latest stable version published by Microsoft.
 # Started from the panel's Version card; it can also be run by hand:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File "<install folder>\app\update.ps1"
-# Kept: worlds\ (the worlds), server.properties, allowlist.json, permissions.json.
+# The server lives in <install folder>\bedrock. Kept: worlds\ (the worlds), backups\, server.properties, allowlist.json, permissions.json.
 # A backup is made before the update. The old version's files are moved to app\update\old-<version>\
 # (only the previous version is kept). If a step fails, the change is undone.
 # -FirstInstall: downloads and installs the server while bedrock_server.exe does not exist yet (called by the setup program).
@@ -20,9 +20,9 @@ $ProgressPreference = 'SilentlyContinue'
 $UpdateFile = Join-Path $AppDir 'update.json'
 $WorkDir     = Join-Path $AppDir 'update'
 $KeptFiles     = @('server.properties', 'allowlist.json', 'permissions.json')   # left untouched if present
-$Skipped     = @('worlds')
+$Skipped     = @('worlds', 'backups')   # never replaced (backups is not in the package; listed so it can never be moved aside)
 $VersionsUrl = 'https://net-secondary.web.minecraft-services.net/api/v1.0/download/links'
-$UserAgent      = 'BedrockServerPanel/2.1'
+$UserAgent      = 'BedrockServerPanel/3.0'
 $utf8        = New-Object Text.UTF8Encoding($false)
 $Operation       = Get-LocalizedText 'güncelleme' 'the update'
 if ($FirstInstall) { $Operation = Get-LocalizedText 'setup' 'the installation' }
@@ -117,7 +117,7 @@ function Undo-ServerUpdate($moved, [string]$oldFolder, [string]$newFolder) {
   $done = $true
   for ($i = $moved.Count - 1; $i -ge 0; $i--) {
     $t = $moved[$i]
-    $target = Join-Path $RootDir $t.Name
+    $target = Join-Path $BedrockDir $t.Name
     try {
       if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination (Join-Path $newFolder $t.Name) }
       if ($t.Old) { Move-Item -LiteralPath (Join-Path $oldFolder $t.Name) -Destination $target }
@@ -152,7 +152,7 @@ try {
   if ($FirstInstall) {
     if (Test-Path -LiteralPath $ServerExe) { throw ((Get-LocalizedText 'Sunucu zaten kurulu ({0}). Güncellemek için update.ps1''yi -FirstInstall olmadan çalıştırın.' 'The server is already installed ({0}). To update it, run update.ps1 without -FirstInstall.') -f $ServerExe) }
     $installed = $null
-    Write-Log ((Get-LocalizedText 'Minecraft sunucusu şu klasöre kurulacak: ' 'The Minecraft server will be installed in: ') + $RootDir)
+    Write-Log ((Get-LocalizedText 'Minecraft sunucusu şu klasöre kurulacak: ' 'The Minecraft server will be installed in: ') + $BedrockDir)
   } else {
     if ((Test-HostRunning) -or (Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Sunucu çalışıyor. Güncellemek için önce sunucuyu kapatın.' 'The server is running. Stop the server before updating.') }
     if (-not (Test-Path -LiteralPath $ServerExe)) { throw ((Get-LocalizedText 'Sunucu programı bulunamadı: {0}. Sunucu kurulu değil; Setup.cmd ile kurun.' 'Server program not found: {0}. The server is not installed; install it with Setup.cmd.') -f $ServerExe) }
@@ -230,7 +230,7 @@ try {
   try {
     foreach ($o in @(Get-ChildItem -LiteralPath $newFolder -Force)) {
       if ($Skipped -contains $o.Name) { continue }
-      $target = Join-Path $RootDir $o.Name
+      $target = Join-Path $BedrockDir $o.Name
       $isExists = Test-Path -LiteralPath $target
       if ($isExists -and $KeptFiles -contains $o.Name) { continue }
       if ($isExists) {
@@ -264,7 +264,7 @@ try {
   if (-not $FirstInstall) {
     foreach ($k in 'behavior_packs', 'resource_packs', 'config') {
       $oldAlt = Join-Path $oldFolder $k
-      $newAlt = Join-Path $RootDir $k
+      $newAlt = Join-Path $BedrockDir $k
       if (-not (Test-Path -LiteralPath $oldAlt -PathType Container) -or -not (Test-Path -LiteralPath $newAlt -PathType Container)) { continue }
       foreach ($c in @(Get-ChildItem -LiteralPath $oldAlt -Force)) {
         if (Test-Path -LiteralPath (Join-Path $newAlt $c.Name)) { continue }   # came with the new package
@@ -279,7 +279,7 @@ try {
     }
     if ($privateMoved.Count -gt 0) { Write-Log ((Get-LocalizedText 'Sunucu klasörüne eklenmiş öğeler yeni sürüme taşındı: ' 'Items added to the server folder were moved to the new version: ') + ($privateMoved -join ', ')) }
     $oldAllowlist = Join-Path $oldFolder 'config\default\permissions.json'
-    $newAllowlist = Join-Path $RootDir 'config\default\permissions.json'
+    $newAllowlist = Join-Path $BedrockDir 'config\default\permissions.json'
     try {
       if ((Test-Path -LiteralPath $oldAllowlist -PathType Leaf) -and (Test-Path -LiteralPath $newAllowlist -PathType Leaf) -and
           [IO.File]::ReadAllText($oldAllowlist) -cne [IO.File]::ReadAllText($newAllowlist)) {

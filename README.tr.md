@@ -180,6 +180,16 @@ ayarlar ve kayıtlar olduğu gibi kalır.
 - Masaüstü kısayolları panelin dilindeki adlarla yeniden oluşturulur (panel ve betikler kısayolları bu adlarla
   anar). Bu kuruluma ait eski kısayollar (öbür dildeki adlarla ya da yeniden adlandırılmış olsalar da)
   kaldırılır; masaüstünde iki kopya kalmaz.
+- **2.x sürümünden güncelleme:** 3.0 yeni bir klasör düzeni kullanır: `app` panelin ve verilerinin,
+  `bedrock` Minecraft sunucusunun, dünyalarının, ayarlarının ve yedeklerinin klasörüdür (`java` klasörü ileride
+  kullanılmak üzere ayrılmıştır). Kurulum neyin nereye taşınacağını gösterir ve önce sorar. Sonra her şeyi kurulum
+  klasörünün içinde bir kez taşır (hiçbir şey kopyalanmaz ya da silinmez; yedeklerin adı `backup_<tarih>.zip` olur),
+  panelin ayarlarını ve verilerini dönüştürür (telefon PIN'i, dil ve güç planı ayarı korunur), güvenlik duvarı
+  kurallarını ve kısayolları yenileriyle değiştirir. Bir adım başarısız olursa her şey geri alınır. Taşıma yarıda
+  kalırsa (örneğin elektrik kesilirse) kurulumu yeniden çalıştırdığınızda taşımayı tamamlamayı ya da geri almayı
+  önerir. Eski uygulama dosyaları `app\migration\v2-app` klasöründe saklanır; panel düzgün çalıştıktan sonra bu
+  klasörü silebilirsiniz. Telefonlar panele aynı PIN ile yeniden giriş yapar. Bu güncellemede yönetici iznini
+  vermezseniz telefondan erişim, panelden yeniden açana kadar kapalı kalır.
 
 ## Minecraft sunucusunu güncelleme
 
@@ -191,7 +201,7 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
 
 - Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. İstisna: Windows sunucu açıkken
   kapatılırsa dünya kaydedilir ama yedek alınmaz; sunucu hiç hazır olmadan kapanırsa da yedek alınmaz (eski
-  yedekler korunur). Yedekler kurulum klasöründeki `backups` klasöründedir; en yeni 10 yedek saklanır.
+  yedekler korunur). Yedekler kurulum klasöründeki `bedrock\backups` klasöründedir; en yeni 10 yedek saklanır.
 - Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
@@ -203,7 +213,7 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
    10 dakika daha çalışır, sonra kendiliğinden kapanır. Beklemek istemezseniz Görev Yöneticisi'ni
    (Ctrl+Shift+Esc) açın, **Ayrıntılar** sekmesinde `ServerPanel.exe`'yi seçip **Görevi sonlandır** deyin.
 2. Kurulum klasörünü silin (örneğin `C:\mcserver`). **Dikkat:** dünyalar ve yedekler de bu klasördedir;
-   saklamak istiyorsanız önce `backups` klasörünü başka bir yere kopyalayın. Windows klasörün ya da
+   saklamak istiyorsanız önce `bedrock\backups` klasörünü başka bir yere kopyalayın. Windows klasörün ya da
    `ServerPanel.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz bekleyin ya da
    Görev Yöneticisi'nden sonlandırın.
 3. Masaüstündeki üç kısayolu silin (**Sunucu Paneli**, **Sunucuyu Başlat**, **Sunucuyu Kapat**; İngilizce

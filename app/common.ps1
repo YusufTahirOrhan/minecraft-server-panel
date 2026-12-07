@@ -1,18 +1,21 @@
 ﻿# Minecraft Bedrock server - shared settings and helper functions.
 # Loaded by start.ps1, stop.ps1, server-host.ps1, update.ps1, restore.ps1, internet.ps1 and the setup program.
 # The install folder is not fixed: this file lives in <install folder>\app, and the root is its parent folder.
+# Layout (3.0): <root>\app (this app), <root>\bedrock (the Bedrock Dedicated Server with its worlds, settings and backups).
 
 $RootDir         = Split-Path -Parent $PSScriptRoot
 $AppDir     = Join-Path $RootDir 'app'
+$BedrockDir = Join-Path $RootDir 'bedrock'   # Bedrock server root: bedrock_server.exe, worlds, server.properties, ...
 $CommandsDir    = Join-Path $AppDir 'commands'
 $LogsDir      = Join-Path $AppDir 'logs'
-$BackupsDir    = Join-Path $RootDir 'backups'
+$BackupsDir    = Join-Path $BedrockDir 'backups'
+$WorldsDir     = Join-Path $BedrockDir 'worlds'
 $StatusFile  = Join-Path $AppDir 'status.json'
 $LastShutdownFile  = Join-Path $AppDir 'last-shutdown.json'
 $HostErrorFile    = Join-Path $AppDir 'host-error.txt'
 $HostScript   = Join-Path $AppDir 'server-host.ps1'
-$ServerExe   = Join-Path $RootDir 'bedrock_server.exe'
-$PropertiesFile     = Join-Path $RootDir 'server.properties'
+$ServerExe   = Join-Path $BedrockDir 'bedrock_server.exe'
+$PropertiesFile     = Join-Path $BedrockDir 'server.properties'
 $PlayersFile = Join-Path $AppDir 'players.json'   # history of players who have connected before
 $PositionsFile  = Join-Path $AppDir 'positions.json'    # last positions of connected players (for the panel)
 $HostMutexName    = 'Local\BedrockServerPanel.Host'
@@ -124,7 +127,7 @@ $PlayitUrl       = 'https://github.com/playit-cloud/playit-agent/releases/downlo
 $PlayitSize       = 7868512
 $PlayitSha256      = '0D41B44091894FA9F4648264BF6A5DD3E11D17BA2EBCB9EBF7F5F5E0D7613FD6'
 $PlayitSigner      = 'O=Developed Methods LLC'
-$PlayitProgramName  = 'Bedrock Server Panel 2.1'                      # shown as "Program" on playit.gg (ASCII, at most 30 chars: the API rejects longer ones)
+$PlayitProgramName  = 'Bedrock Server Panel 3.0'                    # shown as "Program" on playit.gg (ASCII, at most 30 chars: the API rejects longer ones)
 $PlayitTunnelName    = 'Minecraft Bedrock'                              # ASCII only
 $PlayitApi         = 'https://api.playit.gg'
 $InternetPort      = 19132                                            # port players type in (playit always uses 19132 for this type)
@@ -550,7 +553,7 @@ function New-Backup([string]$Keep) {
   $count = 0
   $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
   try {
-    $worlds = Join-Path $RootDir 'worlds'
+    $worlds = $WorldsDir
     if (Test-Path -LiteralPath $worlds) {
       foreach ($f in @(Get-ChildItem -LiteralPath $worlds -Recurse -File -Force)) {
         $inner = 'worlds/' + $f.FullName.Substring($worlds.Length + 1).Replace('\', '/')
@@ -559,7 +562,7 @@ function New-Backup([string]$Keep) {
       }
     }
     foreach ($n in 'server.properties', 'allowlist.json', 'permissions.json') {
-      $f = Join-Path $RootDir $n
+      $f = Join-Path $BedrockDir $n
       if (Test-Path -LiteralPath $f) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n, [IO.Compression.CompressionLevel]::Optimal); $count++ }
     }
   } finally { $zip.Dispose() }

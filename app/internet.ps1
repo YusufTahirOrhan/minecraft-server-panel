@@ -358,7 +358,7 @@ function Invoke-PlayitApi([string]$path, $body, [string]$key) {
     $request.Method = 'POST'
     $request.ContentType = 'application/json'
     $request.Accept = 'application/json'
-    $request.UserAgent = 'BedrockServerPanel/2.1'
+    $request.UserAgent = 'BedrockServerPanel/3.0'
     $request.Timeout = 20000
     $request.ReadWriteTimeout = 20000
     $request.AllowAutoRedirect = $false
@@ -532,7 +532,7 @@ function Remove-PartialDownloads {
 function Invoke-AgentDownload([string]$address, [string]$target, [long]$expectedSize) {
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
   $request = [Net.HttpWebRequest]([Net.WebRequest]::Create($address))
-  $request.UserAgent = 'BedrockServerPanel/2.1'
+  $request.UserAgent = 'BedrockServerPanel/3.0'
   $request.Timeout = 20000
   $request.ReadWriteTimeout = 20000
   $response = $request.GetResponse()
