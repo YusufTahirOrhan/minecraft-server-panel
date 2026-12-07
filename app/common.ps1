@@ -18,7 +18,21 @@ $ServerExe   = Join-Path $BedrockDir 'bedrock_server.exe'
 $PropertiesFile     = Join-Path $BedrockDir 'server.properties'
 $PlayersFile = Join-Path $AppDir 'players.json'   # history of players who have connected before
 $PositionsFile  = Join-Path $AppDir 'positions.json'    # last positions of connected players (for the panel)
-$HostMutexName    = 'Local\MinecraftServerPanel.Host'
+$WorldSettingsFile = Join-Path $AppDir 'world-settings.json'   # per-world settings kept by the panel
+$ServerDir = $BedrockDir   # root of the server of the current edition (see Use-Edition)
+# Java Edition (Paper) layout: <root>\java (paper.jar, worlds, settings, backups); created only by the Java setup.
+$JavaDir        = Join-Path $RootDir 'java'
+$JavaRuntimeDir = Join-Path $JavaDir 'runtime'                  # fixed name: the firewall rules name its java.exe
+$JavaExe        = [IO.Path]::Combine($JavaRuntimeDir, 'bin', 'java.exe')
+$PaperJar       = Join-Path $JavaDir 'paper.jar'
+$PaperInfoFile  = Join-Path $JavaDir 'paper.json'                # installed Paper/runtime record (java-update.ps1)
+$JavaWorldsDir  = Join-Path $JavaDir 'worlds'
+$JavaBackupsDir = Join-Path $JavaDir 'backups'
+$JavaStateDir   = Join-Path $AppDir 'java'                       # Java player history, positions, world settings
+$ServerEditions = @('bedrock', 'java')
+$JavaMemoryOptions = @(2048, 3072, 4096, 6144, 8192)            # MB (JavaMemoryMB; 4096 if missing or invalid)
+$Edition = 'bedrock'
+$HostMutexName   = 'Local\MinecraftServerPanel.Host'
 $UpdateMutexName = 'Local\MinecraftServerPanel.Update'   # held while update.ps1 runs
 $MaintenanceMutexName      = 'Local\MinecraftServerPanel.Restore'        # held while restore.ps1 restores from a backup
 $PanelMutexName      = 'Local\MinecraftServerPanel.Panel'       # held while ServerPanel.exe is open
@@ -339,7 +353,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 13 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 15 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -360,6 +374,8 @@ function Get-ManagementSettings([switch]$Strict) {
     UpdateCheckEnabled   = $true                 # the panel checks GitHub once a day for a newer app release and shows a notice (on if missing)
     MinimapEnabled       = $false                # world map card: the panel renders the world into tiles while it runs (off if missing)
     MinimapIntervalMinutes = 15                  # map refresh interval: 1, 5, 15, 30 or 60 minutes (15 if missing or invalid)
+    ServerEdition        = 'bedrock'             # 'bedrock' or 'java'; any other value means 'bedrock'
+    JavaMemoryMB         = 4096                  # Java server memory: 2048, 3072, 4096, 6144 or 8192 MB (4096 if missing or invalid)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -369,6 +385,36 @@ function Get-ManagementSettings([switch]$Strict) {
     }
   }
   return $a
+}
+
+# Edition chosen in the panel ('bedrock' or 'java'; 'bedrock' if missing or invalid); never throws.
+function Get-ServerEdition { return [string](Get-ManagementSettings).ServerEdition }
+
+# Points the server path variables ($ServerDir, $WorldsDir, $BackupsDir, $PropertiesFile, $ServerExe, $PlayersFile,
+# $PositionsFile, $WorldSettingsFile, $Edition) at the given edition's files. Bedrock is the default when this file loads;
+# scripts that can serve both editions call it explicitly. Any value other than 'java' means Bedrock.
+function Use-Edition([string]$Name) {
+  if ($Name -ceq 'java') {
+    $script:Edition = 'java'
+    $script:ServerDir = $JavaDir
+    $script:WorldsDir = $JavaWorldsDir
+    $script:BackupsDir = $JavaBackupsDir
+    $script:PropertiesFile = Join-Path $JavaDir 'server.properties'
+    $script:ServerExe = $JavaExe
+    $script:PlayersFile = Join-Path $JavaStateDir 'players.json'
+    $script:PositionsFile = Join-Path $JavaStateDir 'positions.json'
+    $script:WorldSettingsFile = Join-Path $JavaStateDir 'world-settings.json'
+  } else {
+    $script:Edition = 'bedrock'
+    $script:ServerDir = $BedrockDir
+    $script:WorldsDir = Join-Path $BedrockDir 'worlds'
+    $script:BackupsDir = Join-Path $BedrockDir 'backups'
+    $script:PropertiesFile = Join-Path $BedrockDir 'server.properties'
+    $script:ServerExe = Join-Path $BedrockDir 'bedrock_server.exe'
+    $script:PlayersFile = Join-Path $AppDir 'players.json'
+    $script:PositionsFile = Join-Path $AppDir 'positions.json'
+    $script:WorldSettingsFile = Join-Path $AppDir 'world-settings.json'
+  }
 }
 
 # Is the text a valid scheduled stop time ('HH:mm', 00:00-23:59, two digits each; the same rule as the panel)?
@@ -447,6 +493,13 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
       $d = [double]$p.Value
       if ($d -ge 1 -and $d -le 60 -and $d -eq [math]::Floor($d) -and $MinimapIntervalOptions -contains [int]$d) { $a.MinimapIntervalMinutes = [int]$d }
+    }
+    $p = $o['ServerEdition']
+    if ($p -and $p.Value -is [string] -and [string]$p.Value -ceq 'java') { $a.ServerEdition = 'java' }
+    $p = $o['JavaMemoryMB']
+    if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
+      $d = [double]$p.Value
+      if ($d -ge 1 -and $d -le 100000 -and $d -eq [math]::Floor($d) -and $JavaMemoryOptions -contains [int]$d) { $a.JavaMemoryMB = [int]$d }
     }
   } catch { }
   return $a
@@ -530,8 +583,10 @@ function Test-MaintenanceRunning {
   return $false
 }
 
+# This installation's server processes of the current edition (full path equal to $ServerExe: bedrock_server.exe, or the
+# Java runtime's java.exe inside the install folder; case-insensitive).
 function Get-ServerProcesses {
-  @(Get-Process -Name 'bedrock_server' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq $ServerExe })
+  @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($ServerExe)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq $ServerExe })
 }
 
 # This installation's playitd processes (full path equal to $PlayitExe; case-insensitive).

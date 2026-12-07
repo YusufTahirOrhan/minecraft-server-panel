@@ -244,4 +244,45 @@ Check ($oldG -ceq '{"ports":{"type":"tunnel-type","details":"nethernet-with-sign
 $claim = ConvertTo-Json -InputObject ([ordered]@{ code = '0011223344556677'; agent_type = 'self-managed'; version = $PlayitProgramName }) -Depth 10 -Compress
 Check ($claim -ceq '{"code":"0011223344556677","agent_type":"self-managed","version":"Minecraft Server Panel 3.0"}') 'claim/setup body exact'
 
+# ---- Edition setting and path abstraction (ServerEdition, JavaMemoryMB, Use-Edition) ----
+$utf8e = New-Object Text.UTF8Encoding($false)
+Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue
+$a = Get-ManagementSettings
+Check ($a.ServerEdition -ceq 'bedrock' -and $a.JavaMemoryMB -eq 4096 -and $a.Keys.Count -eq 15) 'edition: defaults bedrock / 4096 MB; 15 keys'
+Check ((Get-ServerEdition) -ceq 'bedrock') 'edition: Get-ServerEdition without a settings file -> bedrock'
+[IO.File]::WriteAllText($ManagementSettingsFile, '{"ServerEdition":"java","JavaMemoryMB":6144}', $utf8e)
+$a = Get-ManagementSettings
+Check ($a.ServerEdition -ceq 'java' -and $a.JavaMemoryMB -eq 6144 -and (Get-ServerEdition) -ceq 'java') 'edition: java / 6144 read'
+foreach ($v in @('"Java"', '"JAVA"', '"java "', '1', 'true', 'null', '""', '["java"]', '{"a":1}', '"pocket"')) {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"ServerEdition":' + $v + ',"JavaMemoryMB":' + $v + '}', $utf8e)
+  $a = Get-ManagementSettings
+  Check ($a.ServerEdition -ceq 'bedrock' -and $a.JavaMemoryMB -eq 4096) ('edition: invalid ' + $v + ' -> bedrock / 4096')
+}
+foreach ($v in @('1024', '4097', '4096.5', '"4096"', '-4096', '16384')) {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"JavaMemoryMB":' + $v + '}', $utf8e)
+  Check ((Get-ManagementSettings).JavaMemoryMB -eq 4096) ('edition: memory ' + $v + ' -> 4096')
+}
+foreach ($v in 2048, 3072, 4096, 6144, 8192) {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"JavaMemoryMB":' + $v + '}', $utf8e)
+  Check ((Get-ManagementSettings).JavaMemoryMB -eq $v) ('edition: memory option ' + $v)
+}
+[IO.File]::WriteAllText($ManagementSettingsFile, '{"ServerEdition":"java"', $utf8e)
+Check ((Get-ServerEdition) -ceq 'bedrock') 'edition: unreadable settings -> bedrock'
+Remove-Item -LiteralPath $ManagementSettingsFile -Force
+# Bedrock is the default when common.ps1 loads
+Check ($Edition -ceq 'bedrock' -and $ServerDir -eq (Join-Path $fakeRoot 'bedrock') -and $WorldsDir -eq (Join-Path $fakeRoot 'bedrock\worlds') -and $BackupsDir -eq (Join-Path $fakeRoot 'bedrock\backups') -and $PropertiesFile -eq (Join-Path $fakeRoot 'bedrock\server.properties') -and $ServerExe -eq (Join-Path $fakeRoot 'bedrock\bedrock_server.exe') -and $PlayersFile -eq (Join-Path $fakeApp 'players.json') -and $PositionsFile -eq (Join-Path $fakeApp 'positions.json') -and $WorldSettingsFile -eq (Join-Path $fakeApp 'world-settings.json')) 'edition: Bedrock paths on load'
+Check ($JavaDir -eq (Join-Path $fakeRoot 'java') -and $JavaRuntimeDir -eq (Join-Path $fakeRoot 'java\runtime') -and $JavaExe -eq (Join-Path $fakeRoot 'java\runtime\bin\java.exe') -and $PaperJar -eq (Join-Path $fakeRoot 'java\paper.jar') -and $PaperInfoFile -eq (Join-Path $fakeRoot 'java\paper.json') -and $JavaWorldsDir -eq (Join-Path $fakeRoot 'java\worlds') -and $JavaBackupsDir -eq (Join-Path $fakeRoot 'java\backups') -and $JavaStateDir -eq (Join-Path $fakeApp 'java')) 'edition: Java paths'
+Use-Edition 'java'
+Check ($Edition -ceq 'java' -and $ServerDir -eq $JavaDir -and $WorldsDir -eq $JavaWorldsDir -and $BackupsDir -eq $JavaBackupsDir -and $PropertiesFile -eq (Join-Path $fakeRoot 'java\server.properties') -and $ServerExe -eq $JavaExe -and $PlayersFile -eq (Join-Path $fakeApp 'java\players.json') -and $PositionsFile -eq (Join-Path $fakeApp 'java\positions.json') -and $WorldSettingsFile -eq (Join-Path $fakeApp 'java\world-settings.json')) 'edition: Use-Edition java re-points every path'
+Check ($BedrockDir -eq (Join-Path $fakeRoot 'bedrock') -and $StatusFile -eq (Join-Path $fakeApp 'status.json') -and $LogsDir -eq (Join-Path $fakeApp 'logs')) 'edition: shared paths unchanged'
+Check (-not (Test-Path -LiteralPath $JavaDir) -and -not (Test-Path -LiteralPath $JavaStateDir)) 'edition: switching creates no java folders'
+Use-Edition 'JAVA'
+Check ($Edition -ceq 'bedrock' -and $ServerExe -eq (Join-Path $fakeRoot 'bedrock\bedrock_server.exe') -and $PlayersFile -eq (Join-Path $fakeApp 'players.json')) 'edition: any other name -> Bedrock'
+Use-Edition 'java'; Use-Edition 'bedrock'
+Check ($WorldsDir -eq (Join-Path $fakeRoot 'bedrock\worlds') -and $PropertiesFile -eq (Join-Path $fakeRoot 'bedrock\server.properties') -and $WorldSettingsFile -eq (Join-Path $fakeApp 'world-settings.json')) 'edition: back to Bedrock'
+Check (@(Get-ServerProcesses).Count -eq 0) 'edition: Get-ServerProcesses (bedrock) finds nothing in the scratch install'
+Use-Edition 'java'
+Check (@(Get-ServerProcesses).Count -eq 0) 'edition: Get-ServerProcesses (java, by full path) finds nothing in the scratch install'
+Use-Edition 'bedrock'
+
 Write-Outcome

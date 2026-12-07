@@ -1389,6 +1389,7 @@ try {
   $old = Read-Status
   $status = [ordered]@{
     HostPid          = $PID
+    Edition          = $Edition   # 'bedrock' or 'java' (the panel shows this edition while the host runs)
     ServerPid        = $null
     Status            = 'starting'
     Log              = $logPath
@@ -1474,7 +1475,7 @@ try {
   } catch { Write-Log ((Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
 
   $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)
-  $psi.WorkingDirectory = $BedrockDir   # BDS reads server.properties and worlds from its working directory
+  $psi.WorkingDirectory = $ServerDir   # BDS reads server.properties and worlds from its working directory
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
   $psi.RedirectStandardInput = $true
@@ -1593,6 +1594,7 @@ try {
   $windowsStopping = Test-SessionEnding
   $summary = [ordered]@{
     Time           = (Get-Date).ToString('s')
+    Edition        = $Edition
     ExitCode       = $null
     Forced           = $false
     Automatic        = $false   # stopped automatically because nobody was online

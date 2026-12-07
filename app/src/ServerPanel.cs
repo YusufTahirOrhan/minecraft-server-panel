@@ -873,32 +873,43 @@ namespace ServerPanel
         // The app's version (X.Y.Z). Its single source is app\VERSION: build.ps1 puts it into the exe's version attributes.
         static readonly string PanelVersion = ReadOwnVersion();
         // Paths are derived from the exe's location: <install folder>\app\ServerPanel.exe (order matters: PanelExe first, then
-        // AppDir, then RootDir and BedrockDir). Application.ExecutablePath is not used: it returns a wrong path if the folder name contains
+        // AppDir, then RootDir and BedrockRoot). Application.ExecutablePath is not used: it returns a wrong path if the folder name contains
         // something like '#' or '%41'. PanelExe is also used in the firewall rules and the startup shortcut.
         static readonly string PanelExe = Path.GetFullPath(typeof(Program).Assembly.Location);
         static readonly string AppDir = Path.GetDirectoryName(PanelExe);
         static readonly string RootDir = Path.GetDirectoryName(AppDir) ?? AppDir;
-        static readonly string BedrockDir = Path.Combine(RootDir, "bedrock");   // Bedrock server root (exe, worlds, settings, backups)
+        static readonly string BedrockRoot = Path.Combine(RootDir, "bedrock");   // Bedrock server root (exe, worlds, settings, backups)
+        static readonly string JavaRoot = Path.Combine(RootDir, "java");         // Java (Paper) server root (paper.jar, runtime, worlds, settings, backups)
+        static readonly string JavaStateDir = Path.Combine(AppDir, "java");      // Java player history, positions, world settings
+        static readonly string JavaExe = Path.Combine(JavaRoot, "runtime", "bin", "java.exe");
+        static readonly string PaperJar = Path.Combine(JavaRoot, "paper.jar");
+        static readonly string PaperInfoFile = Path.Combine(JavaRoot, "paper.json");
+        // Edition whose files the panel shows ("bedrock" or "java"): read at startup, set on a switch and refreshed by the Watchdog.
+        // While the server manager runs, the Edition in status.json is authoritative.
+        static volatile string currentEdition = "bedrock";
+        static bool IsJava { get { return currentEdition == "java"; } }
+        // Paths of the current edition's server (the same layout as common.ps1 Use-Edition).
+        static string ServerDir { get { return IsJava ? JavaRoot : BedrockRoot; } }
         static readonly string CommandsDir = Path.Combine(AppDir, "commands");
         static readonly string LogsDir = Path.Combine(AppDir, "logs");
-        static readonly string BackupsDir = Path.Combine(BedrockDir, "backups");
-        static readonly string WorldsDir = Path.Combine(BedrockDir, "worlds");
+        static string BackupsDir { get { return Path.Combine(ServerDir, "backups"); } }
+        static string WorldsDir { get { return Path.Combine(ServerDir, "worlds"); } }
         static readonly string WebRoot = Path.Combine(AppDir, "panel");
         static readonly string StatusFile = Path.Combine(AppDir, "status.json");
         static readonly string LastShutdownFile = Path.Combine(AppDir, "last-shutdown.json");
-        static readonly string PlayersFile = Path.Combine(AppDir, "players.json");
-        static readonly string PositionsFile = Path.Combine(AppDir, "positions.json");
+        static string PlayersFile { get { return Path.Combine(IsJava ? JavaStateDir : AppDir, "players.json"); } }
+        static string PositionsFile { get { return Path.Combine(IsJava ? JavaStateDir : AppDir, "positions.json"); } }
         static readonly string VersionsFile = Path.Combine(AppDir, "versions.json");
         static readonly string UpdateFile = Path.Combine(AppDir, "update.json");
-        static readonly string WorldSettingsFile = Path.Combine(AppDir, "world-settings.json");
+        static string WorldSettingsFile { get { return Path.Combine(IsJava ? JavaStateDir : AppDir, "world-settings.json"); } }
         static readonly string ErrorLogFile = Path.Combine(AppDir, "panel-error.log");
         static readonly string HostErrorFile = Path.Combine(AppDir, "host-error.txt");
         static readonly string ManagementSettingsFile = Path.Combine(AppDir, "management-settings.json");
         static readonly string SessionsFile = Path.Combine(AppDir, "sessions.json");    // phone sessions (token hashes)
-        static readonly string PropertiesFile = Path.Combine(BedrockDir, "server.properties");
-        static readonly string AllowlistFile = Path.Combine(BedrockDir, "allowlist.json");
-        static readonly string PermissionsFile = Path.Combine(BedrockDir, "permissions.json");
-        static readonly string ServerExe = Path.Combine(BedrockDir, "bedrock_server.exe");
+        static string PropertiesFile { get { return Path.Combine(ServerDir, "server.properties"); } }
+        static string AllowlistFile { get { return Path.Combine(ServerDir, IsJava ? "whitelist.json" : "allowlist.json"); } }
+        static string PermissionsFile { get { return Path.Combine(ServerDir, IsJava ? "ops.json" : "permissions.json"); } }
+        static string ServerExe { get { return IsJava ? JavaExe : Path.Combine(BedrockRoot, "bedrock_server.exe"); } }
         static readonly string HostScript = Path.Combine(AppDir, "server-host.ps1");
         static readonly string MinimapDir = Path.Combine(AppDir, "minimap");   // world map cache: minimap\<world key>\ (Minimap.cs PanelWorker)
         static readonly string World3DDir = Path.Combine(AppDir, "world3d");   // 3D view: atlas\<pack key>\ built from the user's own pack (World3D.cs)
@@ -1023,6 +1034,7 @@ namespace ServerPanel
                 return MinecraftServerPanel.World3D.World3DTool.Run(args, Console.Out);
             }
             RefreshLanguage();
+            RefreshEdition();
             bool browser = !args.Contains("--no-browser") && !args.Contains("--tarayici-yok");   // also accept the 2.x flag (old startup shortcuts)
             bool createdNew;
             panelMutex = new Mutex(true, PanelMutexName, out createdNew);
@@ -1071,6 +1083,7 @@ namespace ServerPanel
             {
                 if (!first) Thread.Sleep(15000);
                 RefreshLanguage();   // log lines written in the background should use the current language too
+                try { RefreshEdition(); } catch (Exception e) { LogError(e); }
                 try { AutoCleanUpOldSession(); } catch (Exception e) { LogError(e); }
                 try { RepairPhoneListener(); } catch (Exception e) { LogError(e); }
                 try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
@@ -2409,9 +2422,10 @@ namespace ServerPanel
         static int OrphanedServerCount()
         {
             int count = 0;
-            foreach (var p in Process.GetProcessesByName("bedrock_server"))
+            var exe = ServerExe;   // bedrock_server.exe, or the Java runtime's java.exe inside the install folder
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
             {
-                try { if (string.Equals(p.MainModule.FileName, ServerExe, StringComparison.OrdinalIgnoreCase)) count++; }
+                try { if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) count++; }
                 catch { }
                 finally { p.Dispose(); }
             }
@@ -2614,8 +2628,10 @@ namespace ServerPanel
                 else status = "starting";
             }
             else status = OrphanedServerCount() > 0 ? "orphaned" : "off";
+            if (host && d != null) currentEdition = NormalizeEdition(Str(d, "Edition"));   // the running server's edition
 
             s["status"] = status;
+            s["edition"] = currentEdition;
             s["oldSession"] = !host && d != null;
             // Did the previous session change the power plan or lid setting (it does not while ChangePowerPlan is off)?
             // Only then does the panel mention power settings in the old-session warning.
@@ -3929,8 +3945,8 @@ namespace ServerPanel
         // { pack_id, version } to the world's world_resource_packs.json / world_behavior_packs.json (the file is copied to .bak first;
         // one entry per uuid). Changes only while the server is stopped.
 
-        static readonly string ResourcePacksDir = Path.Combine(BedrockDir, "resource_packs");
-        static readonly string BehaviorPacksDir = Path.Combine(BedrockDir, "behavior_packs");
+        static readonly string ResourcePacksDir = Path.Combine(BedrockRoot, "resource_packs");
+        static readonly string BehaviorPacksDir = Path.Combine(BedrockRoot, "behavior_packs");
         static readonly string InstalledPacksFile = Path.Combine(AppDir, "installed-packs.json");
         const long PackUploadLimit = 256L * 1024 * 1024;        // .mcpack / .mcaddon upload: at most 256 MB
         const long PackExtractLimit = 1024L * 1024 * 1024;      // contents: at most 1 GB uncompressed
@@ -4577,8 +4593,67 @@ namespace ServerPanel
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
-            "World3DPackPath"
+            "World3DPackPath", "ServerEdition", "JavaMemoryMB"
         };
+        // Java server memory in MB (JavaMemoryMB; the same list as common.ps1 $JavaMemoryOptions); 4096 if missing or invalid.
+        internal static readonly int[] JavaMemoryOptions = { 2048, 3072, 4096, 6144, 8192 };
+        const int DefaultJavaMemory = 4096;
+
+        // "java" only for exactly "java"; anything else (missing, invalid) is "bedrock" (the same rule as common.ps1 Get-ManagementSettings).
+        internal static string NormalizeEdition(object o) { return o as string == "java" ? "java" : "bedrock"; }
+
+        // Edition the panel shows: while the server manager runs, the one in status.json (it may have been started before a switch
+        // was saved); otherwise the ServerEdition setting.
+        static void RefreshEdition()
+        {
+            if (IsHostRunning())
+            {
+                var d = ReadStatus();
+                if (d == null) return;   // being rewritten: keep the current value
+                currentEdition = NormalizeEdition(Str(d, "Edition"));   // a 3.0 host writes no Edition: Bedrock
+                return;
+            }
+            currentEdition = NormalizeEdition(ReadManagementSettings()["ServerEdition"]);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MemoryStatusEx
+        {
+            public uint Length, MemoryLoad;
+            public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtendedVirtual;
+        }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx m);
+
+        // Physical memory of this computer in MB; 0 if it cannot be read.
+        static long PhysicalMemoryMB()
+        {
+            try
+            {
+                var m = new MemoryStatusEx();
+                m.Length = (uint)Marshal.SizeOf(typeof(MemoryStatusEx));
+                return GlobalMemoryStatusEx(ref m) ? (long)(m.TotalPhys / (1024 * 1024)) : 0;
+            }
+            catch { return 0; }
+        }
+
+        // The Java server may use at most half of the physical memory (the computer is also used for other work); null if allowed.
+        static string CheckJavaMemory(int mb)
+        {
+            long total = PhysicalMemoryMB();
+            if (total > 0 && mb > total / 2)
+                return T("Bu bilgisayarın belleği (" + total + " MB) için çok fazla: en çok yarısı (" + (total / 2) + " MB) seçilebilir.",
+                    "Too much for this computer's memory (" + total + " MB): at most half (" + (total / 2) + " MB) can be chosen.");
+            return null;
+        }
+
+        // A JSON number that is one of JavaMemoryOptions (a string is not accepted, as in common.ps1); null otherwise.
+        static int? JavaMemoryOrNull(object o)
+        {
+            if (o is string) return null;
+            int? n = ToIntOrNull(o);
+            return n.HasValue && JavaMemoryOptions.Contains(n.Value) ? n : null;
+        }
         // World map refresh interval in minutes (MinimapIntervalMinutes; the same list as common.ps1 $MinimapIntervalOptions).
         internal static readonly int[] MinimapIntervalOptions = { 1, 5, 15, 30, 60 };
         const int DefaultMinimapInterval = 15;
@@ -4713,6 +4788,10 @@ namespace ServerPanel
             // 3D view: the user's own copy of the vanilla resource pack ("" = none, flat colours).
             var packPath = ValueOf(raw, "World3DPackPath") as string;
             a["World3DPackPath"] = IsValidPackPath(packPath) ? packPath : "";
+            // Edition (switched only while the server is off, see /api/edition) and Java server memory.
+            a["ServerEdition"] = NormalizeEdition(ValueOf(raw, "ServerEdition"));
+            int? memory = JavaMemoryOrNull(ValueOf(raw, "JavaMemoryMB"));
+            a["JavaMemoryMB"] = memory.HasValue ? memory.Value : DefaultJavaMemory;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -4751,6 +4830,8 @@ namespace ServerPanel
             d["minimapEnabled"] = a["MinimapEnabled"];
             d["minimapIntervalMinutes"] = a["MinimapIntervalMinutes"];
             d["world3dPackPath"] = a["World3DPackPath"];
+            d["serverEdition"] = a["ServerEdition"];
+            d["javaMemoryMB"] = a["JavaMemoryMB"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -4881,6 +4962,15 @@ namespace ServerPanel
                                 }
                                 if (pack.Length > 0 && (pack != (string)a["World3DPackPath"] || World3DAtlasKey(pack, World3DAtlasRun()) == null)) startAtlas = pack;
                                 a["World3DPackPath"] = pack;
+                                break;
+                            }
+                        case "javaMemoryMB":
+                            {
+                                int? mb = JavaMemoryOrNull(kv.Value);
+                                if (!mb.HasValue) return Result(false, T("Java sunucusunun bellek miktarı geçersiz.", "Invalid memory size for the Java server."));
+                                var memoryError = CheckJavaMemory(mb.Value);
+                                if (memoryError != null) return Result(false, memoryError);
+                                a["JavaMemoryMB"] = mb.Value;
                                 break;
                             }
                         case "internetEnabled":
@@ -6385,7 +6475,7 @@ namespace ServerPanel
                 case "backups": path = BackupsDir; break;
                 case "worlds": path = WorldsDir; break;
                 case "logs": path = LogsDir; break;
-                case "server": path = BedrockDir; break;
+                case "server": path = ServerDir; break;
             }
             if (path == null || !Directory.Exists(path)) return Result(false, T("Klasör bulunamadı.", "Folder not found."));
 
