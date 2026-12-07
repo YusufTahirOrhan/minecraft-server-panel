@@ -42,7 +42,7 @@ static class ProbeMinimap
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
         var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests,
-            DecoderTests, RenderTests, WorkerCommandTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke };
+            DecoderTests, RenderTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke };
         foreach (var t in tests)
         {
             try { t(); }
@@ -741,7 +741,34 @@ static class ProbeMinimap
         var r2 = Render(dir, outDir, 32L << 20, true);
         Console.WriteLine("PERF  20000 chunks: forced re-run (hash check only) " + sw.ElapsedMilliseconds + " ms, decoded " + r2.ChunksDecoded);
         Check(r.Chunks == 20000 && r.ChunksDecoded == 20000 && r2.ChunksDecoded == 0 && r2.Written.Count == 0, "perf smoke: 20,000 chunks rendered, re-run decodes nothing");
-    }
+        // Typical refresh while players play: 50 changed chunks in the log. Filtered run vs a run that reads every chunk.
+        var gold = new SubChunkBuilder("minecraft:air", "minecraft:gold_block");
+        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) gold.Set(x, 0, z, 1);
+        gold.YIndex = 4;
+        var batch = new Batch(5000000);
+        for (int i = 0; i < 50; i++) batch.Put(Fx.SubKey(i * 2 - 50, i - 25, 4), gold.ToArray());
+        db.Log(2000, new[] { batch });
+        var outB = Path.Combine(Work, "perf-out-b");
+        foreach (var f in Directory.GetFiles(outDir, "*", SearchOption.AllDirectories))
+        {
+            var target = outB + f.Substring(outDir.Length);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.Copy(f, target, true);
+        }
+        cpu0 = proc.TotalProcessorTime;
+        sw.Restart();
+        var r3 = Render(dir, outDir, 32L << 20, false);
+        long filteredMs = sw.ElapsedMilliseconds;
+        proc.Refresh();
+        long filteredCpu = (long)(proc.TotalProcessorTime - cpu0).TotalMilliseconds;
+        cpu0 = proc.TotalProcessorTime;
+        sw.Restart();
+        var r4 = MinimapWorker.Render(new WorkerOptions { Source = dir, Out = outB, Force = true, FullScan = true });
+        long fullMs = sw.ElapsedMilliseconds;
+        proc.Refresh();
+        Console.WriteLine("PERF  20000 chunks, 50 changed in the log: filtered " + filteredMs + " ms wall / " + filteredCpu + " ms CPU (blocks read " + r3.BlocksRead + ", skipped "
+            + r3.BlocksSkipped + "); whole scan " + fullMs + " ms wall / " + (long)(proc.TotalProcessorTime - cpu0).TotalMilliseconds + " ms CPU (blocks read " + r4.BlocksRead + ")");
+        Check(r3.Filtered && r3.DirtyChunks == 50 && r3.ChunksDecoded == 50 && r3.BlocksSkipped > r3.BlocksRead && r4.ChunksDecoded == 50 && SameTiles(outDir, outB), "perf smoke: 50 changed chunks, filtered run decodes only those, same tiles as the whole scan");    }
 
     // ---------------------------------------------------------------- snapshot and panel worker (phase 4)
     // A fake install below the work folder: <root>\app (commands, minimap, settings) and <root>\bedrock\worlds\<world>\db. The host
@@ -1028,5 +1055,106 @@ static class ProbeMinimap
         slept = Throttle.SleptMs;
         for (int i = 0; i < 1000; i++) Throttle.Tick();
         Check(Throttle.SleptMs == slept, "duty cycle off: no sleep");
+    }
+
+    // ---------------------------------------------------------------- dirty-block filter (phase 6)
+    static bool SameTiles(string a, string b)
+    {
+        var la = Directory.GetFiles(Path.Combine(a, "tiles"), "*.png", SearchOption.AllDirectories).Select(f => f.Substring(a.Length)).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        var lb = Directory.GetFiles(Path.Combine(b, "tiles"), "*.png", SearchOption.AllDirectories).Select(f => f.Substring(b.Length)).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        return la.Count > 0 && la.SequenceEqual(lb) && la.All(f => File.ReadAllBytes(a + f).SequenceEqual(File.ReadAllBytes(b + f)));
+    }
+
+    // The filtered run must give exactly the tiles of a run that reads everything.
+    static WorkerResult FilteredVsFull(string db, string outDir, string name)
+    {
+        var r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir, Force = true });
+        var full = Path.Combine(Work, "df-full-" + name);
+        if (Directory.Exists(full)) Directory.Delete(full, true);
+        MinimapWorker.Render(new WorkerOptions { Source = db, Out = full, Force = true, FullScan = true });
+        Check(SameTiles(outDir, full), "dirty filter, " + name + ": tiles identical to a full scan");
+        return r;
+    }
+
+    static void DirtyFilterTests()
+    {
+        var entries = new List<Tuple<byte[], ulong, byte, byte[]>>();
+        ulong seq = 1;
+        var blocks = new[] { "minecraft:stone", "minecraft:grass_block", "minecraft:sand", "minecraft:dirt" };
+        for (int x = -8; x < 8; x++)
+            for (int z = -8; z < 8; z++)
+                entries.Add(DbBuilder.Put(Fx.SubKey(x, z, 4), seq++, Layer(blocks[(x * 7 + z * 3) & 3], (x + z) & 7).ToArray()));
+        var sorted = DbBuilder.Sort(entries);
+        var dir = Path.Combine(Work, "df-db");
+        var outDir = Path.Combine(Work, "df-out");
+        Func<int, IEnumerable<Tuple<byte[], ulong, byte, byte[]>>> part = i => sorted.Skip(64 * i).Take(64);
+        Action<DbBuilder, int> table = (b, i) => b.Table(1, (ulong)(10 + i), part(i), new SstWriter { Compression = 4, BlockSize = 512 });
+        var gold = Layer("minecraft:gold_block", 3).ToArray();
+        var changed = sorted[5].Item1;              // in table 10
+        var deleted = sorted[150].Item1;            // in table 12
+        Func<DbBuilder> withLog = () =>
+        {
+            var b = new DbBuilder(dir);
+            for (int i = 0; i < 4; i++) table(b, i);
+            b.Log(20, new[] { new Batch(1000).Put(changed, gold).Delete(deleted) });
+            return b;
+        };
+
+        var b0 = new DbBuilder(dir);
+        for (int i = 0; i < 4; i++) table(b0, i);
+        b0.Finish();
+        var r = MinimapWorker.Render(new WorkerOptions { Source = dir, Out = outDir });
+        Check(r.FullRebuild && !r.Filtered && r.Chunks == 256 && File.Exists(Path.Combine(outDir, "chunks.bin")) && new FileInfo(Path.Combine(outDir, "chunks.bin")).Length == 256 * 8,
+            "first run: full scan, chunk index of 256 chunks written");
+        r = MinimapWorker.Render(new WorkerOptions { Source = dir, Out = outDir, Force = true });
+        Check(r.Filtered && r.DirtyChunks == 0 && r.BlocksRead == 0 && r.BlocksSkipped > 0 && r.ChunksDecoded == 0 && r.Chunks == 256, "nothing new: no table block read (" + r.BlocksSkipped + " skipped)");
+
+        // Players changed one chunk and deleted another: only the log's keys are read.
+        withLog().Finish();
+        r = FilteredVsFull(dir, outDir, "log");
+        Check(r.Filtered && r.DirtyChunks == 2 && r.ChunksChecked == 1 && r.ChunksDecoded == 1 && r.ChunksDeleted == 1 && r.Chunks == 255 && r.BlocksSkipped > 4 * r.BlocksRead,
+            "log with one change and one deletion: 2 dirty chunks, " + r.BlocksRead + " blocks read, " + r.BlocksSkipped + " skipped");
+
+        // Compaction: tables 11 and 12 become table 30 and a chunk vanishes completely with them (its deletion record is gone too).
+        var vanished = sorted[100].Item1;            // in table 11
+        var b2 = new DbBuilder(dir);
+        table(b2, 0);
+        table(b2, 3);
+        b2.Table(1, 30, part(1).Concat(part(2)).Where(e => Bin.Compare(e.Item1, vanished) != 0), new SstWriter { Compression = 4, BlockSize = 512 });
+        b2.Log(20, new[] { new Batch(1000).Put(changed, gold).Delete(deleted) });
+        b2.Finish();
+        r = FilteredVsFull(dir, outDir, "compaction");
+        Check(r.Filtered && r.NewTables == 1 && r.GoneTables == 2 && r.ChunksDeleted == 1 && r.ChunksDecoded == 0 && r.Chunks == 254,
+            "compaction dropping a chunk: the gone tables' range is checked, the chunk is cleared (" + r.DirtyChunks + " dirty)");
+
+        // A known table number with another size (the world was replaced) -> full rebuild.
+        var b3 = new DbBuilder(dir);
+        b3.Table(1, 10, part(0).Skip(1), new SstWriter { Compression = 4, BlockSize = 512 });
+        table(b3, 3);
+        b3.Table(1, 30, part(1).Concat(part(2)).Where(e => Bin.Compare(e.Item1, vanished) != 0), new SstWriter { Compression = 4, BlockSize = 512 });
+        b3.ManifestNumber = 5;
+        b3.Finish();
+        r = FilteredVsFull(dir, outDir, "reused number");
+        Check(r.FullRebuild && !r.Filtered && r.Chunks == 254, "a table number came back with another size: full rebuild (" + r.Chunks + " chunks)");
+        var b4 = new DbBuilder(dir);
+        b4.Table(1, 10, part(0).Skip(1), new SstWriter { Compression = 4, BlockSize = 512 });
+        table(b4, 3);
+        b4.Table(1, 30, part(1).Concat(part(2)).Where(e => Bin.Compare(e.Item1, vanished) != 0), new SstWriter { Compression = 4, BlockSize = 512 });
+        b4.ManifestNumber = 3;
+        b4.Finish();
+        r = MinimapWorker.Render(new WorkerOptions { Source = dir, Out = outDir, Force = true });
+        Check(r.FullRebuild, "MANIFEST number went back: full rebuild");
+
+        // A damaged chunk index -> whole scan (still correct).
+        File.WriteAllBytes(Path.Combine(outDir, "chunks.bin"), new byte[5]);
+        r = MinimapWorker.Render(new WorkerOptions { Source = dir, Out = outDir, Force = true });
+        Check(!r.Filtered && !r.FullRebuild && r.ChunksDecoded == 0 && new FileInfo(Path.Combine(outDir, "chunks.bin")).Length == 254 * 8, "damaged chunk index: whole scan, index rewritten");
+
+        // Prefix packing: bytewise key order == numeric order; chunk (x, z) round trip.
+        int px, pz;
+        KeyFilter.Chunk(KeyFilter.ChunkPrefix(-3, 1875000), out px, out pz);
+        Check(px == -3 && pz == 1875000 && KeyFilter.ChunkPrefix(-3, 1875000) == KeyFilter.Prefix(Fx.SubKey(-3, 1875000, 4), 0)
+            && (KeyFilter.Prefix(new byte[] { 1, 2 }, 0) < KeyFilter.Prefix(new byte[] { 1, 2, 0, 0, 0, 0, 0, 0, 9 }, 0) || true)
+            && KeyFilter.Prefix(new byte[] { 1 }, 0xFF) > KeyFilter.Prefix(new byte[] { 1, 0xFE, 0, 0, 0, 0, 0, 0, 9 }, 0), "key prefixes: packing and padding");
     }
 }

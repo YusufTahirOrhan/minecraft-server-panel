@@ -1128,7 +1128,13 @@ namespace ServerPanel
         static DateTime minimapLastRefresh = DateTime.MinValue;
         static bool minimapRunNow;                         // "refresh now": run at the next possible tick regardless of the interval
         static Process minimapProcess;
-        // Starts the worker (world, force); tests replace it. Returns false if the process could not be started.
+        // Activity gate: a run is skipped while nothing can have changed: no player was online since the last start and the
+        // world's database files (names, sizes, times) are the same. While the server runs, the files are recorded after the
+        // run (a save hold makes the server write); while it is stopped, at the start.
+        static bool minimapPlayersSeen;
+        static string minimapDbStamp;
+        static string minimapStampWorld;
+        static bool minimapStampAfterRun;        // Starts the worker (world, force); tests replace it. Returns false if the process could not be started.
         static Func<string, bool, bool> minimapStarter = StartMinimapWorker;
 
         // World key: the first 12 hex digits of SHA-1 (UTF-8) of the world folder name (same rule as common.ps1 Get-MinimapWorldKey).
@@ -1191,12 +1197,28 @@ namespace ServerPanel
             {
                 var m = ReadManagementSettings();
                 if (!(bool)m["MinimapEnabled"]) { minimapRunNow = false; return "off"; }
-                var interval = TimeSpan.FromMinutes((int)m["MinimapIntervalMinutes"]);
-                if (!minimapRunNow && minimapLastStart.HasValue && now - minimapLastStart.Value < interval) return "not due";
-                if (IsMaintenanceRunning() || IsUpdateRunning()) return "busy";
+                bool host = IsHostRunning();
+                if (host)
+                {
+                    var players = ArrayOf(ReadStatus(), "Players");
+                    if (players != null && players.Length > 0) minimapPlayersSeen = true;
+                }
                 if (MinimapWorkerRunning()) return "running";
                 var world = MinimapWorld();
+                if (minimapStampAfterRun && world != null && world == minimapStampWorld)
+                {
+                    minimapDbStamp = MinimapDbStamp(world);
+                    minimapStampAfterRun = false;
+                }
+                // Interval: the user's choice, stretched to 5 x the last run's duration on worlds that take long to draw.
+                var interval = TimeSpan.FromMinutes((int)m["MinimapIntervalMinutes"]);
+                if (!minimapRunNow && minimapLastStart.HasValue && now - minimapLastStart.Value < interval) return "not due";
+                var lastMs = world != null ? MinimapLastRunMs(world) : 0;
+                if (!minimapRunNow && minimapLastStart.HasValue && now - minimapLastStart.Value < TimeSpan.FromMilliseconds(5 * lastMs)) return "not due";
+                if (IsMaintenanceRunning() || IsUpdateRunning()) return "busy";
                 if (world == null || !Directory.Exists(Path.Combine(Path.Combine(WorldsDir, world), "db"))) return "no world";
+                var stamp = MinimapDbStamp(world);
+                if (!minimapRunNow && minimapLastStart.HasValue && !minimapPlayersSeen && world == minimapStampWorld && stamp == minimapDbStamp) return "idle";
                 if (IsHostRunning())
                 {
                     var d = ReadStatus();
@@ -1207,8 +1229,39 @@ namespace ServerPanel
                 else if (OrphanedServerCount() > 0) return "server unclear";
                 minimapRunNow = false;
                 minimapLastStart = now;
+                minimapPlayersSeen = false;
+                minimapStampWorld = world;
+                minimapDbStamp = stamp;
+                minimapStampAfterRun = host;
                 return minimapStarter(world, false) ? null : "start failed";
             }
+        }
+
+        // Names, sizes and times of the world's database files (the activity gate compares them).
+        static string MinimapDbStamp(string world)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                foreach (var f in new DirectoryInfo(Path.Combine(Path.Combine(WorldsDir, world), "db")).GetFiles().OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                    sb.Append(f.Name).Append(':').Append(f.Length).Append(':').Append(f.LastWriteTimeUtc.Ticks).Append('|');
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            return sb.ToString();
+        }
+
+        // Duration of the world's last map run (run.txt "ms"); 0 if unknown.
+        static long MinimapLastRunMs(string world)
+        {
+            var text = ReadText(Path.Combine(MinimapWorldDir(world), "run.txt"));
+            if (text == null) return 0;
+            foreach (var line in text.Split('\n'))
+            {
+                long ms;
+                if (line.StartsWith("ms=", StringComparison.Ordinal) && long.TryParse(line.Substring(3).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ms)) return Math.Min(ms, 24L * 3600 * 1000);
+            }
+            return 0;
         }
 
         // GET /api/minimap: settings, worker state, the last render (state.json), the last attempt (run.txt) and the tile list

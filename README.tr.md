@@ -270,6 +270,8 @@ birlikte). Şimdilik yalnızca Üst Dünya çizilir.
 - **Disk alanı:** dünyanın kopyası ve harita resimleri pp\minimap klasöründe tutulur ve aşağı yukarı dünyanın
   kendisi kadar yer kaplar. Bu klasör yedeklere girmez; silinirse yeniden oluşturulur, uygulama kaldırılınca
   silinir.
+- Kimse oynamadıysa ve dünya dosyaları değişmediyse yenileme yapılmaz. Yalnızca son yenilemeden beri yazılan
+  bölümler okunur; çizimi uzun süren bir dünyada aralık, son çizim süresinin beş katına uzatılır.
 - Harita dünyayı yalnızca okur, hiçbir zaman değiştirmez.
 
 ## Dünya içe ve dışa aktarma (.mcworld)

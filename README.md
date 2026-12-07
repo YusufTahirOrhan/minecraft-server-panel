@@ -280,6 +280,9 @@ follow. The dots are the players online (with the direction they face). Only the
 - **Disk space:** the copy of the world and the map pictures are kept in pp\minimap and take roughly as much
   space as the world itself. The folder is not part of the backups; it is rebuilt when missing and removed when
   the app is uninstalled.
+- A refresh is skipped while nobody has played and the world files are unchanged. Only the parts of the world
+  written since the last refresh are read, and on a world that takes long to draw the interval is stretched to five
+  times the last drawing time.
 - The map only reads the world; it never changes it.
 
 ## Importing and exporting worlds (.mcworld)

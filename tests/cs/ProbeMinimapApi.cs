@@ -149,9 +149,15 @@ static partial class ProbeFeatures
             Directory.CreateDirectory(db);
             Check(Tick(now) == null && starts.Count == 1 && starts[0] == "Alpha", "tick: first round starts the worker for the selected world", string.Join("|", starts));
             Equal(Tick(now.AddMinutes(14)), "not due", "tick: 14 minutes later -> not due", null);
-            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 2, "tick: 15 minutes later -> started", null);
+            Equal(Tick(now.AddMinutes(15)), "idle", "tick: 15 minutes later but nothing changed and nobody played -> not started", null);
+            int change = 0;
+            Action touch = () => File.WriteAllText(Path.Combine(db, "000001.log"), new string('x', ++change));
+            touch();
+            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 2, "tick: the world's files changed -> started", null);
             WriteSettings("{\"MinimapEnabled\":true,\"MinimapIntervalMinutes\":1}");
+            touch();
             Check(Tick(now.AddMinutes(16)) == null && starts.Count == 3, "tick: interval 1 minute -> started a minute later", null);
+            touch();
             P.GetField("restoreRunning", SF).SetValue(null, true);
             Equal(Tick(now.AddMinutes(30)), "busy", "tick: during a restore -> not started", null);
             P.GetField("restoreRunning", SF).SetValue(null, false);
@@ -163,6 +169,18 @@ static partial class ProbeFeatures
                 Equal(Tick(now.AddMinutes(32)), "world switch", "tick: another world running than selected -> not started", null);
                 File.WriteAllText(Path.Combine(AppDir, "status.json"), "{\"Status\":\"running\",\"World\":\"Alpha\"}");
                 Check(Tick(now.AddMinutes(33)) == null && starts.Count == 4, "tick: server running -> started (the worker asks the host)", null);
+                Equal(Tick(now.AddMinutes(34)), "idle", "tick: server running, nobody online, files as after the run -> not started", null);
+                File.WriteAllText(Path.Combine(AppDir, "status.json"), "{\"Status\":\"running\",\"World\":\"Alpha\",\"Players\":[\"Steve\"]}");
+                Check(Tick(now.AddMinutes(34.5)) == null && starts.Count == 5, "tick: a player online -> started", null);
+                Equal(Tick(now.AddMinutes(34.8)), "not due", "tick: a player online is noticed even when not due", null);
+                File.WriteAllText(Path.Combine(AppDir, "status.json"), "{\"Status\":\"running\",\"World\":\"Alpha\",\"Players\":[]}");
+                Check(Tick(now.AddMinutes(35.6)) == null && starts.Count == 6, "tick: a player was online since the last run (gone now) -> started", null);
+                // Interval stretching: the last run took 10 minutes -> at most one run per 50 minutes.
+                File.WriteAllText(Path.Combine(dir, "run.txt"), "ms=600000\r\nresult=rendered\r\n");
+                Equal(Tick(now.AddMinutes(85.5)), "not due", "tick: last run took 10 min -> not due before 5 x 10 min", null);
+                touch();   // (the files are recorded at the first round after a run while the server runs)
+                Check(Tick(now.AddMinutes(85.6)) == null && starts.Count == 7, "tick: started 50 minutes after the long run", null);
+                File.WriteAllText(Path.Combine(dir, "run.txt"), "ms=120\r\nresult=rendered\r\n");
             });
             File.Delete(Path.Combine(AppDir, "status.json"));
             WriteSettings("{\"MinimapEnabled\":false,\"MinimapIntervalMinutes\":1}");

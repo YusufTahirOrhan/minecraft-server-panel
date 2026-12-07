@@ -146,6 +146,7 @@ namespace MinecraftServerPanel.Minimap
         public long BadBlockCrc, UnsupportedBlocks, BadBlocks, TablesRead, TablesSkipped, MissingTables;
         public long LogFiles, LogRecords, LogBadRecords, LogBatches, LogBadBatches, LogEntries;
         public long UnknownEntryTypes;
+        public long BlocksRead, BlocksSkipped;   // data blocks decompressed / left out by a key filter (phase 6)
         public readonly List<string> UnknownManifestTags = new List<string>();
         public readonly List<string> Errors = new List<string>();
         public readonly List<string> LogSummaries = new List<string>();
@@ -337,6 +338,7 @@ namespace MinecraftServerPanel.Minimap
         readonly DbStats stats;
         readonly string name;
         readonly List<KeyValuePair<ulong, ulong>> dataBlocks = new List<KeyValuePair<ulong, ulong>>();
+        readonly List<byte[]> separators = new List<byte[]>();   // user key of each index entry: >= every key of its block
 
         public bool Valid { get; private set; }
         public string Name { get { return name; } }
@@ -382,6 +384,7 @@ namespace MinecraftServerPanel.Minimap
                 ulong off = Bin.VarU64(e.Value, ref p, e.Value.Length);
                 ulong size = Bin.VarU64(e.Value, ref p, e.Value.Length);
                 dataBlocks.Add(new KeyValuePair<ulong, ulong>(off, size));
+                separators.Add(InternalKey.UserKey(e.Key));
             }
             Valid = true;
             return true;
@@ -486,10 +489,15 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // Entries in table order (user key ascending, sequence descending). A bad block is skipped (counted).
-        internal IEnumerable<Entry> Entries()
+        // filter: only blocks whose key range may hold a wanted key are decompressed, and only wanted keys are returned.
+        // Block i holds keys k with separator[i-1] <= k <= separator[i] (user keys).
+        internal IEnumerable<Entry> Entries(KeyFilter filter = null)
         {
-            foreach (var h in dataBlocks)
+            for (int i = 0; i < dataBlocks.Count; i++)
             {
+                var h = dataBlocks[i];
+                if (filter != null && !filter.BlockWanted(i > 0 ? separators[i - 1] : null, separators[i])) { stats.BlocksSkipped++; continue; }
+                stats.BlocksRead++;
                 var block = ReadBlock(h.Key, h.Value);
                 if (block == null) continue;
                 List<KeyValuePair<byte[], byte[]>> entries;
@@ -498,7 +506,7 @@ namespace MinecraftServerPanel.Minimap
                 foreach (var kv in entries)
                 {
                     var e = InternalKey.ToEntry(kv.Key, kv.Value);
-                    if (e != null) yield return e;
+                    if (e != null && (filter == null || filter.KeyWanted(e.Key))) yield return e;
                 }
             }
         }
@@ -546,6 +554,7 @@ namespace MinecraftServerPanel.Minimap
         bool sorted = true;
 
         internal int Count { get { return entries.Count; } }
+        internal IEnumerable<byte[]> Keys() { return entries.Select(e => e.Key); }
 
         internal bool AddBatch(byte[] r, DbStats stats)
         {
@@ -721,11 +730,23 @@ namespace MinecraftServerPanel.Minimap
             return ldb;
         }
 
-        // Live (key, value) pairs in user key order.
-        public IEnumerable<Entry> Entries()
+        // Keys written by the replayed logs (puts and deletions).
+        internal IEnumerable<byte[]> LogKeys() { return mem.Keys(); }
+
+        // Every entry of one table (all versions, deletions included); empty if the table cannot be read.
+        internal List<Entry> TableEntries(FileMeta f)
+        {
+            var path = TablePath(f.Number);
+            if (!File.Exists(path)) return new List<Entry>();
+            using (var t = TableReader.Open(path, Stats))
+                return t == null ? new List<Entry>() : t.Entries().ToList();
+        }
+
+        // Live (key, value) pairs in user key order. filter: only keys it wants (and only the table blocks that may hold them).
+        public IEnumerable<Entry> Entries(KeyFilter filter = null)
         {
             var sources = new List<IEnumerable<Entry>>();
-            sources.Add(mem.Entries());
+            sources.Add(filter == null ? mem.Entries() : mem.Entries().Where(e => filter.KeyWanted(e.Key)));
             var byLevel = new SortedDictionary<int, List<TableReader>>();
             foreach (var f in Tables)
             {
@@ -734,7 +755,7 @@ namespace MinecraftServerPanel.Minimap
                 var t = TableReader.Open(path, Stats);
                 if (t == null) continue;
                 readers.Add(t);
-                if (f.Level == 0 || FallbackAllFiles) sources.Add(t.Entries());
+                if (f.Level == 0 || FallbackAllFiles) sources.Add(t.Entries(filter));
                 else
                 {
                     List<TableReader> l;
@@ -751,21 +772,87 @@ namespace MinecraftServerPanel.Minimap
                     FileMeta m;
                     return metas.TryGetValue(Path.GetFileNameWithoutExtension(t.Name), out m) ? InternalKey.UserKey(m.Smallest) : new byte[0];
                 }, Comparer<byte[]>.Create(Bin.Compare)).ToList();
-                sources.Add(Concat(ordered));
+                sources.Add(Concat(ordered, filter));
             }
             return MergingIterator.Merge(sources, Stats);
         }
 
-        static IEnumerable<Entry> Concat(List<TableReader> tables)
+        static IEnumerable<Entry> Concat(List<TableReader> tables, KeyFilter filter)
         {
             foreach (var t in tables)
-                foreach (var e in t.Entries()) yield return e;
+                foreach (var e in t.Entries(filter)) yield return e;
         }
 
         public void Dispose()
         {
             foreach (var r in readers) r.Dispose();
             readers.Clear();
+        }
+    }
+
+    // Which chunks a run reads (phase 6, large worlds): a set of 8-byte key prefixes (chunk x, z as stored), kept as big-endian
+    // numbers so that numeric order is the bytewise key order. A table block is read only if its key range can hold one of them.
+    sealed class KeyFilter
+    {
+        readonly HashSet<ulong> set;
+        readonly ulong[] sorted;
+
+        internal KeyFilter(IEnumerable<ulong> prefixes)
+        {
+            set = new HashSet<ulong>(prefixes);
+            sorted = set.ToArray();
+            Array.Sort(sorted);
+        }
+
+        internal int Count { get { return sorted.Length; } }
+
+        // First 8 bytes of a key as a big-endian number; shorter keys are padded with pad.
+        internal static ulong Prefix(byte[] k, byte pad)
+        {
+            ulong v = 0;
+            for (int i = 0; i < 8; i++) v = (v << 8) | (i < k.Length ? k[i] : pad);
+            return v;
+        }
+
+        // Prefix of the chunk (x, z): x and z little-endian, as in the keys.
+        internal static ulong ChunkPrefix(int x, int z)
+        {
+            var b = new byte[8];
+            for (int i = 0; i < 4; i++) { b[i] = (byte)(x >> (8 * i)); b[4 + i] = (byte)(z >> (8 * i)); }
+            return Prefix(b, 0);
+        }
+
+        internal static void Chunk(ulong prefix, out int x, out int z)
+        {
+            x = z = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                x |= (int)((prefix >> (8 * (7 - i))) & 0xFF) << (8 * i);
+                z |= (int)((prefix >> (8 * (3 - i))) & 0xFF) << (8 * i);
+            }
+        }
+
+        internal bool KeyWanted(byte[] key) { return key.Length >= 9 && set.Contains(Prefix(key, 0)); }
+        internal bool Contains(ulong prefix) { return set.Contains(prefix); }
+
+        // lo: separator of the previous block (null for the first block); hi: this block's separator.
+        internal bool BlockWanted(byte[] lo, byte[] hi)
+        {
+            ulong a = lo == null ? 0 : Prefix(lo, 0), b = Prefix(hi, 0xFF);
+            int i = LowerBound(sorted, a);
+            return i < sorted.Length && sorted[i] <= b;
+        }
+
+        // Index of the first element >= v.
+        internal static int LowerBound(ulong[] a, ulong v)
+        {
+            int lo = 0, hi = a.Length;
+            while (lo < hi)
+            {
+                int m = (lo + hi) >> 1;
+                if (a[m] < v) lo = m + 1; else hi = m;
+            }
+            return lo;
         }
     }
 
@@ -1945,13 +2032,15 @@ namespace MinecraftServerPanel.Minimap
         public string Out;             // cache folder: tiles\, state.json, ...
         public long MemoryBudget = 32L * 1024 * 1024;
         public bool Force;             // ignore the unchanged-snapshot fast path
+        public bool FullScan;          // read every chunk (no dirty-block filter); tests compare both ways
         public string Mode = "directory";   // how the source was made (hold, stopped, locked-fallback; directory = manual); kept in state.json
         public TextWriter Log;
     }
 
     class WorkerResult
     {
-        public bool Unchanged, FullRebuild;
+        public bool Unchanged, FullRebuild, Filtered;
+        public long DirtyChunks, NewTables, GoneTables, ChunksChecked, BlocksRead, BlocksSkipped;
         public long Chunks, ChunksDecoded, ChunksDeleted, RegionsWritten, RegionsDeleted, RegionsReshaded, OverviewsWritten, OverviewsDeleted, SpooledChunks;
         public long Milliseconds;
         public int Generation;
@@ -1967,7 +2056,7 @@ namespace MinecraftServerPanel.Minimap
     static class MinimapWorker
     {
         internal const int Levels = 4;            // overview levels 1..4 (2^l regions per side in one 512 px tile)
-        internal const int CacheFormat = 1;
+        internal const int CacheFormat = 2;      // 2: chunks.bin + table list (dirty-block filter)
         const int Dimension = 0;                  // v1: overworld only
 
         internal static string TileDir(string outDir, int level) { return Path.Combine(outDir, "tiles", Dimension.ToString(CultureInfo.InvariantCulture), level.ToString(CultureInfo.InvariantCulture)); }
@@ -2027,6 +2116,61 @@ namespace MinecraftServerPanel.Minimap
             return h;
         }
 
+        // Tables of a run as kept in cache.txt: "number:size:lowPrefix:highPrefix" (prefixes of the smallest / largest user key, hex).
+        static string TableList(DbReader db)
+        {
+            var parts = new List<string>();
+            foreach (var f in db.Tables.OrderBy(x => x.Number))
+                parts.Add(f.Number.ToString(CultureInfo.InvariantCulture) + ":" + f.Size.ToString(CultureInfo.InvariantCulture) + ":"
+                    + KeyFilter.Prefix(InternalKey.UserKey(f.Smallest), 0).ToString("x16") + ":" + KeyFilter.Prefix(InternalKey.UserKey(f.Largest), 0xFF).ToString("x16"));
+            return string.Join(",", parts);
+        }
+
+        sealed class CachedTable { public ulong Size, Low, High; }
+
+        static Dictionary<ulong, CachedTable> ParseTableList(string s)
+        {
+            var d = new Dictionary<ulong, CachedTable>();
+            if (string.IsNullOrEmpty(s)) return d;
+            foreach (var part in s.Split(','))
+            {
+                var p = part.Split(':');
+                ulong n, size, lo, hi;
+                if (p.Length != 4 || !ulong.TryParse(p[0], NumberStyles.None, CultureInfo.InvariantCulture, out n) || !ulong.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out size)
+                    || !ulong.TryParse(p[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out lo) || !ulong.TryParse(p[3], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out hi))
+                    return null;
+                d[n] = new CachedTable { Size = size, Low = lo, High = hi };
+            }
+            return d;
+        }
+
+        // chunks.bin: the overworld chunks the cache holds (key prefixes, sorted, u64 little-endian each). Null if missing or damaged.
+        static ulong[] ReadChunkIndex(string path)
+        {
+            if (!File.Exists(path)) return null;
+            var b = File.ReadAllBytes(path);
+            if (b.Length % 8 != 0) return null;
+            var a = new ulong[b.Length / 8];
+            for (int i = 0; i < a.Length; i++) a[i] = Bin.U64(b, 8 * i);
+            for (int i = 1; i < a.Length; i++) if (a[i] <= a[i - 1]) return null;
+            return a;
+        }
+
+        static void WriteChunkIndex(string path, IEnumerable<ulong> chunks)
+        {
+            var a = chunks.ToArray();
+            Array.Sort(a);
+            var b = new byte[a.Length * 8];
+            for (int i = 0; i < a.Length; i++) for (int j = 0; j < 8; j++) b[8 * i + j] = (byte)(a[i] >> (8 * j));
+            TileFiles.WriteAtomic(path, b);
+        }
+
+        static bool IsOverworldSubchunk(byte[] key)
+        {
+            ChunkKey c;
+            return ChunkKey.TryParse(key, out c) && c.Dimension == Dimension && c.Tag == ChunkKey.TagSubChunkPrefix;
+        }
+
         internal static WorkerResult Render(WorkerOptions o)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -2037,6 +2181,7 @@ namespace MinecraftServerPanel.Minimap
             var outDir = Path.GetFullPath(o.Out);
             Directory.CreateDirectory(outDir);
             var cachePath = Path.Combine(outDir, "cache.txt");
+            var indexPath = Path.Combine(outDir, "chunks.bin");
             var cache = ReadKeyValues(cachePath);
             var signature = Signature(source);
             ulong maxFile = MaxFileNumber(source);
@@ -2051,102 +2196,162 @@ namespace MinecraftServerPanel.Minimap
                 result.Milliseconds = sw.ElapsedMilliseconds;
                 return result;
             }
-            // Cache format changed, or file numbers went backwards (restore, import): start from scratch.
-            result.FullRebuild = !formatOk || maxFile < lastMax;
-            if (result.FullRebuild && Directory.Exists(Path.Combine(outDir, "tiles"))) Directory.Delete(Path.Combine(outDir, "tiles"), true);
-            generation++;
-            result.Generation = generation;
-            var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : ReadVersions(Path.Combine(outDir, "tiles.txt"));
 
             var stats = new RenderStats();
             result.Render = stats;
-            var hashes = new Dictionary<long, RegionData>();
-            var seen = new Dictionary<long, bool[]>();
-            var pending = new Dictionary<long, List<ChunkResult>>();
-            long pendingBytes = 0;
-            var tile0 = TileDir(outDir, 0);
-            var existing = new HashSet<long>();
-            if (Directory.Exists(tile0))
-                foreach (var f in Directory.GetFiles(tile0, "*.dat"))
-                {
-                    int rx, rz;
-                    if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
-                }
-
+            using (var db = new DbReader(source))
             using (var spool = new Spool(Path.Combine(outDir, "spool")))
             {
-                using (var db = new DbReader(source))
+                result.Db = db.Stats;
+                // Start from scratch when the cache format changed or the database went back in time (restore, import, a world
+                // replaced): file numbers or the MANIFEST number went backwards, or a known table number came back with another size.
+                var oldTables = formatOk && cache.TryGetValue("tables", out s) ? ParseTableList(s) : null;
+                ulong manifestNumber = 0, lastManifest = 0;
+                if (db.Manifest.Name != null) ulong.TryParse(Regex.Match(db.Manifest.Name, "[0-9]+").Value, NumberStyles.None, CultureInfo.InvariantCulture, out manifestNumber);
+                if (cache.TryGetValue("manifest", out s)) ulong.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out lastManifest);
+                bool reused = oldTables != null && db.Tables.Any(f => { CachedTable c; return oldTables.TryGetValue(f.Number, out c) && c.Size != f.Size; });
+                result.FullRebuild = !formatOk || maxFile < lastMax || manifestNumber < lastManifest || reused;
+                if (result.FullRebuild && Directory.Exists(Path.Combine(outDir, "tiles"))) Directory.Delete(Path.Combine(outDir, "tiles"), true);
+                generation++;
+                result.Generation = generation;
+                var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : ReadVersions(Path.Combine(outDir, "tiles.txt"));
+                var oldIndex = result.FullRebuild ? null : ReadChunkIndex(indexPath);
+
+                // Dirty-block filter: only chunks written since the last run are read. They are the keys of the logs, the keys of the
+                // tables that are new since then, and the cached chunks inside the key range of tables that are gone (a compaction may
+                // have dropped a deleted chunk completely). Without a usable chunk index or table list every chunk is read.
+                KeyFilter filter = null;
+                if (!result.FullRebuild && !o.FullScan && oldTables != null && oldIndex != null && !db.FallbackAllFiles)
                 {
-                    result.Db = db.Stats;
-                    int gx = 0, gz = 0;
-                    bool inGroup = false;
-                    ulong hash = 0;
-                    var group = new List<KeyValuePair<int, byte[]>>();
-                    Action flush = () =>
+                    var dirtySet = new HashSet<ulong>();
+                    foreach (var k in db.LogKeys()) if (IsOverworldSubchunk(k)) dirtySet.Add(KeyFilter.Prefix(k, 0));
+                    var live = new HashSet<ulong>();
+                    foreach (var f in db.Tables)
                     {
-                        if (!inGroup || group.Count == 0) return;
-                        int rx = gx >> 5, rz = gz >> 5, ci = (gz & 31) * 32 + (gx & 31);
-                        long key = RegionKey.Of(rx, rz);
-                        bool[] sn;
-                        if (!seen.TryGetValue(key, out sn)) seen[key] = sn = new bool[1024];
-                        sn[ci] = true;
-                        stats.Chunks++;
-                        RegionData hr;
-                        if (!hashes.TryGetValue(key, out hr))
-                        {
-                            hr = existing.Contains(key) ? RegionData.Load(TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, true) : null;
-                            if (hr == null) hr = new RegionData();
-                            hashes[key] = hr;
-                        }
-                        if (hr.IsPresent(ci) && hr.Hash[ci] == hash) return;
+                        live.Add(f.Number);
+                        if (oldTables.ContainsKey(f.Number)) continue;
                         Throttle.Tick();
-                        var cr = ColumnScanner.Scan(gx, gz, group, stats);
-                        cr.Hash = hash;
-                        stats.ChunksDecoded++;
-                        List<ChunkResult> l;
-                        if (!pending.TryGetValue(key, out l)) pending[key] = l = new List<ChunkResult>();
-                        l.Add(cr);
-                        pendingBytes += ChunkResult.ApproxBytes;
-                        if (pendingBytes > o.MemoryBudget)
-                        {
-                            foreach (var kv in pending) { spool.Write(kv.Key, kv.Value); result.SpooledChunks += kv.Value.Count; }
-                            pending.Clear();
-                            pendingBytes = 0;
-                        }
-                    };
-                    foreach (var e in db.Entries())
-                    {
-                        Throttle.Tick();
-                        ChunkKey c;
-                        if (!ChunkKey.TryParse(e.Key, out c) || c.Dimension != Dimension || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
-                        if (!inGroup || c.X != gx || c.Z != gz)
-                        {
-                            flush();
-                            group = new List<KeyValuePair<int, byte[]>>();
-                            gx = c.X;
-                            gz = c.Z;
-                            inGroup = true;
-                            hash = 14695981039346656037ul;
-                        }
-                        hash = Fnv(Fnv(hash, e.Key), e.Value);
-                        group.Add(new KeyValuePair<int, byte[]>(c.SubIndex, e.Value));
+                        foreach (var e in db.TableEntries(f)) if (IsOverworldSubchunk(e.Key)) dirtySet.Add(KeyFilter.Prefix(e.Key, 0));
+                        result.NewTables++;
                     }
-                    flush();
+                    foreach (var kv in oldTables)
+                    {
+                        if (live.Contains(kv.Key)) continue;
+                        result.GoneTables++;
+                        for (int i = KeyFilter.LowerBound(oldIndex, kv.Value.Low); i < oldIndex.Length && oldIndex[i] <= kv.Value.High; i++) dirtySet.Add(oldIndex[i]);
+                    }
+                    filter = new KeyFilter(dirtySet);
+                    result.Filtered = true;
+                    result.DirtyChunks = filter.Count;
                 }
-                result.Chunks = stats.Chunks;
+
+                var hashes = new Dictionary<long, RegionData>();
+                var seen = new Dictionary<long, bool[]>();
+                var seenChunks = new HashSet<ulong>();
+                var pending = new Dictionary<long, List<ChunkResult>>();
+                long pendingBytes = 0;
+                var tile0 = TileDir(outDir, 0);
+                var existing = new HashSet<long>();
+                if (Directory.Exists(tile0))
+                    foreach (var f in Directory.GetFiles(tile0, "*.dat"))
+                    {
+                        int rx, rz;
+                        if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
+                    }
+
+                int gx = 0, gz = 0;
+                bool inGroup = false;
+                ulong hash = 0;
+                var group = new List<KeyValuePair<int, byte[]>>();
+                Action flush = () =>
+                {
+                    if (!inGroup || group.Count == 0) return;
+                    int rx = gx >> 5, rz = gz >> 5, ci = (gz & 31) * 32 + (gx & 31);
+                    long key = RegionKey.Of(rx, rz);
+                    bool[] sn;
+                    if (!seen.TryGetValue(key, out sn)) seen[key] = sn = new bool[1024];
+                    sn[ci] = true;
+                    seenChunks.Add(KeyFilter.ChunkPrefix(gx, gz));
+                    stats.Chunks++;
+                    RegionData hr;
+                    if (!hashes.TryGetValue(key, out hr))
+                    {
+                        hr = existing.Contains(key) ? RegionData.Load(TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, true) : null;
+                        if (hr == null) hr = new RegionData();
+                        hashes[key] = hr;
+                    }
+                    if (hr.IsPresent(ci) && hr.Hash[ci] == hash) return;
+                    Throttle.Tick();
+                    var cr = ColumnScanner.Scan(gx, gz, group, stats);
+                    cr.Hash = hash;
+                    stats.ChunksDecoded++;
+                    List<ChunkResult> l;
+                    if (!pending.TryGetValue(key, out l)) pending[key] = l = new List<ChunkResult>();
+                    l.Add(cr);
+                    pendingBytes += ChunkResult.ApproxBytes;
+                    if (pendingBytes > o.MemoryBudget)
+                    {
+                        foreach (var kv in pending) { spool.Write(kv.Key, kv.Value); result.SpooledChunks += kv.Value.Count; }
+                        pending.Clear();
+                        pendingBytes = 0;
+                    }
+                };
+                foreach (var e in db.Entries(filter))
+                {
+                    Throttle.Tick();
+                    ChunkKey c;
+                    if (!ChunkKey.TryParse(e.Key, out c) || c.Dimension != Dimension || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
+                    if (!inGroup || c.X != gx || c.Z != gz)
+                    {
+                        flush();
+                        group = new List<KeyValuePair<int, byte[]>>();
+                        gx = c.X;
+                        gz = c.Z;
+                        inGroup = true;
+                        hash = 14695981039346656037ul;
+                    }
+                    hash = Fnv(Fnv(hash, e.Key), e.Value);
+                    group.Add(new KeyValuePair<int, byte[]>(c.SubIndex, e.Value));
+                }
+                flush();
+                result.ChunksChecked = stats.Chunks;
                 result.ChunksDecoded = stats.ChunksDecoded;
+
+                // Chunks to clear. Whole scan: every cached chunk not seen. Filtered: the dirty chunks of the index not seen.
+                var gone = new Dictionary<long, bool[]>();
+                var index = new HashSet<ulong>(seenChunks);
+                if (filter != null)
+                {
+                    foreach (var p in oldIndex)
+                    {
+                        if (seenChunks.Contains(p)) continue;
+                        int x, z;
+                        KeyFilter.Chunk(p, out x, out z);
+                        if (!filter.Contains(p)) { index.Add(p); continue; }
+                        long key = RegionKey.Of(x >> 5, z >> 5);
+                        bool[] g;
+                        if (!gone.TryGetValue(key, out g)) gone[key] = g = new bool[1024];
+                        g[(z & 31) * 32 + (x & 31)] = true;
+                    }
+                }
+                result.Chunks = index.Count;
 
                 // Regions to compose: new results, deleted chunks, whole regions gone.
                 var dirty = new SortedSet<long>(Comparer<long>.Create(RegionKey.CompareRowMajor));
                 foreach (var k in pending.Keys) dirty.Add(k);
                 foreach (var k in spool.Regions) dirty.Add(k);
-                foreach (var kv in hashes)
+                if (filter != null)
+                    foreach (var k in gone.Keys) { if (existing.Contains(k)) dirty.Add(k); }
+                else
                 {
-                    bool[] sn = seen[kv.Key];
-                    for (int ci = 0; ci < 1024; ci++)
-                        if (kv.Value.IsPresent(ci) && !sn[ci]) { dirty.Add(kv.Key); break; }
+                    foreach (var kv in hashes)
+                    {
+                        bool[] sn = seen[kv.Key];
+                        for (int ci = 0; ci < 1024; ci++)
+                            if (kv.Value.IsPresent(ci) && !sn[ci]) { dirty.Add(kv.Key); break; }
+                    }
+                    foreach (var k in existing) if (!seen.ContainsKey(k)) dirty.Add(k);
                 }
-                foreach (var k in existing) if (!seen.ContainsKey(k)) dirty.Add(k);
 
                 var bottomRows = new Dictionary<long, short[]>();
                 var changedTiles = new HashSet<long>();
@@ -2162,10 +2367,14 @@ namespace MinecraftServerPanel.Minimap
                     var oldBottom = r != null ? r.BottomRow() : null;
                     if (r == null) r = RegionData.Empty(rx, rz);
                     bool modified = false;
-                    bool[] sn;
+                    bool[] sn, g;
                     seen.TryGetValue(key, out sn);
+                    gone.TryGetValue(key, out g);
                     for (int ci = 0; ci < 1024; ci++)
-                        if (r.IsPresent(ci) && (sn == null || !sn[ci])) { r.Clear(ci); result.ChunksDeleted++; modified = true; }
+                    {
+                        bool clear = filter != null ? g != null && g[ci] : sn == null || !sn[ci];
+                        if (clear && r.IsPresent(ci)) { r.Clear(ci); result.ChunksDeleted++; modified = true; }
+                    }
                     foreach (var c in spool.Read(key)) { r.Apply(c); modified = true; }
                     List<ChunkResult> l;
                     if (pending.TryGetValue(key, out l)) { foreach (var c in l) r.Apply(c); modified = true; pending.Remove(key); }
@@ -2233,16 +2442,21 @@ namespace MinecraftServerPanel.Minimap
                     }
                     changedTiles = parents;
                 }
-            }
 
-            WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
+                WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
+                WriteChunkIndex(indexPath, index);
+                cache["tables"] = TableList(db);
+                cache["manifest"] = manifestNumber.ToString(CultureInfo.InvariantCulture);
+                result.BlocksRead = db.Stats.BlocksRead;
+                result.BlocksSkipped = db.Stats.BlocksSkipped;
+                result.Milliseconds = sw.ElapsedMilliseconds;
+                WriteState(Path.Combine(outDir, "state.json"), result, versions);
+            }
             cache["format"] = CacheFormat.ToString(CultureInfo.InvariantCulture);
             cache["generation"] = generation.ToString(CultureInfo.InvariantCulture);
             cache["maxFile"] = maxFile.ToString(CultureInfo.InvariantCulture);
             cache["signature"] = signature;
             WriteKeyValues(cachePath, cache);
-            result.Milliseconds = sw.ElapsedMilliseconds;
-            WriteState(Path.Combine(outDir, "state.json"), result, versions);
             return result;
         }
 
@@ -2333,7 +2547,8 @@ namespace MinecraftServerPanel.Minimap
                 .Append(", \"chunks\": ").Append(r.Chunks).Append(", \"decoded\": ").Append(r.ChunksDecoded).Append(", \"deleted\": ").Append(r.ChunksDeleted)
                 .Append(", \"regionsWritten\": ").Append(r.RegionsWritten).Append(", \"regionsReshaded\": ").Append(r.RegionsReshaded)
                 .Append(", \"regionsDeleted\": ").Append(r.RegionsDeleted).Append(", \"overviewsWritten\": ").Append(r.OverviewsWritten)
-                .Append(", \"spooled\": ").Append(r.SpooledChunks).Append(" },\r\n");
+                .Append(", \"spooled\": ").Append(r.SpooledChunks).Append(", \"filtered\": ").Append(r.Filtered ? "true" : "false").Append(", \"dirtyChunks\": ").Append(r.DirtyChunks)
+                .Append(", \"chunksChecked\": ").Append(r.ChunksChecked).Append(", \"blocksRead\": ").Append(r.BlocksRead).Append(", \"blocksSkipped\": ").Append(r.BlocksSkipped).Append(" },\r\n");
             sb.Append("  \"counters\": { \"legacySubchunks\": ").Append(st.LegacySubchunks).Append(", \"runtimeSubchunks\": ").Append(st.RuntimeSubchunks)
                 .Append(", \"subchunkErrors\": ").Append(st.SubchunkErrors).Append(", \"unsupportedBlocks\": ").Append(db.UnsupportedBlocks)
                 .Append(", \"badBlockCrc\": ").Append(db.BadBlockCrc).Append(", \"tablesSkipped\": ").Append(db.TablesSkipped)
@@ -2355,7 +2570,7 @@ namespace MinecraftServerPanel.Minimap
         internal static int Run(string[] args, TextWriter o)
         {
             string source = null, outDir = null, app = null, world = null;
-            bool force = false;
+            bool force = false, fullScan = false;
             for (int i = 1; i < args.Length; i++)
             {
                 if (args[i] == "--source" && i + 1 < args.Length) source = args[++i];
@@ -2363,6 +2578,7 @@ namespace MinecraftServerPanel.Minimap
                 else if (args[i] == "--app" && i + 1 < args.Length) app = args[++i];
                 else if (args[i] == "--world" && i + 1 < args.Length) world = args[++i];
                 else if (args[i] == "--force") force = true;
+                else if (args[i] == "--full-scan") fullScan = true;   // manual mode only: read every chunk (measurements)
                 else { o.WriteLine("unknown argument: " + args[i]); return 2; }
             }
             if (app != null || world != null)
@@ -2375,14 +2591,14 @@ namespace MinecraftServerPanel.Minimap
                 try { return PanelWorker.Run(new PanelWorkerOptions { AppDir = app, World = world, Force = force }, o); }
                 catch (Exception e) { o.WriteLine("ERROR " + e.GetType().Name + ": " + e.Message); return 1; }
             }
-            if (source == null || outDir == null) { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db --out <folder> [--force]"); return 2; }
+            if (source == null || outDir == null) { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db --out <folder> [--force] [--full-scan]"); return 2; }
             source = Path.GetFullPath(source).TrimEnd('\\');
             outDir = Path.GetFullPath(outDir).TrimEnd('\\');
             if (!Directory.Exists(source)) { o.WriteLine("not found: " + source); return 2; }
             // The output never goes into the world folder (the world is only read).
             var worldDir = Path.GetDirectoryName(source) ?? source;
             if ((outDir + "\\").StartsWith(worldDir + "\\", StringComparison.OrdinalIgnoreCase)) { o.WriteLine("the output folder must not be inside the world folder"); return 2; }
-            var opt = new WorkerOptions { Source = source, Out = outDir, Force = force, Log = o };
+            var opt = new WorkerOptions { Source = source, Out = outDir, Force = force, FullScan = fullScan, Log = o };
             var cpu = System.Diagnostics.Process.GetCurrentProcess();
             WorkerResult r;
             try { r = Render(opt); }
@@ -2392,7 +2608,8 @@ namespace MinecraftServerPanel.Minimap
             else
                 o.WriteLine("generation " + r.Generation + (r.FullRebuild ? " (full rebuild)" : "") + ": " + r.Chunks + " chunks, " + r.ChunksDecoded + " decoded, "
                     + r.ChunksDeleted + " deleted; regions written " + r.RegionsWritten + ", reshaded " + r.RegionsReshaded + ", deleted " + r.RegionsDeleted
-                    + "; overview tiles " + r.OverviewsWritten + "; spooled " + r.SpooledChunks + "; " + r.Milliseconds + " ms");
+                    + "; overview tiles " + r.OverviewsWritten + "; spooled " + r.SpooledChunks + "; " + r.Milliseconds + " ms"
+                    + (r.Filtered ? "; filtered: " + r.DirtyChunks + " dirty chunks, " + r.ChunksChecked + " checked, blocks read " + r.BlocksRead + ", skipped " + r.BlocksSkipped : "; full scan, blocks read " + r.BlocksRead));
             o.WriteLine("cpu " + (long)cpu.TotalProcessorTime.TotalMilliseconds + " ms, peak working set " + (cpu.PeakWorkingSet64 / (1024 * 1024)) + " MB, peak private "
                 + (cpu.PeakPagedMemorySize64 / (1024 * 1024)) + " MB");
             if (r.Render != null && r.Render.UnknownBlocks.Count > 0)
