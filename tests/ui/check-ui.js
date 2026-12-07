@@ -68,5 +68,24 @@ if (/\son[a-z]+\s*=/i.test(html)) fail('on*= present');
 if (/<script(?![^>]*\bsrc=)/.test(html)) fail('inline script');
 if (/<style/.test(html)) fail('inline style');
 if (/\.style\.|setAttribute\('style'|innerHTML|insertAdjacentHTML/.test(js)) fail('JS style/innerHTML');
+// 3D view scripts (strict CSP: same-origin worker, no blob:/data: workers, no eval, no inline handlers or styles, no HTML strings)
+const w3 = ['world3d-mesh.js', 'world3d-worker.js', 'world3d.js'];
+for (const f of w3) {
+  const p = path.join(K, f);
+  if (!fs.existsSync(p)) { if (f !== 'world3d.js' || /world3d\.js/.test(html)) fail('missing: ' + f); continue; }
+  const src = fs.readFileSync(p, 'utf8');
+  const code = src.replace(/^\s*\/\/.*$/gm, '');
+  if (/blob:|data:text|createObjectURL/.test(code)) fail(f + ': blob:/data: URL');
+  if (/\beval\s*\(|new\s+Function\b|\bFunction\s*\(/.test(code)) fail(f + ': eval / new Function');
+  if (/setTimeout\s*\(\s*['"`]|setInterval\s*\(\s*['"`]/.test(code)) fail(f + ': string timer');
+  if (/\.style\.|setAttribute\(\s*['"](style|on[a-z]+)['"]|innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(code)) fail(f + ': inline style/handler or HTML string');
+  if (/\son[a-z]+\s*=\s*["']/.test(code)) fail(f + ': inline handler attribute');
+  if (/WebAssembly/.test(code)) fail(f + ': wasm');
+  for (const m of code.matchAll(/importScripts\(([^)]*)\)/g)) if (m[1].trim() !== "'/world3d-mesh.js'") fail(f + ': importScripts ' + m[1]);
+  for (const m of code.matchAll(/new\s+Worker\(([^),]*)/g)) if (m[1].trim() !== "'/world3d-worker.js'") fail(f + ': Worker ' + m[1]);
+  for (const m of code.matchAll(/fetch\(\s*([^,)]*)/g)) if (!/^'\/api\/world3d/.test(m[1].trim())) fail(f + ': fetch outside /api/world3d: ' + m[1]);
+  if (/https?:\/\//.test(code)) fail(f + ': absolute URL');
+}
+console.log('3D view scripts checked');
 console.log(errors ? 'ERROR COUNT ' + errors : 'ALL CHECKS PASSED');
 process.exit(errors ? 1 : 0);

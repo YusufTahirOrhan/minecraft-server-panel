@@ -230,6 +230,15 @@ static partial class ProbeFeatures
 
         at.GetMethod("Trim", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(area, new object[] { DateTime.UtcNow, true });
         at.GetField("SnapshotMutex").SetValue(area, @"Local\MinecraftServerPanel.MinimapSnapshot");
+
+        // The worker scripts: same origin, JavaScript, with the CSP (a worker takes its policy from its own response).
+        foreach (var f in new[] { "/world3d-mesh.js", "/world3d-worker.js" })
+        {
+            h = Head(SendBytes(Encoding.ASCII.GetBytes("GET " + f + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n")));
+            Check(Code(h) == 200 && (Header(h, "Content-Type") ?? "").StartsWith("application/javascript") && (Header(h, "Content-Security-Policy") ?? "").Contains("script-src 'self'"),
+                f + ": 200, JavaScript, CSP", h);
+            Equal(PhoneCode("GET", f, ""), 401, f + ": phone without a session 401", null);
+        }
         Directory.Delete(outDir, true);
         File.Delete(SettingsFile);
     }

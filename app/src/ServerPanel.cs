@@ -1908,7 +1908,7 @@ namespace ServerPanel
             sb.Append("X-Content-Type-Options: nosniff\r\n");
             sb.Append("X-Frame-Options: DENY\r\n");
             sb.Append("Referrer-Policy: no-referrer\r\n");
-            if (y.ContentType.StartsWith("text/html"))
+            if (y.ContentType.StartsWith("text/html") || y.ContentType.StartsWith("application/javascript"))   // scripts: a worker gets its own policy from its response
                 sb.Append("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'\r\n");
             foreach (var b in y.ExtraHeaders)
                 if (b.IndexOfAny(new[] { '\r', '\n' }) < 0) sb.Append(b).Append("\r\n");   // a header containing a line break is not written
@@ -1993,6 +1993,8 @@ namespace ServerPanel
                     case "/": return FileResponse("index.html", "text/html; charset=utf-8");
                     case "/panel.css": return FileResponse("panel.css", "text/css; charset=utf-8");
                     case "/panel.js": return FileResponse("panel.js", "application/javascript; charset=utf-8");
+                    case "/world3d-mesh.js": return FileResponse("world3d-mesh.js", "application/javascript; charset=utf-8");
+                    case "/world3d-worker.js": return FileResponse("world3d-worker.js", "application/javascript; charset=utf-8");
                     case "/favicon.svg": return FileResponse("favicon.svg", "image/svg+xml");
                     case "/favicon.ico": return FileResponse("favicon.svg", "image/svg+xml");
                     case "/manifest.webmanifest": return FileResponse("manifest.webmanifest", "application/manifest+json; charset=utf-8");

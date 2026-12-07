@@ -116,7 +116,12 @@ foreach (`$lang in 'tr', 'en') {
       } else {
         $r = Invoke-Child 'ui' $node.Source @((Join-Path $TestsDir 'ui\check-ui.js'), (Join-Path $RepoRoot 'app\panel'))
         $ok = $r.Code -eq 0 -and @($r.Lines | Where-Object { $_ -eq 'ALL CHECKS PASSED' }).Count -eq 1
-        Add-Result 'ui' $ok $(if ($ok) { 'all checks passed' } else { [string]($r.Lines | Select-Object -Last 1) }) $r
+        # 3D view mesher (world3d-mesh.js) with synthetic areas
+        $m = Invoke-Child 'ui-mesh' $node.Source @((Join-Path $TestsDir 'ui\test-mesh.js'), (Join-Path $RepoRoot 'app\panel'))
+        $mok = $m.Code -eq 0 -and @($m.Lines | Where-Object { $_ -eq 'ALL MESH TESTS PASSED' }).Count -eq 1
+        $mline = [string](@($m.Lines | Where-Object { $_ -like 'MESH RESULT *' }) | Select-Object -Last 1)
+        $r.Lines = @($r.Lines) + @($m.Lines)
+        Add-Result 'ui' ($ok -and $mok) $(if ($ok -and $mok) { 'all checks passed; ' + $mline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } else { 'mesh tests failed: ' + $mline }) $r
       }
     }
   }
