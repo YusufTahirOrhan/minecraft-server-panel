@@ -69,6 +69,25 @@
     <ul class="list" id="historyList"></ul>
   </section>
 
+  <section class="card hidden" id="cardMap" aria-labelledby="hMap">
+    <h2 id="hMap"><span data-i18n="map.title">Dünya haritası</span> <span class="counter" id="mapWorld"></span></h2>
+    <div class="button-line map-tools">
+      <button type="button" class="button secondary small" id="btnMapZoomOut" title="Uzaklaştır" aria-label="Uzaklaştır" data-i18n-title="map.zoomOut" data-i18n-aria-label="map.zoomOut">−</button>
+      <button type="button" class="button secondary small" id="btnMapZoomIn" title="Yakınlaştır" aria-label="Yakınlaştır" data-i18n-title="map.zoomIn" data-i18n-aria-label="map.zoomIn">+</button>
+      <select class="small-choice" id="mapPlayer" aria-label="Oyuncuya git" data-i18n-aria-label="map.player">
+        <option value="" data-i18n="map.playerChoose">Oyuncuya git…</option>
+      </select>
+      <button type="button" class="button secondary small" id="btnMapRefresh" data-i18n="map.refresh">Şimdi yenile</button>
+      <span class="alt" id="mapUpdated"></span>
+    </div>
+    <div class="map-frame">
+      <canvas class="map-canvas" id="mapCanvas" tabindex="0" role="img" aria-label="Dünyanın üstten görünümü" data-i18n-aria-label="map.canvasLabel"></canvas>
+      <p class="map-empty hidden" id="mapEmpty"></p>
+    </div>
+    <p class="note warning-text hidden" id="mapNote"></p>
+    <p class="note" data-i18n="map.help">Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.</p>
+  </section>
+
   <section class="card" id="cardCommands" aria-labelledby="hCommands">
     <h2 id="hCommands" data-i18n="command.title">Hızlı komutlar</h2>
     <p class="note top-note hidden" id="commandInfo" data-i18n="command.whileRunning">Sunucu çalışırken kullanılabilir.</p>
@@ -179,6 +198,17 @@
         <p class="note" data-local data-i18n="management.secondBackupNote">Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_&lt;tarih&gt;.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.</p>
         <label class="box full" data-local><input type="checkbox" name="updateCheckEnabled" checked> <span data-i18n="management.updateCheck">Panelin yeni sürümü çıkınca haber ver</span></label>
         <p class="note" data-local data-i18n="management.updateCheckNote">Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.</p>
+        <label class="box full hidden" id="rowMinimap" data-local><input type="checkbox" name="minimapEnabled"> <span data-i18n="management.minimap">Dünya haritası (panelde üstten görünüm)</span></label>
+        <label class="full hidden" id="rowMinimapInterval" data-local><span data-i18n="management.minimapInterval">Harita yenileme aralığı</span>
+          <select name="minimapIntervalMinutes" disabled>
+            <option value="1" data-i18n="management.min1">1 dk</option>
+            <option value="5" data-i18n="management.min5">5 dk</option>
+            <option value="15" selected data-i18n="management.min15">15 dk</option>
+            <option value="30" data-i18n="management.min30">30 dk</option>
+            <option value="60" data-i18n="management.min60">1 saat</option>
+          </select>
+        </label>
+        <p class="note hidden" id="noteMinimap" data-local data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>

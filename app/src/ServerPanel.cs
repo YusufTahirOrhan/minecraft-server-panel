@@ -2429,6 +2429,7 @@ namespace ServerPanel
                 r["x"] = d.ContainsKey("X") ? d["X"] : null;
                 r["y"] = d.ContainsKey("Y") ? d["Y"] : null;
                 r["z"] = d.ContainsKey("Z") ? d["Z"] : null;
+                r["yaw"] = d.ContainsKey("Yaw") ? d["Yaw"] : null;   // facing (degrees; 0 = south), for the map
                 r["time"] = Str(k, "Time");
                 result[name] = r;
             }

@@ -19,6 +19,7 @@ bir panelden yönetilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
   - durum, telefonlar için bağlanma adresi, işlemci ve bellek kullanımı
   - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
+  - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular
   - hızlı komutlar (zaman, hava, zorluk, herkesi iyileştir) ve oyun kuralları
   - oyuncuya özel işlemler: ışınla, oyun modu, iyileştir, yönetici yap
   - **izinli oyuncular** listesi: istenirse yalnızca listedekiler girebilir
@@ -249,6 +250,27 @@ yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyala
 - **Yedekler** kartı ikinci klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
   bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
+
+## Dünya haritası (isteğe bağlı)
+
+Varsayılan olarak kapalıdır. Panelin **Yönetim** bölümünde (yalnızca sunucu bilgisayarından) **Dünya haritası**
+seçeneğini açın ve ne sıklıkla yenileneceğini seçin (1, 5, 15, 30 ya da 60 dakika; varsayılan 15). Ardından
+**Dünya haritası** kartı seçili dünyayı üstten gösterir: sürükleyerek kaydırın, fare tekerleği, iki parmak ya da
++/− düğmeleriyle yakınlaştırın, bir oyuncuyu seçip takip edin. Noktalar bağlı oyunculardır (baktıkları yönle
+birlikte). Şimdilik yalnızca Üst Dünya çizilir.
+
+- **Yalnızca panel çalışırken yenilenir** (panel penceresi açıkken ya da telefondan erişim paneli arka planda açık
+  tutarken). Çizim bu bilgisayarda ayrı, düşük öncelikli bir arka plan işlemi olarak yapılır; **Şimdi yenile**
+  düğmesi hemen başlatır (en fazla dakikada bir).
+- **Sunucu çalışırken**, dünya dosyalarının tutarlı bir kopyası alınabilsin diye sunucunun kaydı çok kısa bir süre
+  duraklatılır (save hold) ve hemen devam ettirilir (save resume; hata olsa bile her zaman). Oyun bundan
+  etkilenmez. Bu duraklatma en fazla dakikada bir yapılır; sunucu açılırken, kapanırken ya da yedek alırken hiç
+  yapılmaz. Sunucu sürümünüz bu sırada dünya dosyalarını kilitli tutuyorsa panel bunu yazar ve harita yalnızca
+  sunucu kapalıyken yenilenir.
+- **Disk alanı:** dünyanın kopyası ve harita resimleri pp\minimap klasöründe tutulur ve aşağı yukarı dünyanın
+  kendisi kadar yer kaplar. Bu klasör yedeklere girmez; silinirse yeniden oluşturulur, uygulama kaldırılınca
+  silinir.
+- Harita dünyayı yalnızca okur, hiçbir zaman değiştirmez.
 
 ## Dünya içe ve dışa aktarma (.mcworld)
 

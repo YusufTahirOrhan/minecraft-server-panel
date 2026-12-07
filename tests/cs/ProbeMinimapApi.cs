@@ -186,5 +186,11 @@ static partial class ProbeFeatures
         }
         File.Delete(SettingsFile);
         Directory.Delete(Path.Combine(AppDir, "minimap"), true);
+
+        // The page served by the panel carries the map card and the settings, under the strict CSP.
+        var page = Get("/");
+        Check(Code(page) == 200 && page.Contains("id=\"cardMap\"") && page.Contains("id=\"mapCanvas\"") && page.Contains("name=\"minimapEnabled\"")
+            && page.Contains("name=\"minimapIntervalMinutes\"") && (Header(page, "Content-Security-Policy") ?? "").Contains("script-src 'self'"),
+            "index.html: map card, canvas and settings served with the CSP", null);
     }
 }

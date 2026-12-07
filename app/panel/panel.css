@@ -204,7 +204,7 @@ button, input, select { font: inherit; color: inherit; }
 
 #cardStatus { grid-column: span 5; }
 #cardPlayers { grid-column: span 7; }
-#cardConsole, #cardPacks { grid-column: span 12; }
+#cardConsole, #cardPacks, #cardMap { grid-column: span 12; }
 #cardWorld, #cardVersion, #cardBackup { grid-column: span 4; }
 #cardCommands { grid-column: span 7; }
 #cardSettings { grid-column: span 5; }
@@ -218,7 +218,7 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 1100px) {
   #cardStatus, #cardPlayers, #cardWorld, #cardVersion, #cardCommands, #cardSettings,
   #cardAllowlist, #cardInternet { grid-column: span 6; }
-  #cardBackup, #cardPacks, #cardPhone { grid-column: span 12; }
+  #cardBackup, #cardPacks, #cardPhone, #cardMap { grid-column: span 12; }
 }
 @media (max-width: 760px) {
   .grid > .card,
@@ -240,6 +240,17 @@ body:not(.remote) [data-remote] { display: none !important; }
 #cardAllowlist { scroll-margin-top: 78px; transition: box-shadow .3s; }
 #cardAllowlist.highlighted { box-shadow: 0 0 0 3px var(--accent); }
 
+/* World map: the canvas fills the card's width; its pixel size follows the element (panel.js, devicePixelRatio). touch-action: none
+   so that dragging and pinching move the map instead of the page. */
+.map-tools { margin: 0 0 10px; }
+.map-tools .alt { margin-left: 4px; }
+.map-frame { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--input-bg); }
+.map-canvas { display: block; width: 100%; height: 460px; touch-action: none; cursor: grab; }
+.map-canvas.dragging { cursor: grabbing; }
+.map-canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.map-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: 16px;
+  text-align: center; color: var(--muted); pointer-events: none; }
+@media (max-width: 760px) { .map-canvas { height: 340px; } }
 .card h2 {
   display: flex;
   align-items: center;

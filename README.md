@@ -19,6 +19,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
   - status, the address phones use to connect, CPU and memory usage
   - connected players and players who joined before, player positions
+  - **world map** (optional, off by default): a top-down view of the world with the players online
   - quick commands (time, weather, difficulty, heal everyone) and game rules
   - per-player actions: teleport, game mode, heal, make operator
   - **Allowlist**: optionally only players on the list can join
@@ -260,6 +261,26 @@ copies are kept there as well; only files named `backup_<date>.zip` are ever del
 - The **Backups** card shows the second folder and how many copies it holds (read-only). Restores always use
   the backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
+
+## World map (optional)
+
+Off by default. Turn on **World map** in the panel's **Management** section (on the server computer only) and pick
+how often it refreshes (1, 5, 15, 30 or 60 minutes; 15 by default). A **World map** card then shows the selected
+world from above: drag to move, zoom with the mouse wheel, two fingers or the +/− buttons, and pick a player to
+follow. The dots are the players online (with the direction they face). Only the Overworld is drawn for now.
+
+- **It refreshes only while the panel is running** (the panel window is open, or phone access keeps the panel
+  running in the background). The drawing runs as a separate low-priority background process on this computer;
+  **Refresh now** starts it at once (at most once a minute).
+- **While the server is running**, the server's saving is paused for a very short moment (save hold) so that a
+  consistent copy of the world files can be taken, then resumed right away (save resume, always, even on errors);
+  the game is not affected. The pause happens at most once a minute and never while the server is starting,
+  stopping or making a backup. If your server version keeps the world files locked during that pause, the panel
+  says so and the map refreshes only while the server is stopped.
+- **Disk space:** the copy of the world and the map pictures are kept in pp\minimap and take roughly as much
+  space as the world itself. The folder is not part of the backups; it is rebuilt when missing and removed when
+  the app is uninstalled.
+- The map only reads the world; it never changes it.
 
 ## Importing and exporting worlds (.mcworld)
 

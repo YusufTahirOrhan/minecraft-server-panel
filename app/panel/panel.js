@@ -160,6 +160,21 @@
       'player.healed': '{name} iyileştirildi ve doyuruldu.',
       'player.positionWaiting': 'konum bekleniyor…',
       'player.positionTitle': 'Konum (X, Y, Z)',
+      'map.title': 'Dünya haritası',
+      'map.zoomIn': 'Yakınlaştır',
+      'map.zoomOut': 'Uzaklaştır',
+      'map.player': 'Oyuncuya git',
+      'map.playerChoose': 'Oyuncuya git…',
+      'map.refresh': 'Şimdi yenile',
+      'map.canvasLabel': 'Dünyanın üstten görünümü',
+      'map.help': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
+      'map.updated': 'Son güncelleme: {time}',
+      'map.never': 'Henüz çizilmedi',
+      'map.drawing': 'çiziliyor…',
+      'map.empty': 'Harita henüz hazır değil; ilk çizim birkaç dakika sürebilir.',
+      'map.noWorld': 'Seçili dünya bulunamadı.',
+      'map.locked': 'Bu sunucu sürümü kayıt sırasında dünya dosyalarını kilitli tutuyor; harita yalnızca sunucu kapalıyken yenilenir.',
+      'map.error': 'Son yenileme yapılamadı: {error}',
       'player.onlineFor': 'bağlanalı {duration}',
       'player.connectedShort': 'bağlı',
       'player.emptyNobody': 'Şu an kimse bağlı değil.',
@@ -242,6 +257,9 @@
       'management.title': 'Yönetim',
       'management.language': 'Dil (Language)',
       'management.autoShutdown': 'Kimse yokken otomatik kapat',
+      'management.min1': '1 dk',
+      'management.min5': '5 dk',
+      'management.min15': '15 dk',
       'management.min30': '30 dk',
       'management.min60': '1 saat',
       'management.min90': '1,5 saat',
@@ -257,6 +275,10 @@
       'management.secondBackupExample': 'örn. D:\\Yedekler',
       'management.secondBackupNote': 'Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_<tarih>.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
       'management.summarySecondBackup': 'ikinci yedek klasörü açık',
+      'management.summaryMinimap': 'dünya haritası açık',
+      'management.minimap': 'Dünya haritası (panelde üstten görünüm)',
+      'management.minimapInterval': 'Harita yenileme aralığı',
+      'management.minimapNote': 'Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.',
       'management.updateCheck': 'Panelin yeni sürümü çıkınca haber ver',
       'management.updateCheckNote': "Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.",
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
@@ -739,6 +761,21 @@
       'player.healed': '{name} was healed and fed.',
       'player.positionWaiting': 'waiting for position…',
       'player.positionTitle': 'Position (X, Y, Z)',
+      'map.title': 'World map',
+      'map.zoomIn': 'Zoom in',
+      'map.zoomOut': 'Zoom out',
+      'map.player': 'Go to player',
+      'map.playerChoose': 'Go to player…',
+      'map.refresh': 'Refresh now',
+      'map.canvasLabel': 'Top-down view of the world',
+      'map.help': 'Drag to move; zoom with the wheel, two fingers or +/−. Only the Overworld is shown; the dots are the players online.',
+      'map.updated': 'Last updated: {time}',
+      'map.never': 'Not drawn yet',
+      'map.drawing': 'drawing…',
+      'map.empty': 'The map is not ready yet; the first drawing may take a few minutes.',
+      'map.noWorld': 'The selected world was not found.',
+      'map.locked': 'This server version keeps the world files locked while saving; the map refreshes only while the server is stopped.',
+      'map.error': 'The last refresh failed: {error}',
       'player.onlineFor': 'online for {duration}',
       'player.connectedShort': 'online',
       'player.emptyNobody': 'Nobody is online right now.',
@@ -821,6 +858,9 @@
       'management.title': 'Management',
       'management.language': 'Language (Dil)',
       'management.autoShutdown': 'Stop automatically when nobody is online',
+      'management.min1': '1 min',
+      'management.min5': '5 min',
+      'management.min15': '15 min',
       'management.min30': '30 min',
       'management.min60': '1 hour',
       'management.min90': '1.5 hours',
@@ -836,6 +876,10 @@
       'management.secondBackupExample': 'e.g. D:\\Backups',
       'management.secondBackupNote': 'Every backup made when the server stops is also copied to this folder (e.g. a USB drive or your OneDrive folder), and the 10 newest are kept there too; only files named backup_<date>.zip are ever deleted. If the drive is not connected, the copy is skipped and the server still stops normally. Leave empty to turn it off. Restores always use the backups on this computer.',
       'management.summarySecondBackup': 'second backup folder on',
+      'management.summaryMinimap': 'world map on',
+      'management.minimap': 'World map (top-down view in the panel)',
+      'management.minimapInterval': 'Map refresh interval',
+      'management.minimapNote': 'The map is drawn on this computer in the background at low priority while the panel is running; it is not refreshed while the panel is closed. While the server runs, saving is paused for a very short moment (save hold) to copy the world files; the game is not affected. The copy and the map take about as much disk space as the world itself (app\\minimap folder). Only the Overworld is drawn for now.',
       'management.updateCheck': 'Tell me when a new version of the panel is out',
       'management.updateCheckNote': "At most once a day the panel asks GitHub for the latest release of this app; if there is a newer one, a link to its release page is shown at the top. Nothing is downloaded or installed automatically, and the request carries nothing but the panel's version number.",
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
@@ -1234,6 +1278,17 @@
     internetCancel: false   // cancel was requested for the running setup operation
   };
 
+  // World map card (see "World map" below). View: centre (cx, cz) in blocks, scale in screen pixels per block.
+  const map = {
+    info: null,             // /api/minimap
+    versions: new Map(),    // 'level x z' -> tile version
+    images: new Map(),      // tile URL -> { img, ready }; insertion order = least recently used first
+    cx: 0, cz: 0, scale: 1,
+    placed: false,          // the view was set from the map's bounds once
+    pointers: new Map(),    // active pointers (drag / pinch)
+    frame: 0                // pending requestAnimationFrame
+  };
+
   // Game rules shown. A rule the server does not report is not listed.
   // Text: t('rule.' + name).
   const RULES = [
@@ -1568,6 +1623,7 @@
     renderBanner();
     renderOnline();
     renderHistory();
+    mapPlayers();
     if (!d) return;
 
     const playerCount = array(d.players).length;
@@ -2088,6 +2144,8 @@
     $('rowLanguage').classList.toggle('hidden', !settingExists(a, 'Language'));
     $('rowPower').classList.toggle('hidden', !powerExists);
     $('notePower').classList.toggle('hidden', !powerExists);
+    const minimapExists = settingExists(a, 'minimapEnabled');
+    for (const id of ['rowMinimap', 'rowMinimapInterval', 'noteMinimap']) $(id).classList.toggle('hidden', !minimapExists);
     // The language choice is separate from the form and saved as soon as it is picked (selectLanguage event); left alone while saving.
     if (settingExists(a, 'Language') && !state.busy.has('language')) $('selectLanguage').value = a.Language === 'en' ? 'en' : 'tr';
     if (a && (!state.managementDirty || forced)) {
@@ -2104,11 +2162,16 @@
       if (a.scheduledStopTime) f.namedItem('scheduledStopTime').value = String(a.scheduledStopTime);
       f.namedItem('secondBackupFolder').value = a.secondBackupFolder == null ? '' : String(a.secondBackupFolder);
       f.namedItem('updateCheckEnabled').checked = a.updateCheckEnabled !== false;
+      if (minimapExists) {
+        f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
+        f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
+      }
       f.namedItem('welcomeEnabled').checked = !!a.welcomeEnabled;
       f.namedItem('welcomeText').value = a.welcomeText == null ? '' : String(a.welcomeText);
       state.managementDirty = false;
     }
     scheduledStopRow();
+    minimapRow();
     managementButtons();
     renderAppUpdate();
   }
@@ -2147,6 +2210,12 @@
     f.namedItem('scheduledStopTime').disabled = !f.namedItem('scheduledStopEnabled').checked;
   }
 
+  // The map refresh interval can only be changed while the map is on.
+  function minimapRow() {
+    const f = $('formManagement').elements;
+    f.namedItem('minimapIntervalMinutes').disabled = !f.namedItem('minimapEnabled').checked;
+  }
+
   function managementButtons() {
     const busy = state.busy.has('management');
     const save = $('btnManagementSave');
@@ -2171,6 +2240,7 @@
       }
       if (a.scheduledStopEnabled === true && a.scheduledStopTime) part.push(t('management.summaryScheduledStop', { time: String(a.scheduledStopTime) }));
       if (a.secondBackupFolder) part.push(t('management.summarySecondBackup'));
+      if (a.minimapEnabled === true) part.push(t('management.summaryMinimap'));
       part.push(t('management.summaryWelcome', { status: a.welcomeEnabled ? t('common.onLower') : t('common.offLower') }));
     }
     const summary = $('managementSummary');
@@ -3871,6 +3941,7 @@
     if (e.target === $('selectLanguage')) return;   // the language choice is saved separately, right away
     state.managementDirty = true;
     scheduledStopRow();
+    minimapRow();
     managementButtons();
   };
   managementForm.addEventListener('input', managementChanged);
@@ -3910,6 +3981,11 @@
     if (settingExists(old, 'ChangePowerPlan')) newValue.ChangePowerPlan = f.namedItem('ChangePowerPlan').checked;
     // Only changed on the server computer (the checkbox is hidden on phones and the panel refuses it from them).
     if (state.local && settingExists(old, 'updateCheckEnabled')) newValue.updateCheckEnabled = f.namedItem('updateCheckEnabled').checked;
+    // The world map settings too (server computer only).
+    if (state.local && settingExists(old, 'minimapEnabled')) {
+      newValue.minimapEnabled = f.namedItem('minimapEnabled').checked;
+      newValue.minimapIntervalMinutes = Number(f.namedItem('minimapIntervalMinutes').value);
+    }
     const values = {};
     for (const [k, v] of Object.entries(newValue)) {
       if (v != null && v !== old[k]) values[k] = v;
@@ -3929,6 +4005,7 @@
       state.busy.delete('management');
       managementButtons();
       managementTask.now();
+      mapTask.now();
     }
   });
 
@@ -4227,11 +4304,313 @@
     });
   }
 
+  // ------------------------------------------------------------ World map
+  // Tiles come from /api/minimap/tile as PNG: level 0 is one region (512 x 512 blocks, 1 px per block), level l shows 2^l
+  // regions per side in one 512 px picture. The canvas is drawn only when something changed (one requestAnimationFrame);
+  // tile pictures are kept in a small LRU. A tile URL carries its version, so a redrawn tile is loaded again and an
+  // unchanged one comes from the browser cache. Players are the online players with a position in the Overworld.
+  const MAP_TILE = 512, MAP_LEVELS = 4, MAP_MIN_SCALE = 1 / 16, MAP_MAX_SCALE = 8, MAP_CACHE = 64;
+  const MAP_PLAYER_COLORS = ['#2e7d32', '#1565c0', '#6a1b9a', '#c62828', '#ef6c00', '#00838f', '#ad1457', '#4e5d6c'];
+
+  const mapTask = task(async () => {
+    if (document.hidden && map.info) return;
+    const r = await apiGet('/api/minimap');
+    map.info = r;
+    map.versions = new Map(array(r.tiles).filter((x) => Array.isArray(x) && x.length === 4).map((x) => [x[0] + ' ' + x[1] + ' ' + x[2], x[3]]));
+    renderMap();
+  }, () => (!map.info || !map.info.enabled ? 60000 : map.info.running ? 5000 : 30000));
+
+  function mapOn() { return !!map.info && map.info.enabled === true; }
+
+  function renderMap() {
+    const r = map.info;
+    $('cardMap').classList.toggle('hidden', !mapOn());
+    if (!mapOn()) return;
+    $('mapWorld').textContent = r.world ? '· ' + r.world : '';
+    const st = r.state && typeof r.state === 'object' ? r.state : null;
+    const run = r.run && typeof r.run === 'object' ? r.run : null;
+    let updated = st && st.time ? t('map.updated', { time: relative(st.time) }) : t('map.never');
+    if (r.running) updated += ' · ' + t('map.drawing');
+    $('mapUpdated').textContent = updated;
+    let note = null;
+    if (run && (run.locked === true || run.mode === 'locked-fallback')) note = t('map.locked');
+    else if (run && run.result === 'error' && run.error) note = t('map.error', { error: String(run.error) });
+    writeResult($('mapNote'), note);
+    const empty = !r.world ? t('map.noWorld') : map.versions.size ? null : t('map.empty');
+    $('mapEmpty').classList.toggle('hidden', !empty);
+    $('mapEmpty').textContent = empty || '';
+    if (!map.placed && st && st.bounds) mapFit(st.bounds);
+    mapPlayers();
+    mapDraw();
+  }
+
+  // First view: the whole drawn area, at most 1 px per block.
+  function mapFit(b) {
+    const c = $('mapCanvas');
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    const x0 = b.minRx * MAP_TILE, x1 = (b.maxRx + 1) * MAP_TILE, z0 = b.minRz * MAP_TILE, z1 = (b.maxRz + 1) * MAP_TILE;
+    if (![x0, x1, z0, z1].every(Number.isFinite)) return;
+    map.cx = (x0 + x1) / 2;
+    map.cz = (z0 + z1) / 2;
+    map.scale = mapClamp(Math.min(1, w / (x1 - x0), h / (z1 - z0)));
+    map.placed = true;
+  }
+
+  const mapClamp = (s) => Math.min(MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, s));
+
+  // Online players with a position in the Overworld (positions older than 30 s are not sent by the panel).
+  function mapPlayerList() {
+    const d = connected() ? state.status : null;
+    return (d ? array(d.players) : []).filter((o) => o && o.name && o.position && Number(o.position.dimension) === 0
+      && Number.isFinite(Number(o.position.x)) && Number.isFinite(Number(o.position.z)));
+  }
+
+  // Player choice list and dots (called on every status update).
+  function mapPlayers() {
+    if (!mapOn()) return;
+    const list = mapPlayerList();
+    const select = $('mapPlayer');
+    const signature = list.map((o) => o.name).join('\n');
+    if (select.dataset.signature !== signature) {
+      select.dataset.signature = signature;
+      const chosen = select.value;
+      while (select.options.length > 1) select.remove(1);
+      for (const o of list) select.append(el('option', { value: o.name }, o.name));
+      select.value = list.some((o) => o.name === chosen) ? chosen : '';
+    }
+    select.disabled = !list.length;
+    // A chosen player is followed while the choice stays.
+    const followed = list.find((o) => o.name === select.value);
+    if (followed) {
+      map.cx = Number(followed.position.x);
+      map.cz = Number(followed.position.z);
+    }
+    mapDraw();
+  }
+
+  function mapDraw() {
+    if (!map.frame && mapOn()) map.frame = requestAnimationFrame(mapPaint);
+  }
+
+  // A tile picture (loaded on first use, kept in the LRU); null if the tile does not exist.
+  function mapImage(level, x, z, load) {
+    const v = map.versions.get(level + ' ' + x + ' ' + z);
+    if (v == null) return null;
+    const url = '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v;
+    let e = map.images.get(url);
+    if (e) {
+      map.images.delete(url);
+      map.images.set(url, e);
+      return e;
+    }
+    if (!load) return null;
+    e = { img: new Image(), ready: false };
+    e.img.decoding = 'async';
+    e.img.addEventListener('load', () => { e.ready = true; mapDraw(); });
+    e.img.src = url;
+    map.images.set(url, e);
+    while (map.images.size > MAP_CACHE) {
+      const oldest = map.images.keys().next().value;
+      map.images.get(oldest).img.removeAttribute('src');
+      map.images.delete(oldest);
+    }
+    return e;
+  }
+
+  let mapChecker = null;
+  function mapPattern(g, a, b) {
+    const key = a + b;
+    if (!mapChecker || mapChecker.key !== key) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 16;
+      const p = c.getContext('2d');
+      p.fillStyle = a;
+      p.fillRect(0, 0, 16, 16);
+      p.fillStyle = b;
+      p.fillRect(0, 0, 8, 8);
+      p.fillRect(8, 8, 8, 8);
+      mapChecker = { key, pattern: g.createPattern(c, 'repeat') };
+    }
+    return mapChecker.pattern;
+  }
+
+  function mapPaint() {
+    map.frame = 0;
+    const c = $('mapCanvas');
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h || !mapOn()) return;
+    if (!map.placed && map.info.state && map.info.state.bounds) mapFit(map.info.state.bounds);
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+    }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const css = getComputedStyle(document.documentElement);
+    g.fillStyle = mapPattern(g, css.getPropertyValue('--input-bg').trim() || '#f7f9f7', css.getPropertyValue('--line').trim() || '#e1e6e2');
+    g.fillRect(0, 0, w, h);
+    const s = map.scale;
+    const level = Math.max(0, Math.min(MAP_LEVELS, Math.floor(Math.log2(1 / s))));
+    const span = MAP_TILE * 2 ** level;   // blocks per tile side
+    const left = map.cx - w / 2 / s, top = map.cz - h / 2 / s;
+    g.imageSmoothingEnabled = s < 1;
+    for (let z = Math.floor(top / span); z * span < top + h / s; z++) {
+      for (let x = Math.floor(left / span); x * span < left + w / s; x++) {
+        const x0 = Math.round((x * span - left) * s), x1 = Math.round(((x + 1) * span - left) * s);
+        const z0 = Math.round((z * span - top) * s), z1 = Math.round(((z + 1) * span - top) * s);
+        const e = mapImage(level, x, z, true);
+        if (e && e.ready) {
+          g.drawImage(e.img, x0, z0, x1 - x0, z1 - z0);
+          continue;
+        }
+        if (!e) continue;
+        // Still loading: the coarser level, if it is loaded already, stands in for it.
+        for (let up = level + 1; up <= MAP_LEVELS; up++) {
+          const k = 2 ** (up - level);
+          const px = Math.floor(x / k), pz = Math.floor(z / k);
+          const p = mapImage(up, px, pz, false);
+          if (!p || !p.ready) continue;
+          const part = MAP_TILE / k;
+          g.drawImage(p.img, (x - px * k) * part, (z - pz * k) * part, part, part, x0, z0, x1 - x0, z1 - z0);
+          break;
+        }
+      }
+    }
+    // Players: dot, a tick for the direction they face (Bedrock yaw: 0 = south (+Z), 90 = west (-X)) and the name.
+    g.font = '600 12px system-ui, sans-serif';
+    g.lineJoin = 'round';
+    for (const o of mapPlayerList()) {
+      const px = (Number(o.position.x) - left) * s, pz = (Number(o.position.z) - top) * s;
+      if (px < -50 || pz < -50 || px > w + 50 || pz > h + 50) continue;
+      const colour = MAP_PLAYER_COLORS[Number(colorClass(o.name).slice(5)) || 0];
+      const yaw = Number(o.position.yaw);
+      if (Number.isFinite(yaw)) {
+        const a = yaw * Math.PI / 180;
+        g.beginPath();
+        g.moveTo(px, pz);
+        g.lineTo(px - Math.sin(a) * 13, pz + Math.cos(a) * 13);
+        g.lineWidth = 3;
+        g.strokeStyle = colour;
+        g.stroke();
+      }
+      g.beginPath();
+      g.arc(px, pz, 6, 0, Math.PI * 2);
+      g.fillStyle = colour;
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+      g.lineWidth = 3;
+      g.strokeStyle = 'rgba(0, 0, 0, .65)';
+      g.strokeText(o.name, px + 10, pz + 4);
+      g.fillStyle = '#ffffff';
+      g.fillText(o.name, px + 10, pz + 4);
+    }
+  }
+
+  // Zoom by factor f keeping the block under (px, py) (canvas CSS pixels) in place.
+  function mapZoom(f, px, py) {
+    const c = $('mapCanvas');
+    const w = c.clientWidth, h = c.clientHeight;
+    if (px == null) { px = w / 2; py = h / 2; }
+    const s = map.scale, n = mapClamp(s * f);
+    const wx = map.cx + (px - w / 2) / s, wz = map.cz + (py - h / 2) / s;
+    map.cx = wx - (px - w / 2) / n;
+    map.cz = wz - (py - h / 2) / n;
+    map.scale = n;
+    mapDraw();
+  }
+
+  function mapPan(dx, dy) {
+    $('mapPlayer').value = '';   // moving the map stops following a player
+    map.cx -= dx / map.scale;
+    map.cz -= dy / map.scale;
+    mapDraw();
+  }
+
+  (() => {
+    const c = $('mapCanvas');
+    const point = (e) => {
+      const r = c.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    c.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      c.setPointerCapture(e.pointerId);
+      map.pointers.set(e.pointerId, point(e));
+      c.classList.add('dragging');
+    });
+    c.addEventListener('pointermove', (e) => {
+      const before = map.pointers.get(e.pointerId);
+      if (!before) return;
+      const now = point(e);
+      if (map.pointers.size === 1) {
+        mapPan(now.x - before.x, now.y - before.y);
+      } else if (map.pointers.size === 2) {
+        // Pinch: zoom by the change of the distance between the two fingers, around their midpoint, and follow the midpoint.
+        const other = [...map.pointers.entries()].find(([id]) => id !== e.pointerId)[1];
+        const d0 = Math.hypot(before.x - other.x, before.y - other.y), d1 = Math.hypot(now.x - other.x, now.y - other.y);
+        const m0 = { x: (before.x + other.x) / 2, y: (before.y + other.y) / 2 }, m1 = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 };
+        if (d0 > 0 && d1 > 0) mapZoom(d1 / d0, m1.x, m1.y);
+        mapPan(m1.x - m0.x, m1.y - m0.y);
+      }
+      map.pointers.set(e.pointerId, now);
+    });
+    const end = (e) => {
+      map.pointers.delete(e.pointerId);
+      if (!map.pointers.size) c.classList.remove('dragging');
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = point(e);
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      mapZoom(Math.min(2, Math.max(0.5, Math.exp(-dy * 0.002))), p.x, p.y);
+    }, { passive: false });
+    c.addEventListener('dblclick', (e) => {
+      const p = point(e);
+      mapZoom(2, p.x, p.y);
+    });
+    c.addEventListener('keydown', (e) => {
+      const step = 60;
+      if (e.key === 'ArrowLeft') mapPan(step, 0);
+      else if (e.key === 'ArrowRight') mapPan(-step, 0);
+      else if (e.key === 'ArrowUp') mapPan(0, step);
+      else if (e.key === 'ArrowDown') mapPan(0, -step);
+      else if (e.key === '+' || e.key === '=') mapZoom(2);
+      else if (e.key === '-' || e.key === '_') mapZoom(0.5);
+      else return;
+      e.preventDefault();
+    });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => mapDraw()).observe(c);
+    else window.addEventListener('resize', () => mapDraw());
+    $('btnMapZoomIn').addEventListener('click', () => mapZoom(2));
+    $('btnMapZoomOut').addEventListener('click', () => mapZoom(0.5));
+    $('mapPlayer').addEventListener('change', () => {
+      if ($('mapPlayer').value && map.scale < 1) map.scale = 1;
+      mapPlayers();
+    });
+    $('btnMapRefresh').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        await action('/api/minimap/refresh', {});
+        await mapTask.now();
+      } finally {
+        setTimeout(() => { b.disabled = false; }, 3000);
+      }
+    });
+  })();
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || state.local == null) return;
     statusTask.now();
     logTask.now();
     positionTask.now();
+    mapTask.now();
     internetTask.now();
     if (state.local) phoneTask.now();
   });
@@ -4258,6 +4637,7 @@
     logTask.now();
     positionTask.now();
     settingTask.now();
+    mapTask.now();
     if (state.local) phoneTask.now();
   }
 
@@ -4309,6 +4689,7 @@
     renderVersion();
     renderSetting(false);
     renderManagement(false);
+    renderMap();
   }
 
   let languageInstalled = false;
