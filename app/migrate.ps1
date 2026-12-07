@@ -1,13 +1,13 @@
-﻿# Bedrock Server Panel 3.0 - one-time migration of a 2.x installation to the 3.0 layout.
+﻿# Minecraft Server Panel 3.0 - one-time migration of a 2.x installation to the 3.0 layout.
 #
 # Dot-sourced by setup.ps1: only constants and functions are defined, nothing runs on load (so it can be tested on its own).
 #   <root>\bedrock_server.exe, worlds\, server.properties, ... -> <root>\bedrock\<same names>
 #   <root>\yedekler\yedek_<ts>.zip                             -> <root>\bedrock\backups\backup_<ts>.zip
 #   <root>\_yonetim\<runtime data>                             -> <root>\app\<new names> (JSON keys and values converted)
 #   <root>\_yonetim (what is left: the 2.x app code)           -> <root>\app\migration\v2-app (kept; the user may delete it)
-#   %LOCALAPPDATA%\MCSunucuPaneli                              -> %LOCALAPPDATA%\BedrockServerPanel (playit.toml untouched)
+#   %LOCALAPPDATA%\MCSunucuPaneli                              -> %LOCALAPPDATA%\MinecraftServerPanel (playit.toml untouched)
 # Every step is a rename/move inside the same folder tree (no copies of worlds or backups). A converted JSON file is written
-# under its new name and the 2.x original is moved to app\migration\v2-data (or ...\BedrockServerPanel\migration-v2), so
+# under its new name and the 2.x original is moved to app\migration\v2-data (or ...\MinecraftServerPanel\migration-v2), so
 # nothing is deleted. The steps are recorded in <root>\app\migration\journal.json (before the first step, before every move
 # and after every step), so an interrupted migration can be resumed or rolled back on the next setup run. A rollback moves
 # everything back, deletes what the migration wrote and removes the journal: the exact 2.x state.
@@ -16,10 +16,10 @@
 $MigrationLegacyAppName      = '_yonetim'
 $MigrationLegacyBackupsName  = 'yedekler'
 $MigrationLegacyDataName     = 'MCSunucuPaneli'          # %LOCALAPPDATA%\MCSunucuPaneli (2.x)
-$MigrationNewDataName        = 'BedrockServerPanel'      # %LOCALAPPDATA%\BedrockServerPanel (3.0)
+$MigrationNewDataName        = 'MinecraftServerPanel'      # %LOCALAPPDATA%\MinecraftServerPanel (3.0)
 $MigrationLegacyFirewallGroup = 'Minecraft Sunucu Paneli'
 $MigrationLegacyStartupName  = 'Sunucu Paneli (telefon).lnk'
-$MigrationStartupName        = 'Bedrock Server Panel (phone).lnk'
+$MigrationStartupName        = 'Minecraft Server Panel (phone).lnk'
 $MigrationHashLimit          = 4MB                       # moved files up to this size are also compared by SHA-256
 $MigrationPathLimit          = 259                       # longest full file path allowed after a move
 $MigrationLegacyMutexes = [ordered]@{
@@ -637,7 +637,7 @@ function New-MigrationPlan([string]$root, [string]$localAppData, [string[]]$Igno
     }
   }
 
-  # 5. %LOCALAPPDATA%\MCSunucuPaneli -> %LOCALAPPDATA%\BedrockServerPanel (online play: playit.toml moves with the folder)
+  # 5. %LOCALAPPDATA%\MCSunucuPaneli -> %LOCALAPPDATA%\MinecraftServerPanel (online play: playit.toml moves with the folder)
   if ([IO.Directory]::Exists($P.LadOld)) {
     if (Test-MigrationItem $P.LadNew) {
       $plan.Notes.Add((Get-SetupText ('İnternet paylaşımı verileri taşınmadı: ' + $P.LadNew + ' zaten var. Eski klasör yerinde bırakıldı: ' + $P.LadOld) `

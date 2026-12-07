@@ -146,12 +146,12 @@ Kontrol ($r8.Status -ceq 'network' -and $r8.Code -eq 301 -and $record.Count -eq 
 Kontrol ($r9.Status -ceq 'success' -and $r9.Data -ceq 'WaitingForUserVisit') 'claim/setup success string data'
 $k1 = $record[0].Basliklar
 Kontrol ($k1 -match '^POST /v1/agents/rundata HTTP/1\.1\r\n') 'POST to the right path'
-Kontrol ($k1 -match '(?m)^Content-Type: application/json\r$' -and $k1 -match '(?m)^Accept: application/json\r$' -and $k1 -match '(?m)^User-Agent: BedrockServerPanel/3\.0\r$') 'Content-Type, Accept, User-Agent headers'
+Kontrol ($k1 -match '(?m)^Content-Type: application/json\r$' -and $k1 -match '(?m)^Accept: application/json\r$' -and $k1 -match '(?m)^User-Agent: MinecraftServerPanel/3\.0\r$') 'Content-Type, Accept, User-Agent headers'
 Kontrol ($k1 -match ('(?m)^Authorization: Agent-Key ' + $key + '\r$')) 'Authorization: Agent-Key <secret>'
 Kontrol ($k1 -notmatch '(?mi)^Expect:') 'no Expect: 100-continue'
 Kontrol ($record[0].Govde -ceq '{}' -and $record[6].Govde -ceq '{}') 'empty body {} for @{} and $null'
 Kontrol ($record[1].Govde -ceq (ConvertTo-Json -InputObject (New-TunnelRequestBody 'ag-1' 19132 $false) -Depth 10 -Compress)) 'create body sent byte-exact'
-Kontrol ($record[8].Basliklar -notmatch '(?mi)^Authorization:' -and $record[8].Govde -ceq '{"code":"0011223344556677","agent_type":"self-managed","version":"Bedrock Server Panel 3.0"}') 'claim/setup: no Authorization header, exact body'
+Kontrol ($record[8].Basliklar -notmatch '(?mi)^Authorization:' -and $record[8].Govde -ceq '{"code":"0011223344556677","agent_type":"self-managed","version":"Minecraft Server Panel 3.0"}') 'claim/setup: no Authorization header, exact body'
 $r = Sure { Invoke-PlayitApi '/v1/agents/rundata' @{} $key }
 Kontrol ($r.Sonuc.Status -ceq 'network' -and $r.Sonuc.Data -ceq 'connection' -and $r.Sonuc.Code -eq 0 -and $null -eq $r.Hata -and $r.Ms -lt 5000) ('closed port -> ag/baglanti, no exception (' + $r.Ms + ' ms)')
 $eskiApi = $PlayitApi; $PlayitApi = 'http://bu adres gecersiz'

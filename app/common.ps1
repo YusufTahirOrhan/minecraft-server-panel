@@ -18,10 +18,10 @@ $ServerExe   = Join-Path $BedrockDir 'bedrock_server.exe'
 $PropertiesFile     = Join-Path $BedrockDir 'server.properties'
 $PlayersFile = Join-Path $AppDir 'players.json'   # history of players who have connected before
 $PositionsFile  = Join-Path $AppDir 'positions.json'    # last positions of connected players (for the panel)
-$HostMutexName    = 'Local\BedrockServerPanel.Host'
-$UpdateMutexName = 'Local\BedrockServerPanel.Update'   # held while update.ps1 runs
-$MaintenanceMutexName      = 'Local\BedrockServerPanel.Restore'        # held while restore.ps1 restores from a backup
-$PanelMutexName      = 'Local\BedrockServerPanel.Panel'       # held while ServerPanel.exe is open
+$HostMutexName    = 'Local\MinecraftServerPanel.Host'
+$UpdateMutexName = 'Local\MinecraftServerPanel.Update'   # held while update.ps1 runs
+$MaintenanceMutexName      = 'Local\MinecraftServerPanel.Restore'        # held while restore.ps1 restores from a backup
+$PanelMutexName      = 'Local\MinecraftServerPanel.Panel'       # held while ServerPanel.exe is open
 $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
 $ManagementSettingsFile   = Join-Path $AppDir 'management-settings.json'   # management settings written by the panel
@@ -115,7 +115,7 @@ function Get-PlayitPipeName([string]$user) {
     $k = [int]$ch
     if (($k -ge 48 -and $k -le 57) -or ($k -ge 65 -and $k -le 90) -or ($k -ge 97 -and $k -le 122)) { [void]$sb.Append($ch) } else { [void]$sb.Append('_') }
   }
-  'bedrockserverpanel-playitd-' + $sb.ToString()
+  'minecraftserverpanel-playitd-' + $sb.ToString()
 }
 $LocalAppData  = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
 if ([string]::IsNullOrEmpty($LocalAppData)) { $LocalAppData = $env:LOCALAPPDATA }
@@ -123,7 +123,7 @@ if ([string]::IsNullOrEmpty($LocalAppData)) { $LocalAppData = $AppDir }
 $PlayitDir      = Join-Path $AppDir 'playit'                     # only playitd.exe (not in git)
 $PlayitExe         = Join-Path $PlayitDir 'playitd.exe'
 $InternetScript     = Join-Path $AppDir 'internet.ps1'
-$InternetDataDir      = [IO.Path]::Combine($LocalAppData, 'BedrockServerPanel', 'playit')   # %LOCALAPPDATA%\BedrockServerPanel\playit
+$InternetDataDir      = [IO.Path]::Combine($LocalAppData, 'MinecraftServerPanel', 'playit')   # %LOCALAPPDATA%\MinecraftServerPanel\playit
 $PlayitToml        = Join-Path $InternetDataDir 'playit.toml'           # secret agent key: never logged, never put on a command line
 $InternetFile     = Join-Path $InternetDataDir 'internet.json'         # non-secret state (AgentId, TunnelId, LastAddress, rejection info)
 $SetupFile      = Join-Path $InternetDataDir 'setup.json'          # progress of the last setup operation (read by the panel)
@@ -131,14 +131,14 @@ $InternetCancelFile     = Join-Path $InternetDataDir 'cancel'                 # 
 $InternetLogsDir    = Join-Path $InternetDataDir 'logs'
 $PlayitLogFile         = Join-Path $InternetLogsDir 'playitd.log'         # playitd's own (rotating) log
 $InternetLogFile       = Join-Path $InternetLogsDir 'internet.log'        # internet.ps1's log (contains no secrets)
-$InternetMutexName  = 'Local\BedrockServerPanel.Internet'                 # held while an internet.ps1 setup operation (Download/Link/Reset) runs
+$InternetMutexName  = 'Local\MinecraftServerPanel.Internet'                 # held while an internet.ps1 setup operation (Download/Link/Reset) runs
 $PlayitPipeName     = Get-PlayitPipeName ([Environment]::UserName)       # \\.\pipe\<name>; NamedPipeClientStream takes only <name>
 $PlayitVersion       = '2.1.0'
 $PlayitUrl       = 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe'
 $PlayitSize       = 7868512
 $PlayitSha256      = '0D41B44091894FA9F4648264BF6A5DD3E11D17BA2EBCB9EBF7F5F5E0D7613FD6'
 $PlayitSigner      = 'O=Developed Methods LLC'
-$PlayitProgramName  = 'Bedrock Server Panel 3.0'                    # shown as "Program" on playit.gg (ASCII, at most 30 chars: the API rejects longer ones)
+$PlayitProgramName  = 'Minecraft Server Panel 3.0'                    # shown as "Program" on playit.gg (ASCII, at most 30 chars: the API rejects longer ones)
 $PlayitTunnelName    = 'Minecraft Bedrock'                              # ASCII only
 $PlayitApi         = 'https://api.playit.gg'
 $InternetPort      = 19132                                            # port players type in (playit always uses 19132 for this type)
@@ -148,12 +148,12 @@ $SubgroupButtons      = [Guid]'4f971e89-eebd-4455-a8de-9e59040e7347'   # Power b
 $LidActionSetting      = [Guid]'5ca83367-6e45-459f-a27b-476b1d01c936'   # Lid close action (0 = do nothing)
 
 function Initialize-PowerApi {
-  if ('BedrockServerPanel.PowerApi' -as [type]) { return }
+  if ('MinecraftServerPanel.PowerApi' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-namespace BedrockServerPanel {
+namespace MinecraftServerPanel {
   public static class PowerApi {
     [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr guid);
     [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);
@@ -573,17 +573,17 @@ function Restore-PowerSettings($status, $counter = $null) {
   }
   if ($null -ne $status.PreviousLidAc) {
     try {
-      [BedrockServerPanel.PowerApi]::WriteAcValue($lidPlan, $SubgroupButtons, $LidActionSetting, [uint32]$status.PreviousLidAc)
+      [MinecraftServerPanel.PowerApi]::WriteAcValue($lidPlan, $SubgroupButtons, $LidActionSetting, [uint32]$status.PreviousLidAc)
       # A value written to the active plan only takes effect when the plan is selected again.
       if ($lidPlan -ne $PlanHighPerformance) {
-        try { if ([BedrockServerPanel.PowerApi]::ActivePlan() -eq $lidPlan) { [BedrockServerPanel.PowerApi]::SetActivePlan($lidPlan) } } catch { }
+        try { if ([MinecraftServerPanel.PowerApi]::ActivePlan() -eq $lidPlan) { [MinecraftServerPanel.PowerApi]::SetActivePlan($lidPlan) } } catch { }
       }
       $result.Add((Get-LocalizedText 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).' 'Lid setting restored (closing the lid while plugged in will put the computer to sleep again).'))
     } catch { $errorCount++; $result.Add((Get-LocalizedText 'WARNING: kapak ayarı geri alınamadı: ' 'WARNING: could not restore the lid setting: ') + $_.Exception.Message) }
   }
   if ($status.PreviousPlan -and -not $planUnchanged) {
     try {
-      [BedrockServerPanel.PowerApi]::SetActivePlan([Guid]$status.PreviousPlan)
+      [MinecraftServerPanel.PowerApi]::SetActivePlan([Guid]$status.PreviousPlan)
       $result.Add((Get-LocalizedText 'Güç planı eski haline döndü: ' 'Power plan restored: ') + (Get-PowerPlanName $status.PreviousPlan) + '.')
     } catch { $errorCount++; $result.Add((Get-LocalizedText 'WARNING: güç planı geri alınamadı: ' 'WARNING: could not restore the power plan: ') + $_.Exception.Message) }
   }

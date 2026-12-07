@@ -19,13 +19,13 @@ static class Probe
     static int good, bad;
     static string AppDir, SettingsFile;
 
-    // The fake install must live under a test work folder (marked by .bsp-test-work, written by tests\test-paths.ps1)
+    // The fake install must live under a test work folder (marked by .msp-test-work, written by tests\test-paths.ps1)
     // and never under a real server folder.
     static bool InsideTestWork(string dir)
     {
         if (dir.IndexOf("mcserver", StringComparison.OrdinalIgnoreCase) >= 0) return false;
         for (var d = new DirectoryInfo(dir); d != null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, ".bsp-test-work"))) return true;
+            if (File.Exists(Path.Combine(d.FullName, ".msp-test-work"))) return true;
         return false;
     }
 

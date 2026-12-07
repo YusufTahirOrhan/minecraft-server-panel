@@ -9,7 +9,7 @@ $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $sahteYon '
 $yt = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Initialize-HelperTypes' }, $false) | Select-Object -First 1).Extent.Text
 . ([scriptblock]::Create($yt))
 Initialize-HelperTypes
-Kontrol ([bool]('BedrockServerPanel.SessionEnd' -as [type]) -and [bool]('BedrockServerPanel.JobObject' -as [type])) 'helper types compile under PowerShell 5.1 (C# 5)'
+Kontrol ([bool]('MinecraftServerPanel.SessionEnd' -as [type]) -and [bool]('MinecraftServerPanel.JobObject' -as [type])) 'helper types compile under PowerShell 5.1 (C# 5)'
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -30,22 +30,22 @@ function Cocuk-Baslat([string]$command, [bool]$girdi) {
 }
 try {
   # ---------------- ps-8 ----------------
-  [BedrockServerPanel.SessionEnd]::SavePowerState($PlanHighPerformance, $SubgroupButtons, $LidActionSetting, -1, '')
-  $ok = [BedrockServerPanel.SessionEnd]::Start('BedrockServerPanelSessionEnd-test-' + $PID)
-  Kontrol ($ok -and [BedrockServerPanel.SessionEnd]::Window -ne [IntPtr]::Zero -and -not [BedrockServerPanel.SessionEnd]::Ending) 'ps-8: hidden window created on its own thread'
+  [MinecraftServerPanel.SessionEnd]::SavePowerState($PlanHighPerformance, $SubgroupButtons, $LidActionSetting, -1, '')
+  $ok = [MinecraftServerPanel.SessionEnd]::Start('MinecraftServerPanelSessionEnd-test-' + $PID)
+  Kontrol ($ok -and [MinecraftServerPanel.SessionEnd]::Window -ne [IntPtr]::Zero -and -not [MinecraftServerPanel.SessionEnd]::Ending) 'ps-8: hidden window created on its own thread'
   # stand-in for bedrock_server: exits when it reads "stop"
   $bds = Cocuk-Baslat 'while ($true) { $l = [Console]::In.ReadLine(); if ($null -eq $l) { exit 3 }; if ($l -eq ''stop'') { exit 0 } }' $true
-  [BedrockServerPanel.SessionEnd]::SetServer($bds)
-  $h = [BedrockServerPanel.SessionEnd]::Window
+  [MinecraftServerPanel.SessionEnd]::SetServer($bds)
+  $h = [MinecraftServerPanel.SessionEnd]::Window
   $r = [TestPencere]::SendMessageW($h, 0x11, [IntPtr]::Zero, [IntPtr]::Zero)
-  Kontrol ($r -eq [IntPtr]1 -and ([BedrockServerPanel.SessionEnd]::Events -join ',') -ceq 'query' -and -not $bds.HasExited) 'ps-8: WM_QUERYENDSESSION -> allowed (1), nothing stopped yet'
+  Kontrol ($r -eq [IntPtr]1 -and ([MinecraftServerPanel.SessionEnd]::Events -join ',') -ceq 'query' -and -not $bds.HasExited) 'ps-8: WM_QUERYENDSESSION -> allowed (1), nothing stopped yet'
   [void][TestPencere]::SendMessageW($h, 0x16, [IntPtr]::Zero, [IntPtr]::Zero)
-  Kontrol (-not [BedrockServerPanel.SessionEnd]::Ending -and ([BedrockServerPanel.SessionEnd]::Events -join ',') -ceq 'query,cancel' -and -not $bds.HasExited) 'ps-8: WM_ENDSESSION(false) = shutdown cancelled -> nothing done'
+  Kontrol (-not [MinecraftServerPanel.SessionEnd]::Ending -and ([MinecraftServerPanel.SessionEnd]::Events -join ',') -ceq 'query,cancel' -and -not $bds.HasExited) 'ps-8: WM_ENDSESSION(false) = shutdown cancelled -> nothing done'
   $sw = [Diagnostics.Stopwatch]::StartNew()
   [void][TestPencere]::SendMessageW($h, 0x16, [IntPtr]1, [IntPtr]::Zero)
   $sw.Stop()
-  $olaylar = [BedrockServerPanel.SessionEnd]::Events -join ','
-  Kontrol ([BedrockServerPanel.SessionEnd]::Ending -and $olaylar -ceq 'query,cancel,end,power-none,stop,server-stopped' -and $bds.HasExited -and $bds.ExitCode -eq 0) ('ps-8: WM_ENDSESSION(true) -> power step first, then stop sent and waited (' + $sw.ElapsedMilliseconds + ' ms): ' + $olaylar)
+  $olaylar = [MinecraftServerPanel.SessionEnd]::Events -join ','
+  Kontrol ([MinecraftServerPanel.SessionEnd]::Ending -and $olaylar -ceq 'query,cancel,end,power-none,stop,server-stopped' -and $bds.HasExited -and $bds.ExitCode -eq 0) ('ps-8: WM_ENDSESSION(true) -> power step first, then stop sent and waited (' + $sw.ElapsedMilliseconds + ' ms): ' + $olaylar)
   Kontrol ($olaylar -notmatch 'lid|plan') 'ps-8: no power API called when there is nothing to restore'
 
   # ---------------- ps-7 ----------------
@@ -55,7 +55,7 @@ try {
   $body = $yt + "`r`n" + @"
 `$ErrorActionPreference = 'Stop'
 Initialize-HelperTypes
-`$j = [BedrockServerPanel.JobObject]::Create()
+`$j = [MinecraftServerPanel.JobObject]::Create()
 function Baslat([bool]`$miras) {
   `$psi = New-Object System.Diagnostics.ProcessStartInfo('$ps')
   `$psi.Arguments = '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 120'
@@ -63,7 +63,7 @@ function Baslat([bool]`$miras) {
   return [System.Diagnostics.Process]::Start(`$psi)
 }
 `$a = Baslat `$false
-[BedrockServerPanel.JobObject]::Assign(`$j, `$a.Handle)
+[MinecraftServerPanel.JobObject]::Assign(`$j, `$a.Handle)
 `$b = Baslat `$true   # like bedrock_server / the Tunel child: started later with handle inheritance, not in the job
 [IO.File]::WriteAllText('$pidDosya', ([string]`$a.Id + ' ' + [string]`$b.Id))
 Start-Sleep -Seconds 120

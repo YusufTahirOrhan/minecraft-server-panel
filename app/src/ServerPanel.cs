@@ -1,4 +1,4 @@
-// Bedrock Server Panel 3.0 – local management panel for a Minecraft Bedrock server.
+// Minecraft Server Panel 3.0 – local management panel for a Minecraft Bedrock server.
 // By default it opens only on this computer (http://127.0.0.1:19150). If "Phone access" is on, phones on the same network
 // can also sign in with a PIN at http://<this computer's local network address>:19150.
 // "Online play" (optional, playit.gg) lets players on other networks join too: the panel starts the setup
@@ -793,7 +793,7 @@ namespace ServerPanel
         }
 
         // GET /api/internet "setup" object. k: setup.json (null if missing or unreadable); running: whether internet.ps1's lock
-        // (Local\BedrockServerPanel.Internet) is held right now; local: whether the request is from this computer. The account claim URL
+        // (Local\MinecraftServerPanel.Internet) is held right now; local: whether the request is from this computer. The account claim URL
         // is like an access key: it is only given to local requests and only while the operation is running.
         internal static Dictionary<string, object> SetupSummary(Dictionary<string, object> k, bool running, bool local)
         {
@@ -905,11 +905,11 @@ namespace ServerPanel
         static readonly string InternetScript = Path.Combine(AppDir, "internet.ps1");
         static readonly string PlayitDir = Path.Combine(AppDir, "playit");              // playitd.exe only
         static readonly string PlayitExe = Path.Combine(PlayitDir, "playitd.exe");
-        const string HostMutexName = @"Local\BedrockServerPanel.Host";
-        const string UpdateMutexName = @"Local\BedrockServerPanel.Update";
-        const string PanelMutexName = @"Local\BedrockServerPanel.Panel";
-        const string MaintenanceMutexName = @"Local\BedrockServerPanel.Restore";   // held by restore.ps1 while restoring a backup
-        const string InternetMutexName = @"Local\BedrockServerPanel.Internet";   // held by internet.ps1 while a setup operation (download/link/reset) runs
+        const string HostMutexName = @"Local\MinecraftServerPanel.Host";
+        const string UpdateMutexName = @"Local\MinecraftServerPanel.Update";
+        const string PanelMutexName = @"Local\MinecraftServerPanel.Panel";
+        const string MaintenanceMutexName = @"Local\MinecraftServerPanel.Restore";   // held by restore.ps1 while restoring a backup
+        const string InternetMutexName = @"Local\MinecraftServerPanel.Internet";   // held by internet.ps1 while a setup operation (download/link/reset) runs
         const string VersionsUrl = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links";
         static readonly string Address = "http://127.0.0.1:" + Port + "/";
         static readonly TimeSpan IdleExitTimeout = TimeSpan.FromMinutes(10);
@@ -952,7 +952,7 @@ namespace ServerPanel
         static DateTime rulesCheckedAt = DateTime.MinValue;
         static string startupShortcut = StartupShortcutPath();
 
-        // Online play: per-user data folder (%LOCALAPPDATA%\BedrockServerPanel\playit). The panel only reads
+        // Online play: per-user data folder (%LOCALAPPDATA%\MinecraftServerPanel\playit). The panel only reads
         // setup.json and internet.json from it; for playit.toml (the secret key) it only checks whether it exists.
         static string internetDataDir = InternetDataDir();
 
@@ -1027,7 +1027,7 @@ namespace ServerPanel
             {
                 MessageBox.Show(T("Panel açılamadı: " + Port + " numaralı bağlantı noktasını başka bir program kullanıyor.",
                         "The panel could not start: another program is using port " + Port + ".") + "\n\n" + error,
-                    T("Sunucu Paneli", "Bedrock Server Panel"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    T("Sunucu Paneli", "Minecraft Server Panel"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
             if (browser) OpenWindow();
@@ -2668,7 +2668,7 @@ namespace ServerPanel
                 + "  if ($d.PreviousPlan -or $null -ne $d.PreviousLidAc) {\n"
                 + (automatic
                     ? "    $plan = $null\n"
-                      + "    try { Initialize-PowerApi; $plan = [BedrockServerPanel.PowerApi]::ActivePlan() } catch { }\n"
+                      + "    try { Initialize-PowerApi; $plan = [MinecraftServerPanel.PowerApi]::ActivePlan() } catch { }\n"
                       + "    if ($plan -ne $PlanHighPerformance) { try { $d.PreviousPlan = $null } catch { } }\n"
                     : "")
                 + "    Restore-PowerSettings $d | Out-Null\n"
@@ -3382,7 +3382,7 @@ namespace ServerPanel
         }
 
         // ---------------------------------------------------------------- Resource and behavior packs (.mcpack / .mcaddon)
-        // A pack is installed into bedrock\resource_packs or bedrock\behavior_packs in a new folder named bsp_<name>_<uuid start> and
+        // A pack is installed into bedrock\resource_packs or bedrock\behavior_packs in a new folder named msp_<name>_<uuid start> and
         // recorded in app\installed-packs.json; only folders recorded there are ever removed. It is enabled for a world by adding
         // { pack_id, version } to the world's world_resource_packs.json / world_behavior_packs.json (the file is copied to .bak first;
         // one entry per uuid). Changes only while the server is stopped.
@@ -3403,7 +3403,7 @@ namespace ServerPanel
             public string Name;
             public ZipArchive Zip;       // where the pack's files are
             public string Prefix;        // "" or "Folder/" inside Zip
-            public string Folder;        // installed folder name (bsp_...)
+            public string Folder;        // installed folder name (msp_...)
         }
 
         static string PacksDirOf(string type) { return type == "behavior" ? BehaviorPacksDir : ResourcePacksDir; }
@@ -3566,7 +3566,7 @@ namespace ServerPanel
                     var uuid = Str(x, "Uuid");
                     var folder = Str(x, "Folder");
                     var type = Str(x, "Type");
-                    if (uuid == null || !PackUuidPattern.IsMatch(uuid) || folder == null || !folder.StartsWith("bsp_") || !IsSafeEntryName(folder) || folder.Contains("/") || folder.Contains("\\")
+                    if (uuid == null || !PackUuidPattern.IsMatch(uuid) || folder == null || !folder.StartsWith("msp_") || !IsSafeEntryName(folder) || folder.Contains("/") || folder.Contains("\\")
                         || (type != "resource" && type != "behavior") || ParsePackVersion(ValueOf(x, "Version")) == null) continue;
                     list.Add(x);
                 }
@@ -3754,7 +3754,7 @@ namespace ServerPanel
                         Directory.CreateDirectory(dir);
                         var baseName = Regex.Replace(FoldTurkishChars(p.Name), @"[^A-Za-z0-9_\-]+", "_").Trim('_');
                         if (baseName.Length > 32) baseName = baseName.Substring(0, 32).Trim('_');
-                        var folder = "bsp_" + (baseName.Length > 0 ? baseName + "_" : "") + p.Uuid.Substring(0, 8);
+                        var folder = "msp_" + (baseName.Length > 0 ? baseName + "_" : "") + p.Uuid.Substring(0, 8);
                         var candidate = folder;
                         for (int n = 2; Directory.Exists(Path.Combine(dir, candidate)) || File.Exists(Path.Combine(dir, candidate)); n++) candidate = folder + "-" + n;
                         Directory.Move(staged[k], Path.Combine(dir, candidate));
@@ -3834,7 +3834,7 @@ namespace ServerPanel
         }
 
         // POST /api/packs/remove { uuid }: turned off in every world first, then only the folder recorded at install time is deleted
-        // (it must still be a bsp_ folder directly in the packs folder whose manifest has the same uuid).
+        // (it must still be a msp_ folder directly in the packs folder whose manifest has the same uuid).
         static Dictionary<string, object> RemovePack(Dictionary<string, object> g)
         {
             if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
@@ -4318,12 +4318,12 @@ namespace ServerPanel
         // ---------------------------------------------------------------- Online play (playit.gg)
         // Setup is only done from this computer: the panel starts internet.ps1 as a hidden process independent of itself
         // (-Operation Download: downloads and verifies the playit agent; Link: links it to a playit.gg account; Reset: removes
-        // the link). The script writes its progress to setup.json and holds the Local\BedrockServerPanel.Internet lock while it runs (one
+        // the link). The script writes its progress to setup.json and holds the Local\MinecraftServerPanel.Internet lock while it runs (one
         // operation at a time). Only the server manager runs the playit agent (playitd): if InternetEnabled is on it starts
         // it once the server is ready and writes its state to the Internet record in status.json. The panel never reads the secret key
         // (playit.toml); it gives the account claim URL to local requests only.
 
-        // %LOCALAPPDATA%\BedrockServerPanel\playit (same rule as $InternetDataDir in common.ps1).
+        // %LOCALAPPDATA%\MinecraftServerPanel\playit (same rule as $InternetDataDir in common.ps1).
         static string InternetDataDir()
         {
             string rootDir = null;
@@ -4331,7 +4331,7 @@ namespace ServerPanel
             catch { }
             if (string.IsNullOrEmpty(rootDir)) rootDir = Environment.GetEnvironmentVariable("LOCALAPPDATA");
             if (string.IsNullOrEmpty(rootDir)) rootDir = AppDir;
-            return Path.Combine(rootDir, "BedrockServerPanel", "playit");
+            return Path.Combine(rootDir, "MinecraftServerPanel", "playit");
         }
 
         static string PlayitToml { get { return Path.Combine(internetDataDir, "playit.toml"); } }      // secret key: only its existence is checked
@@ -5034,10 +5034,10 @@ namespace ServerPanel
             }
         }
 
-        // ---- Firewall: group "Bedrock Server Panel", program this exe. TCP 19150 is allowed only on Private networks and from the local
+        // ---- Firewall: group "Minecraft Server Panel", program this exe. TCP 19150 is allowed only on Private networks and from the local
         // subnet; every inbound connection is blocked on Domain and Public networks. Setup (setup.ps1) adds the same rules.
 
-        const string FirewallGroup = "Bedrock Server Panel";
+        const string FirewallGroup = "Minecraft Server Panel";
 
         // Are the rules in place? Read with a hidden PowerShell without administrator permission (takes a few seconds); the result is
         // kept for 10 minutes. fresh: the kept result is not used.
@@ -5102,7 +5102,7 @@ namespace ServerPanel
             return "$ErrorActionPreference = 'Stop'\n"
                 + "$group = " + PsQuote(FirewallGroup) + "\n"
                 + "$program = " + PsQuote(PanelExe) + "\n"
-                + "$description = " + PsQuote("Bedrock Server Panel, phone access: " + PanelExe) + "\n"
+                + "$description = " + PsQuote("Minecraft Server Panel, phone access: " + PanelExe) + "\n"
                 + "$code = 0\n"
                 + "try {\n"
                 + "  foreach ($k in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {\n"
@@ -5160,7 +5160,7 @@ namespace ServerPanel
             catch { return IntPtr.Zero; }
         }
 
-        // ---- Start at Windows logon: "Bedrock Server Panel (phone).lnk" in the user's Startup folder →
+        // ---- Start at Windows logon: "Minecraft Server Panel (phone).lnk" in the user's Startup folder →
         // <app>\ServerPanel.exe --no-browser (opens no window; only listens in the background).
 
         static string StartupShortcutPath()
@@ -5168,7 +5168,7 @@ namespace ServerPanel
             try
             {
                 var folder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-                return string.IsNullOrEmpty(folder) ? null : Path.Combine(folder, "Bedrock Server Panel (phone).lnk");
+                return string.IsNullOrEmpty(folder) ? null : Path.Combine(folder, "Minecraft Server Panel (phone).lnk");
             }
             catch { return null; }
         }
@@ -5177,7 +5177,7 @@ namespace ServerPanel
         {
             if (startupShortcut == null) throw new InvalidOperationException(T("Başlangıç klasörü bulunamadı.", "The Startup folder was not found."));
             Access.CreateShortcut(startupShortcut, PanelExe, "--no-browser", AppDir,
-                T("Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.", "Bedrock Server Panel: runs in the background for phone access."), PanelExe + ",0");
+                T("Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.", "Minecraft Server Panel: runs in the background for phone access."), PanelExe + ",0");
         }
 
         static void DeleteStartupShortcut()
@@ -5200,7 +5200,7 @@ namespace ServerPanel
             var request = (HttpWebRequest)WebRequest.Create(VersionsUrl);
             request.Timeout = 15000;
             request.ReadWriteTimeout = 15000;
-            request.UserAgent = "BedrockServerPanel/" + PanelVersion;
+            request.UserAgent = "MinecraftServerPanel/" + PanelVersion;
             request.Accept = "application/json";
             string text;
             using (var response = (HttpWebResponse)request.GetResponse())
@@ -5290,10 +5290,10 @@ namespace ServerPanel
         // While UpdateCheckEnabled is on (the default), the panel asks GitHub for this app's latest release at most once every 24 hours
         // (background round, so also right after the panel starts if the last check is older). Only the release's tag, name and page
         // address are kept, in app-update.json; if the tag is newer than this version the panel shows a notice with a link to the
-        // release page. Nothing is ever downloaded or installed. The request carries only a generic User-Agent (BedrockServerPanel/<version>).
+        // release page. Nothing is ever downloaded or installed. The request carries only a generic User-Agent (MinecraftServerPanel/<version>).
         // A failed check is only logged; the next one is made 24 hours later.
-        const string AppUpdateUrl = "https://api.github.com/repos/YusufTahirOrhan/bedrock-server-panel/releases/latest";
-        const string ReleasePagePrefix = "https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/";
+        const string AppUpdateUrl = "https://api.github.com/repos/YusufTahirOrhan/minecraft-server-panel/releases/latest";
+        const string ReleasePagePrefix = "https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/tag/";
         static readonly string AppUpdateFile = Path.Combine(AppDir, "app-update.json");
         static readonly TimeSpan AppUpdateInterval = TimeSpan.FromHours(24);
         static readonly object appUpdateLock = new object();
@@ -5335,7 +5335,7 @@ namespace ServerPanel
             return false;
         }
 
-        // Only this repository's release pages are ever linked: https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/<tag>.
+        // Only this repository's release pages are ever linked: https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/tag/<tag>.
         internal static bool IsAllowedReleaseUrl(string url)
         {
             return url != null && url.StartsWith(ReleasePagePrefix, StringComparison.Ordinal)
@@ -5363,7 +5363,7 @@ namespace ServerPanel
             request.Timeout = 10000;
             request.ReadWriteTimeout = 10000;
             request.AllowAutoRedirect = false;
-            request.UserAgent = "BedrockServerPanel/" + PanelVersion;
+            request.UserAgent = "MinecraftServerPanel/" + PanelVersion;
             request.Accept = "application/vnd.github+json";
             using (var response = (HttpWebResponse)request.GetResponse())
             {
@@ -5605,7 +5605,7 @@ namespace ServerPanel
         // writes level-name to server.properties and (if switching to another world) that world's saved game mode and difficulty
         // (-GameMode/-Difficulty) in one go. So the result does not depend on the panel's request or process staying alive.
         // server.properties, allowlist.json and permissions.json are not restored from the backup.
-        // The operation lock is only held until the script takes the maintenance lock (Local\BedrockServerPanel.Restore); after that
+        // The operation lock is only held until the script takes the maintenance lock (Local\MinecraftServerPanel.Restore); after that
         // other operations see the maintenance lock and are rejected, so panel requests are not kept waiting for minutes. Until the script ends
         // restoreRunning also stays set (IsMaintenanceRunning: the server cannot be started, worlds and settings cannot be changed). If the request
         // gets no answer within 15 minutes, the wait continues in the background.

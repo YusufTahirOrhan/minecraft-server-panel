@@ -41,7 +41,7 @@ static partial class ProbeFeatures
         return "{\"tag_name\":" + JsonString(tag) + ",\"name\":" + JsonString(name) + ",\"html_url\":" + JsonString(url)
             + ",\"draft\":false,\"prerelease\":false,\"assets\":[{\"browser_download_url\":\"https://github.com/x.zip\"}],\"body\":\"notes\"}";
     }
-    const string Page = "https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/";
+    const string Page = "https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/tag/";
 
     static void AppUpdateTests()
     {
@@ -71,11 +71,11 @@ static partial class ProbeFeatures
         var urlRule = P.GetMethod("IsAllowedReleaseUrl", SF);
         Func<string, bool> u = s => (bool)urlRule.Invoke(null, new object[] { s });
         foreach (var s in new[] { Page + "v3.1", Page + "v3.0.2", Page + "3.1" }) Check(u(s), "url allowed: " + s, s);
-        foreach (var s in new[] { "http://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/v3.1", "https://github.com/Other/bedrock-server-panel/releases/tag/v3.1",
-            "https://github.com/yusuftahirorhan/bedrock-server-panel/releases/tag/v3.1", "https://github.com/YusufTahirOrhan/other/releases/tag/v3.1",
-            "https://github.com.evil.example/YusufTahirOrhan/bedrock-server-panel/releases/tag/v3.1", "https://evil.example/?https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/tag/v3.1",
+        foreach (var s in new[] { "http://github.com/YusufTahirOrhan/minecraft-server-panel/releases/tag/v3.1", "https://github.com/Other/minecraft-server-panel/releases/tag/v3.1",
+            "https://github.com/yusuftahirorhan/minecraft-server-panel/releases/tag/v3.1", "https://github.com/YusufTahirOrhan/other/releases/tag/v3.1",
+            "https://github.com.evil.example/YusufTahirOrhan/minecraft-server-panel/releases/tag/v3.1", "https://evil.example/?https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/tag/v3.1",
             Page, Page + "v3.1/../../x", Page + "v3.1?x=1", Page + "v3.1#a", Page + "v3.1\n", Page + "v 3", Page + new string('a', 65),
-            "https://github.com/YusufTahirOrhan/bedrock-server-panel/releases/download/v3.1/x.zip", "javascript:alert(1)", "", null })
+            "https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/download/v3.1/x.zip", "javascript:alert(1)", "", null })
             Check(!u(s), "url refused: " + (s ?? "null").Replace("\n", "\\n"), s);
 
         // ---- cache logic (fake fetch)
@@ -84,14 +84,14 @@ static partial class ProbeFeatures
         if (File.Exists(AppUpdateFile)) File.Delete(AppUpdateFile);
         var t0 = new DateTime(2027, 3, 1, 12, 0, 0, DateTimeKind.Utc);
         fakeCalls = 0;
-        fakeAnswer = x => Release("v9.1", "Bedrock Server Panel 9.1", Page + "v9.1");
+        fakeAnswer = x => Release("v9.1", "Minecraft Server Panel 9.1", Page + "v9.1");
         ResetDue();
         Check(RunCheck(t0), "no cache, setting missing (= on): a check is made", null);
         Equal(fakeCalls, 1, "one request", null);
-        Equal(fakeUrl, "https://api.github.com/repos/YusufTahirOrhan/bedrock-server-panel/releases/latest", "request URL", null);
+        Equal(fakeUrl, "https://api.github.com/repos/YusufTahirOrhan/minecraft-server-panel/releases/latest", "request URL", null);
         var rec = UpdateRecord();
         Check(rec != null && (bool)rec["ok"] && (string)rec["tag"] == "v9.1" && (string)rec["url"] == Page + "v9.1" && (string)rec["checkedAt"] == "2027-03-01T12:00:00Z"
-            && (string)rec["name"] == "Bedrock Server Panel 9.1" && rec.Count == 5, "cache file: ok, tag, name, url, checkedAt only", rec);
+            && (string)rec["name"] == "Minecraft Server Panel 9.1" && rec.Count == 5, "cache file: ok, tag, name, url, checkedAt only", rec);
         Check(!RunCheck(t0.AddHours(1)), "1 h later: no check (in-memory due time)", null);
         ResetDue();
         Check(!RunCheck(t0.AddHours(23).AddMinutes(59)), "23:59 later after a restart: no check (cache time)", null);
@@ -105,7 +105,7 @@ static partial class ProbeFeatures
 
         var y = J(Get("/api/management"));
         var notice = D(y, "appUpdate") as Dictionary<string, object>;
-        Check(notice != null && (string)notice["tag"] == "v9.1" && (string)notice["url"] == Page + "v9.1" && (string)notice["name"] == "Bedrock Server Panel 9.1" && (string)notice["current"] == version,
+        Check(notice != null && (string)notice["tag"] == "v9.1" && (string)notice["url"] == Page + "v9.1" && (string)notice["name"] == "Minecraft Server Panel 9.1" && (string)notice["current"] == version,
             "GET /api/management: appUpdate notice for v9.1", y);
         Equal(D(y, "values", "updateCheckEnabled"), true, "updateCheckEnabled on by default", y);
         Equal(D(y, "appVersion"), version, "appVersion", y);
@@ -129,7 +129,7 @@ static partial class ProbeFeatures
         foreach (var bad in new[] {
             new[] { "not json", "<html>rate limited</html>" },
             new[] { "pre-release tag", Release("v9.2-beta", "beta", Page + "v9.2-beta") },
-            new[] { "other host url", Release("v9.2", "x", "https://evil.example/YusufTahirOrhan/bedrock-server-panel/releases/tag/v9.2") },
+            new[] { "other host url", Release("v9.2", "x", "https://evil.example/YusufTahirOrhan/minecraft-server-panel/releases/tag/v9.2") },
             new[] { "missing tag", "{\"name\":\"x\",\"html_url\":\"" + Page + "v9.2\"}" },
             new[] { "array", "[1,2]" } })
         {
@@ -236,7 +236,7 @@ static partial class ProbeFeatures
         var a = serve("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n" + body);
         Equal(a.Item1, body, "200: body returned", a);
         var headers = (a.Item2 ?? "").Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(x => x.Substring(0, x.IndexOf(':')).ToLowerInvariant()).OrderBy(x => x).ToList();
-        Check((a.Item2 ?? "").Contains("\r\nUser-Agent: BedrockServerPanel/" + version + "\r\n"), "User-Agent: BedrockServerPanel/" + version, a.Item2);
+        Check((a.Item2 ?? "").Contains("\r\nUser-Agent: MinecraftServerPanel/" + version + "\r\n"), "User-Agent: MinecraftServerPanel/" + version, a.Item2);
         Check(headers.All(h => new[] { "user-agent", "accept", "host", "connection" }.Contains(h)), "only User-Agent, Accept, Host, Connection headers: " + string.Join(",", headers), a.Item2);
         Check(!(a.Item2 ?? "").Contains(Environment.UserName) && !(a.Item2 ?? "").Contains(Environment.MachineName), "no user or computer name in the request", a.Item2);
         a = serve("HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");

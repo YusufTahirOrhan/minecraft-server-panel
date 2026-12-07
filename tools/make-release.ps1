@@ -1,6 +1,6 @@
 ﻿# Makes the release ZIP for users (maintainer tool; not part of an installation):
-#   dist\bedrock-server-panel-<version>.zip         what a user needs to run Setup.cmd (no tests, tools or CI files)
-#   dist\bedrock-server-panel-<version>.zip.sha256  its SHA-256 ("<hash>  <file name>", the sha256sum format)
+#   dist\minecraft-server-panel-<version>.zip         what a user needs to run Setup.cmd (no tests, tools or CI files)
+#   dist\minecraft-server-panel-<version>.zip.sha256  its SHA-256 ("<hash>  <file name>", the sha256sum format)
 # The version comes from app\VERSION (the app's single version source). The ZIP holds the git-tracked files of the release
 # set, taken from the working tree: Setup.cmd, setup.ps1, Uninstall.cmd, README.md, README.tr.md, LICENSE (if present) and
 # everything under app\. ServerPanel.exe is NOT included: setup.ps1 always builds it from app\src on the user's computer
@@ -48,7 +48,7 @@ function Get-ReleaseFileList {
   return , $a
 }
 
-Write-Host '=== Bedrock Server Panel: make release ===' -ForegroundColor Green
+Write-Host '=== Minecraft Server Panel: make release ===' -ForegroundColor Green
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Stop-Release 'git was not found.' }
 
 # --- version
@@ -91,7 +91,7 @@ foreach ($f in $files) {
 Write-Host ('Files: ' + $files.Count)
 
 # --- build check in a temporary folder (never in the repository)
-$temp = Join-Path ([IO.Path]::GetTempPath()) ('bsp-release-' + [Guid]::NewGuid().ToString('N'))
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('msp-release-' + [Guid]::NewGuid().ToString('N'))
 try {
   foreach ($f in $files) {
     if (-not $f.StartsWith('app\', [StringComparison]::Ordinal)) { continue }
@@ -119,7 +119,7 @@ try {
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [void][IO.Directory]::CreateDirectory($OutDir)
-$name = 'bedrock-server-panel-' + $Version + '.zip'
+$name = 'minecraft-server-panel-' + $Version + '.zip'
 $zipPath = Join-Path $OutDir $name
 $partial = $zipPath + '.partial'
 if ([IO.File]::Exists($partial)) { [IO.File]::Delete($partial) }

@@ -1,4 +1,4 @@
-# Bedrock Server Panel
+# Minecraft Server Panel
 
 **English** | [Türkçe](README.tr.md)
 
@@ -45,9 +45,9 @@ already comes with Windows.
 
 ## Installation
 
-1. On the project's GitHub page (an address like `https://github.com/<user-name>/bedrock-server-panel`),
+1. On the project's GitHub page (an address like `https://github.com/<user-name>/minecraft-server-panel`),
    choose **Code > Download ZIP**, then right-click the ZIP file and choose **Extract All**.
-   If you use Git: `git clone https://github.com/<user-name>/bedrock-server-panel.git`
+   If you use Git: `git clone https://github.com/<user-name>/minecraft-server-panel.git`
 2. Double-click **`Setup.cmd`** in the extracted folder.
    If Windows shows a security warning (*Windows protected your PC* or *Unknown publisher*), choose
    **More info > Run anyway** or **Run**.
@@ -179,7 +179,7 @@ the same the next times.
 - To remove the connection completely, press **Unlink** on the card. To also remove the computer
   from your account: playit.gg > Account > Agents.
 - The secret connection key is stored only on this computer, in your user folder
-  (`%LOCALAPPDATA%\BedrockServerPanel`); it never goes into the repository, the install folder or backups. Each
+  (`%LOCALAPPDATA%\MinecraftServerPanel`); it never goes into the repository, the install folder or backups. Each
   user links their own playit.gg account.
 - This feature uses playit's new "Bedrock Dedicated Server" tunnel type. The first time, try it with a friend
   on mobile data.
@@ -219,7 +219,7 @@ last check is older than a day) it asks GitHub for the latest release of this re
 installed version, a small notice with a link to the release page appears at the top of the panel (also on phones).
 Nothing is downloaded or installed automatically; to update, follow the steps above.
 
-- The request carries nothing but the panel's version number (as `BedrockServerPanel/<version>`); only the
+- The request carries nothing but the panel's version number (as `MinecraftServerPanel/<version>`); only the
   release's version, name and page address are kept, in `app\app-update.json`.
 - **Dismiss** hides the notice for that release on that browser; a later release shows it again.
 - If there is no internet connection or GitHub does not answer, nothing is shown (the panel's error log gets one
@@ -282,7 +282,7 @@ copies are kept there as well; only files named `backup_<date>.zip` are ever del
   (at most 256 MB; an `.mcaddon` may hold several packs, as folders or as `.mcpack` files inside it). Every pack
   is checked first (safe paths as for worlds, a readable `manifest.json` with a `uuid`, a version and resource or
   behavior modules); if one pack in the file is invalid, nothing is installed.
-- Each pack goes into a new folder named `bsp_<name>_<uuid>` in `bedrock\resource_packs` or
+- Each pack goes into a new folder named `msp_<name>_<uuid>` in `bedrock\resource_packs` or
   `bedrock\behavior_packs` and is recorded in `app\installed-packs.json`. It is turned on for the selected world
   by adding it to the world's `world_resource_packs.json` / `world_behavior_packs.json` (created if missing,
   copied to `.bak` before every change, one entry per pack). A pack that is already installed with the same
@@ -306,7 +306,7 @@ copies are kept there as well; only files named `backup_<date>.zip` are ever del
    changes nothing. Otherwise it lists what it will remove and asks for confirmation. Windows then shows one
    permission prompt for the firewall rules; click **Yes**.
 3. It removes this installation's firewall rules, its desktop and Startup shortcuts (found by where they point,
-   even if you renamed them), the `%LOCALAPPDATA%\BedrockServerPanel` folder (online play data), the `app`
+   even if you renamed them), the `%LOCALAPPDATA%\MinecraftServerPanel` folder (online play data), the `app`
    folder and `Uninstall.cmd` itself. At the end it prints what was removed and what was kept. If Windows says the
    folder or `ServerPanel.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager, then
    delete what is left of the `app` folder by hand.
@@ -319,10 +319,10 @@ asks a second time, names the folders, and deletes them only if you type `delete
 
 If you cannot use `Uninstall.cmd` (for example you already deleted the `app` folder), remove the rest by hand:
 delete the shortcuts (on the desktop, and in the Startup folder: Windows+R, `shell:startup`), the
-`%LOCALAPPDATA%\BedrockServerPanel` folder, and the firewall rules from **Terminal (Admin)** or
+`%LOCALAPPDATA%\MinecraftServerPanel` folder, and the firewall rules from **Terminal (Admin)** or
 **Windows PowerShell (Admin)**:
 ```powershell
-Remove-NetFirewallRule -Group 'Bedrock Server Panel'
+Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 ```
 
 ## Troubleshooting
@@ -377,7 +377,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-release.ps1
 ```
 
 This builds the panel once in a temporary folder (to check that the source compiles and has the right version) and
-writes `dist\bedrock-server-panel-<version>.zip` plus `dist\bedrock-server-panel-<version>.zip.sha256`. The ZIP holds
+writes `dist\minecraft-server-panel-<version>.zip` plus `dist\minecraft-server-panel-<version>.zip.sha256`. The ZIP holds
 the git-tracked `Setup.cmd`, `setup.ps1`, `Uninstall.cmd`, the READMEs, `LICENSE` (if present) and the `app` folder;
 no compiled panel (setup builds it on the user's computer) and no tests or tools. The same commit always gives the
 same ZIP. The script refuses to run with uncommitted changes or untracked files unless `-AllowDirty` is given.

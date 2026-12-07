@@ -259,7 +259,7 @@
       'management.summarySecondBackup': 'ikinci yedek klasörü açık',
       'management.updateCheck': 'Panelin yeni sürümü çıkınca haber ver',
       'management.updateCheckNote': "Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.",
-      'appUpdate.text': 'Bedrock Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
+      'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
       'appUpdate.link': 'Sürüm sayfasını aç',
       'appUpdate.dismiss': 'Kapat',
       'management.power': 'Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al',
@@ -838,7 +838,7 @@
       'management.summarySecondBackup': 'second backup folder on',
       'management.updateCheck': 'Tell me when a new version of the panel is out',
       'management.updateCheckNote': "At most once a day the panel asks GitHub for the latest release of this app; if there is a newer one, a link to its release page is shown at the top. Nothing is downloaded or installed automatically, and the request carries nothing but the panel's version number.",
-      'appUpdate.text': 'A new version of Bedrock Server Panel is available: {name} (you are using {current}).',
+      'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
       'appUpdate.link': 'Open the release page',
       'appUpdate.dismiss': 'Dismiss',
       'management.power': 'Switch to the High Performance power plan while the server runs, and switch back when it stops',
@@ -2115,7 +2115,7 @@
 
   // New app release notice (GET /api/management appUpdate; null while the check is off or nothing newer is known). Only this
   // repository's release pages are linked; dismissing hides the notice for that release (a later release shows it again).
-  const RELEASE_PAGE = /^https:\/\/github\.com\/YusufTahirOrhan\/bedrock-server-panel\/releases\/tag\/[A-Za-z0-9._-]{1,64}$/;
+  const RELEASE_PAGE = /^https:\/\/github\.com\/YusufTahirOrhan\/minecraft-server-panel\/releases\/tag\/[A-Za-z0-9._-]{1,64}$/;
   const DISMISSED_RELEASE = 'serverPanelDismissedRelease';
   function dismissedRelease() {
     try { return localStorage.getItem(DISMISSED_RELEASE); } catch (e) { return null; }

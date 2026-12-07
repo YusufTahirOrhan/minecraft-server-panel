@@ -29,6 +29,6 @@ foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.
   foreach ($k in $kalanlar) { Write-Host ('    ' + $k) -ForegroundColor Red }
 }
 Write-Host ('TOTAL: ' + $toplamGecen + ' passed, ' + $toplamKalan + ' failed')
-$gercek = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'BedrockServerPanel'
-Write-Host ('real %LOCALAPPDATA%\BedrockServerPanel exists: ' + (Test-Path -LiteralPath $gercek))
+$gercek = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'MinecraftServerPanel'
+Write-Host ('real %LOCALAPPDATA%\MinecraftServerPanel exists: ' + (Test-Path -LiteralPath $gercek))
 Write-Host ('leftover playitd processes: ' + @(Get-Process -Name 'playitd' -ErrorAction SilentlyContinue).Count)

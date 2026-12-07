@@ -71,7 +71,7 @@ $script:tunnelForce = $false             # __INTERNET_RETRY__: the 30-minute rej
 $script:toVerifyTunnel = $null       # id of a tunnel found only by its target, whose type is verified by the tunnel subprocess
 $script:rejectedTunnels = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)   # ones that could not be verified
 $script:jobObject = $null               # Job Object playitd is tied to (Windows stops playitd when this process dies)
-$script:sessionEnd = $false             # is the Windows shutdown notification (BedrockServerPanel.SessionEnd) set up
+$script:sessionEnd = $false             # is the Windows shutdown notification (MinecraftServerPanel.SessionEnd) set up
 
 function Send-ServerInputRaw([string]$command) {
   $b = $utf8.GetBytes($command + "`n")
@@ -412,13 +412,13 @@ function Get-InternetBlocker {
 }
 
 # Windows helpers needed only in this process (C# 5, compiled once):
-#  - BedrockServerPanel.JobObject: Job Object that ties playitd to this process's lifetime (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
-#  - BedrockServerPanel.SessionEnd: hidden window that is notified when Windows shuts down / the user signs out (on its own thread).
+#  - MinecraftServerPanel.JobObject: Job Object that ties playitd to this process's lifetime (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+#  - MinecraftServerPanel.SessionEnd: hidden window that is notified when Windows shuts down / the user signs out (on its own thread).
 #    A process with a hidden console and user32 loaded does not get shutdown events through SetConsoleCtrlHandler; it gets the window
 #    messages (WM_QUERYENDSESSION / WM_ENDSESSION). Then the power settings are restored first (milliseconds), and 'stop' is
 #    sent to the server and it is given at most 8 s to stop. Does not touch PowerShell code (runs on another thread).
 function Initialize-HelperTypes {
-  if ('BedrockServerPanel.SessionEnd' -as [type]) { return }
+  if ('MinecraftServerPanel.SessionEnd' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -428,7 +428,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-namespace BedrockServerPanel {
+namespace MinecraftServerPanel {
   public static class JobObject {
     [StructLayout(LayoutKind.Sequential)]
     struct BasicLimits {
@@ -521,7 +521,7 @@ namespace BedrockServerPanel {
           wc.hInstance = GetModuleHandleW(IntPtr.Zero);
           wc.lpszClassName = className;
           RegisterClassW(ref wc);
-          Window = CreateWindowExW(0, className, "Bedrock Server Panel", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+          Window = CreateWindowExW(0, className, "Minecraft Server Panel", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
         } catch { Window = IntPtr.Zero; }
         ready.Set();
         if (Window == IntPtr.Zero) return;
@@ -593,7 +593,7 @@ namespace BedrockServerPanel {
 # Is Windows shutting down / the user signing out (did the hidden window get WM_ENDSESSION)?
 function Test-SessionEnding {
   if (-not $script:sessionEnd) { return $false }
-  try { return [bool][BedrockServerPanel.SessionEnd]::Ending } catch { return $false }
+  try { return [bool][MinecraftServerPanel.SessionEnd]::Ending } catch { return $false }
 }
 
 function Get-PlayitStartInfo {
@@ -617,8 +617,8 @@ function Start-PlayitProcess {
   # so the tunnel is not left open without an owner. Best effort: if it fails, playitd still runs (the next start cleans up the leftover).
   try {
     Initialize-HelperTypes
-    if ($null -eq $script:jobObject) { $script:jobObject = [BedrockServerPanel.JobObject]::Create() }
-    [BedrockServerPanel.JobObject]::Assign($script:jobObject, $s.Handle)
+    if ($null -eq $script:jobObject) { $script:jobObject = [MinecraftServerPanel.JobObject]::Create() }
+    [MinecraftServerPanel.JobObject]::Assign($script:jobObject, $s.Handle)
   } catch { Write-Log ((Get-LocalizedText 'WARNING: playit aracı yönetim sürecine bağlanamadı: ' 'WARNING: could not tie the playit agent to the management process: ') + $_.Exception.Message) }
   return $s
 }
@@ -1177,12 +1177,12 @@ try {
   } elseif ($changePower) {
     # Best effort: if the power settings cannot be read the server still starts (only the plan/lid are not changed).
     try {
-      $status.PreviousPlan = [BedrockServerPanel.PowerApi]::ActivePlan().ToString()
-      try { $status.PreviousLidAc = [BedrockServerPanel.PowerApi]::ReadAcValue($PlanHighPerformance, $SubgroupButtons, $LidActionSetting) }
+      $status.PreviousPlan = [MinecraftServerPanel.PowerApi]::ActivePlan().ToString()
+      try { $status.PreviousLidAc = [MinecraftServerPanel.PowerApi]::ReadAcValue($PlanHighPerformance, $SubgroupButtons, $LidActionSetting) }
       catch {
         # The High performance plan does not exist on this computer or is not supported: the lid setting is changed on the active plan.
         Write-Log ((Get-LocalizedText 'WARNING: Yüksek performans güç planı bu bilgisayarda kullanılamıyor; güç planı değiştirilmeyecek (uyku yine de engelleniyor). Ayrıntı: ' 'WARNING: the High performance power plan is not available on this computer; the power plan will not be changed (sleep is still blocked). Details: ') + $_.Exception.GetBaseException().Message)
-        $status.PreviousLidAc = [BedrockServerPanel.PowerApi]::ReadAcValue([Guid]$status.PreviousPlan, $SubgroupButtons, $LidActionSetting)
+        $status.PreviousLidAc = [MinecraftServerPanel.PowerApi]::ReadAcValue([Guid]$status.PreviousPlan, $SubgroupButtons, $LidActionSetting)
         $status.LidPlan = $status.PreviousPlan
       }
     } catch {
@@ -1200,13 +1200,13 @@ try {
   if ($changePower -and $status.PreviousPlan -and $null -ne $status.PreviousLidAc) {
     $lidPlan = Get-LidPlan $status
     try {
-      [BedrockServerPanel.PowerApi]::WriteAcValue($lidPlan, $SubgroupButtons, $LidActionSetting, 0)
-      [BedrockServerPanel.PowerApi]::SetActivePlan($lidPlan)   # a value written to the active plan only takes effect when the plan is selected again
+      [MinecraftServerPanel.PowerApi]::WriteAcValue($lidPlan, $SubgroupButtons, $LidActionSetting, 0)
+      [MinecraftServerPanel.PowerApi]::SetActivePlan($lidPlan)   # a value written to the active plan only takes effect when the plan is selected again
       if ($lidPlan -eq $PlanHighPerformance) { Write-Log ((Get-LocalizedText 'Güç planı: Yüksek performans (önceki: {0}). Prizdeyken kapak kapatılınca uyumayacak.' 'Power plan: High performance (previous: {0}). Closing the lid while plugged in will not put the computer to sleep.') -f (Get-PowerPlanName $status.PreviousPlan)) }
       else { Write-Log ((Get-LocalizedText 'Güç planı değiştirilmedi ({0}). Prizdeyken kapak kapatılınca uyumayacak.' 'Power plan not changed ({0}). Closing the lid while plugged in will not put the computer to sleep.') -f (Get-PowerPlanName ([string]$lidPlan))) }
     } catch { Write-Log ((Get-LocalizedText 'WARNING: güç ayarı değiştirilemedi: ' 'WARNING: could not change the power settings: ') + $_.Exception.Message) }
   }
-  if ([BedrockServerPanel.PowerApi]::PreventSleep()) { Write-Log (Get-LocalizedText 'Sunucu açık kaldıkça bilgisayarın uykuya geçmesi engellendi.' 'The computer will not go to sleep while the server is running.') }
+  if ([MinecraftServerPanel.PowerApi]::PreventSleep()) { Write-Log (Get-LocalizedText 'Sunucu açık kaldıkça bilgisayarın uykuya geçmesi engellendi.' 'The computer will not go to sleep while the server is running.') }
   else { Write-Log (Get-LocalizedText 'WARNING: uyku engellenemedi.' 'WARNING: could not block sleep.') }
   # Get notified when Windows shuts down / the user signs out: power settings are restored at once, 'stop' is sent to the server.
   $script:sessionEnd = $false
@@ -1214,10 +1214,10 @@ try {
     Initialize-HelperTypes
     $lid = -1
     if ($null -ne $status.PreviousLidAc) { $lid = [long]$status.PreviousLidAc }
-    [BedrockServerPanel.SessionEnd]::SavePowerState((Get-LidPlan $status), $SubgroupButtons, $LidActionSetting, $lid, [string]$status.PreviousPlan)
+    [MinecraftServerPanel.SessionEnd]::SavePowerState((Get-LidPlan $status), $SubgroupButtons, $LidActionSetting, $lid, [string]$status.PreviousPlan)
     # Reason shown while Windows shuts down (by language).
-    try { [BedrockServerPanel.SessionEnd]::Reason = Get-LocalizedText 'Minecraft sunucusu kapatılıyor; dünya kaydediliyor.' 'Stopping the Minecraft server; saving the world.' } catch { }
-    $script:sessionEnd = [BedrockServerPanel.SessionEnd]::Start('BedrockServerPanelSessionEnd-' + $PID)
+    try { [MinecraftServerPanel.SessionEnd]::Reason = Get-LocalizedText 'Minecraft sunucusu kapatılıyor; dünya kaydediliyor.' 'Stopping the Minecraft server; saving the world.' } catch { }
+    $script:sessionEnd = [MinecraftServerPanel.SessionEnd]::Start('MinecraftServerPanelSessionEnd-' + $PID)
     if (-not $script:sessionEnd) { Write-Log (Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı; bilgisayar kapatılmadan önce sunucuyu kapatın.' 'WARNING: could not set up the Windows shutdown notification; stop the server before shutting down the computer.') }
   } catch { Write-Log ((Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
 
@@ -1241,7 +1241,7 @@ try {
     if ($null -ne $oldInputEncoding) { try { [Console]::InputEncoding = $oldInputEncoding } catch { } }
   }
   $serverStarted = $true
-  if ($script:sessionEnd) { try { [BedrockServerPanel.SessionEnd]::SetServer($p) } catch { } }
+  if ($script:sessionEnd) { try { [MinecraftServerPanel.SessionEnd]::SetServer($p) } catch { } }
   $status.ServerPid = $p.Id
   # The first scheduled stop is the next occurrence of the time after this start.
   Update-ScheduledStop (Get-Date)
@@ -1356,7 +1356,7 @@ try {
       foreach ($m in $g) { Write-Log $m }
     } catch { Write-Log ((Get-LocalizedText 'WARNING: güç ayarları geri yüklenemedi: ' 'WARNING: could not restore the power settings: ') + $_.Exception.Message) }
   }
-  if ($script:sessionEnd) { try { $o = @([BedrockServerPanel.SessionEnd]::Events); if ($o.Count -gt 0) { Write-Log ((Get-LocalizedText 'Windows kapanış bildirimi: ' 'Windows shutdown notification: ') + ($o -join ', ') + '.') } } catch { } }
+  if ($script:sessionEnd) { try { $o = @([MinecraftServerPanel.SessionEnd]::Events); if ($o.Count -gt 0) { Write-Log ((Get-LocalizedText 'Windows kapanış bildirimi: ' 'Windows shutdown notification: ') + ($o -join ', ') + '.') } } catch { } }
   # If playit is still running it is stopped (can be called more than once; the backup continues even on a problem).
   if ($serverStarted) { try { Stop-Internet } catch { } }
   if ($p) {
@@ -1395,7 +1395,7 @@ try {
       }
     } catch { $errors.Add((Get-LocalizedText 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Write-Log ((Get-LocalizedText 'ERROR: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
   }
-  try { [BedrockServerPanel.PowerApi]::AllowSleep(); Write-Log (Get-LocalizedText 'Uyku engeli kaldırıldı.' 'Sleep is allowed again.') } catch { }
+  try { [MinecraftServerPanel.PowerApi]::AllowSleep(); Write-Log (Get-LocalizedText 'Uyku engeli kaldırıldı.' 'Sleep is allowed again.') } catch { }
   try { Remove-OldLogs } catch { }
   $summary.Errors = @($errors)
   # Written to a temp file and put in place: if the write stops half-way, the previous summary is not corrupted.

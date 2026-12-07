@@ -1,6 +1,6 @@
 {
-  "name": "Bedrock Server Panel",
-  "short_name": "Bedrock Panel",
+  "name": "Minecraft Server Panel",
+  "short_name": "Server Panel",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

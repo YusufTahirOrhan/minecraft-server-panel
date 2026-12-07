@@ -2,7 +2,7 @@
 #   $RepoRoot      the repository (the parent of this tests folder); the code under test is always taken from here
 #   $TestsDir      this tests folder
 #   $TestWorkRoot  scratch folder OUTSIDE the repository for everything the tests write:
-#                  $env:BSP_TEST_WORK if set, else $env:RUNNER_TEMP\bsp-tests (GitHub Actions), else %TEMP%\bsp-tests
+#                  $env:MSP_TEST_WORK if set, else $env:RUNNER_TEMP\msp-tests (GitHub Actions), else %TEMP%\msp-tests
 #   $IsCI          running on a CI server ($env:CI or $env:GITHUB_ACTIONS set)
 #   Get-TestWorkDir <name>             a folder below $TestWorkRoot (not created)
 #   Get-HistoryTree <commit>           the tree of an old version, extracted once from git history (git archive) below
@@ -11,9 +11,9 @@
 $TestsDir = $PSScriptRoot
 $RepoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $TestsDir))
 $IsCI = [bool]($env:CI -or $env:GITHUB_ACTIONS)
-if ($env:BSP_TEST_WORK) { $TestWorkRoot = $env:BSP_TEST_WORK }
-elseif ($env:RUNNER_TEMP) { $TestWorkRoot = Join-Path $env:RUNNER_TEMP 'bsp-tests' }
-else { $TestWorkRoot = Join-Path ([IO.Path]::GetTempPath()) 'bsp-tests' }
+if ($env:MSP_TEST_WORK) { $TestWorkRoot = $env:MSP_TEST_WORK }
+elseif ($env:RUNNER_TEMP) { $TestWorkRoot = Join-Path $env:RUNNER_TEMP 'msp-tests' }
+else { $TestWorkRoot = Join-Path ([IO.Path]::GetTempPath()) 'msp-tests' }
 $TestWorkRoot = [IO.Path]::GetFullPath($TestWorkRoot).TrimEnd('\')
 if ($TestWorkRoot.Length -lt 8 -or $TestWorkRoot -like '*mcserver*' -or
     ($TestWorkRoot + '\').StartsWith($RepoRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
@@ -22,8 +22,8 @@ if ($TestWorkRoot.Length -lt 8 -or $TestWorkRoot -like '*mcserver*' -or
 }
 [void][IO.Directory]::CreateDirectory($TestWorkRoot)
 # The C# probes only run against a panel copy below a folder that has this marker.
-$TestWorkMarker = Join-Path $TestWorkRoot '.bsp-test-work'
-if (-not [IO.File]::Exists($TestWorkMarker)) { [IO.File]::WriteAllText($TestWorkMarker, 'Scratch folder of the Bedrock Server Panel tests; safe to delete.') }
+$TestWorkMarker = Join-Path $TestWorkRoot '.msp-test-work'
+if (-not [IO.File]::Exists($TestWorkMarker)) { [IO.File]::WriteAllText($TestWorkMarker, 'Scratch folder of the Minecraft Server Panel tests; safe to delete.') }
 
 # Old versions used as test inputs (from this repository's history).
 $HistoryV20Review = '5a36da8df8648c9b8b9f515898dc55e961a463c8'   # 2.0 + review fixes: kurulum.ps1 (setup test section Q0)

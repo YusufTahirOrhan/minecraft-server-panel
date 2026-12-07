@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 . (Join-Path $PSScriptRoot 'test-paths.ps1')
-$env:BSP_TEST_WORK = $TestWorkRoot   # child processes use the same work folder
+$env:MSP_TEST_WORK = $TestWorkRoot   # child processes use the same work folder
 $PsExe = Join-Path $PSHOME 'powershell.exe'
 $OutDir = Get-TestWorkDir 'out'
 [void][IO.Directory]::CreateDirectory($OutDir)

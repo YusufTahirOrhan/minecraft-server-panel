@@ -8,7 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-namespace BedrockServerPanel {
+namespace MinecraftServerPanel {
   public static class PowerApi {
     public static Guid Aktif = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
     public static bool AktifHata = false;
@@ -54,8 +54,8 @@ Kontrol (-not $script:settings.ChangePowerPlan) 'GucPlaniDegistir: no settings f
 $script:settings.ChangePowerPlan = $true
 
 function Guc-Sifirla {
-  [BedrockServerPanel.PowerApi]::Aktif = $Dengeli; [BedrockServerPanel.PowerApi]::AktifHata = $false; [BedrockServerPanel.PowerApi]::Yok.Clear(); [BedrockServerPanel.PowerApi]::Kapak.Clear(); [BedrockServerPanel.PowerApi]::Kayit.Clear()
-  [BedrockServerPanel.SessionEnd]::Kayit.Clear(); $script:gunluk.Clear()
+  [MinecraftServerPanel.PowerApi]::Aktif = $Dengeli; [MinecraftServerPanel.PowerApi]::AktifHata = $false; [MinecraftServerPanel.PowerApi]::Yok.Clear(); [MinecraftServerPanel.PowerApi]::Kapak.Clear(); [MinecraftServerPanel.PowerApi]::Kayit.Clear()
+  [MinecraftServerPanel.SessionEnd]::Kayit.Clear(); $script:gunluk.Clear()
   Remove-Item -LiteralPath $StatusFile -Force -ErrorAction SilentlyContinue
 }
 # run in script scope (the block assigns $durum like the host does)
@@ -63,117 +63,117 @@ $Baslangic = { $script:status = $null; $script:errorRecord = $null; try { . $guc
 
 # A) High Performance present (this laptop): lid 0 on HP, HP selected; original values recorded
 Guc-Sifirla
-[BedrockServerPanel.PowerApi]::Kapak[$HP] = 1
+[MinecraftServerPanel.PowerApi]::Kapak[$HP] = 1
 . $Baslangic; $h = $script:errorRecord
-$record = ([BedrockServerPanel.PowerApi]::Kayit -join '|')
+$record = ([MinecraftServerPanel.PowerApi]::Kayit -join '|')
 Kontrol ($null -eq $h -and $status.PreviousPlan -ceq $Dengeli.ToString() -and $status.PreviousLidAc -eq 1 -and $null -eq $status.LidPlan) 'A: OncekiPlan / OncekiKapakAC recorded, no KapakPlani'
 Kontrol ($record -ceq ('yaz ' + $HP + ' 0|sec ' + $HP + '|uyku')) ('A: lid 0 on HP, HP selected, sleep blocked: ' + $record)
 Kontrol ($script:gunluk -ccontains 'Güç planı: Yüksek performans (önceki: Dengeli). Prizdeyken kapak kapatılınca uyumayacak.') 'A: logged'
 Kontrol ((Read-Status).PreviousPlan -ceq $Dengeli.ToString()) 'A: durum.json written before the change'
-Kontrol (([BedrockServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' 1 ' + $Dengeli + '|baslat')) ('ps-8: shutdown watcher gets the same values: ' + ([BedrockServerPanel.SessionEnd]::Kayit -join '|'))
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+Kontrol (([MinecraftServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' 1 ' + $Dengeli + '|baslat')) ('ps-8: shutdown watcher gets the same values: ' + ([MinecraftServerPanel.SessionEnd]::Kayit -join '|'))
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli) -and ($g -join '|') -ceq 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).|Güç planı eski haline döndü: Dengeli.') 'A: restore -> HP lid back, Dengeli selected'
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli) -and ($g -join '|') -ceq 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).|Güç planı eski haline döndü: Dengeli.') 'A: restore -> HP lid back, Dengeli selected'
 
 # B) ps-1: High Performance missing -> the server still starts; lid changed on the active plan, plan unchanged
 Guc-Sifirla
-[void][BedrockServerPanel.PowerApi]::Yok.Add($HP)
-[BedrockServerPanel.PowerApi]::Kapak[$Dengeli] = 2
+[void][MinecraftServerPanel.PowerApi]::Yok.Add($HP)
+[MinecraftServerPanel.PowerApi]::Kapak[$Dengeli] = 2
 . $Baslangic; $h = $script:errorRecord
-$record = ([BedrockServerPanel.PowerApi]::Kayit -join '|')
+$record = ([MinecraftServerPanel.PowerApi]::Kayit -join '|')
 Kontrol ($null -eq $h) ('ps-1 B: no exception (the host goes on to start bedrock_server): ' + $h)
 Kontrol ($status.PreviousPlan -ceq $Dengeli.ToString() -and $status.PreviousLidAc -eq 2 -and $status.LidPlan -ceq $Dengeli.ToString() -and (Read-Status).LidPlan -ceq $Dengeli.ToString()) 'ps-1 B: lid value of the active plan recorded, KapakPlani saved in durum.json'
 Kontrol ($record -ceq ('yaz ' + $Dengeli + ' 0|sec ' + $Dengeli + '|uyku')) ('ps-1 B: lid 0 on the active plan, re-selected to apply, sleep blocked: ' + $record)
 Kontrol (@($script:gunluk | Where-Object { $_ -like 'WARNING: Yüksek performans güç planı bu bilgisayarda kullanılamıyor;*' }).Count -eq 1 -and $script:gunluk -ccontains 'Güç planı değiştirilmedi (Dengeli). Prizdeyken kapak kapatılınca uyumayacak.') 'ps-1 B: Turkish warning + what was done'
-Kontrol (([BedrockServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $Dengeli + ' 2 ' + $Dengeli + '|baslat')) 'ps-1 B: shutdown watcher restores the active plan''s lid'
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+Kontrol (([MinecraftServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $Dengeli + ' 2 ' + $Dengeli + '|baslat')) 'ps-1 B: shutdown watcher restores the active plan''s lid'
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $Dengeli + ' 2|sec ' + $Dengeli) -and ($g -join '|') -ceq 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).') ('ps-1 B: restore -> own plan''s lid back and applied; no misleading plan message: ' + ($g -join '|'))
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $Dengeli + ' 2|sec ' + $Dengeli) -and ($g -join '|') -ceq 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).') ('ps-1 B: restore -> own plan''s lid back and applied; no misleading plan message: ' + ($g -join '|'))
 # the panel's automatic cleanup clears OncekiPlan when the active plan is not HP; the lid is still restored and applied
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $d2 = [pscustomobject]@{ PreviousPlan = $null; PreviousLidAc = 2; LidPlan = $Dengeli.ToString() }
 $g = Restore-PowerSettings $d2
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $Dengeli + ' 2|sec ' + $Dengeli) -and $g.Count -eq 1) 'ps-1 B: panel cleanup (OncekiPlan cleared) -> lid restored and applied'
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $Dengeli + ' 2|sec ' + $Dengeli) -and $g.Count -eq 1) 'ps-1 B: panel cleanup (OncekiPlan cleared) -> lid restored and applied'
 # user switched to another plan meanwhile: lid written to KapakPlani, the active plan is not touched
-[BedrockServerPanel.PowerApi]::Kayit.Clear(); [BedrockServerPanel.PowerApi]::Aktif = [Guid]'a1841308-3541-4fab-bc81-f71556f20b4a'
+[MinecraftServerPanel.PowerApi]::Kayit.Clear(); [MinecraftServerPanel.PowerApi]::Aktif = [Guid]'a1841308-3541-4fab-bc81-f71556f20b4a'
 $g = Restore-PowerSettings $d2
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $Dengeli + ' 2')) 'ps-1 B: another plan active -> only the stored plan''s lid is written'
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $Dengeli + ' 2')) 'ps-1 B: another plan active -> only the stored plan''s lid is written'
 
 # C) power settings unreadable -> nothing changed, server still starts
 Guc-Sifirla
-[BedrockServerPanel.PowerApi]::AktifHata = $true
+[MinecraftServerPanel.PowerApi]::AktifHata = $true
 . $Baslangic; $h = $script:errorRecord
-Kontrol ($null -eq $h -and $null -eq $status.PreviousPlan -and $null -eq $status.PreviousLidAc -and ([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku' -and @($script:gunluk | Where-Object { $_ -like 'WARNING: güç ayarları okunamadı;*' }).Count -eq 1) 'ps-1 C: nothing readable -> nothing written, sleep still blocked, warning'
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+Kontrol ($null -eq $h -and $null -eq $status.PreviousPlan -and $null -eq $status.PreviousLidAc -and ([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku' -and @($script:gunluk | Where-Object { $_ -like 'WARNING: güç ayarları okunamadı;*' }).Count -eq 1) 'ps-1 C: nothing readable -> nothing written, sleep still blocked, warning'
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
-Kontrol ([BedrockServerPanel.PowerApi]::Kayit.Count -eq 0 -and $g.Count -eq 0) 'ps-1 C: nothing to restore'
+Kontrol ([MinecraftServerPanel.PowerApi]::Kayit.Count -eq 0 -and $g.Count -eq 0) 'ps-1 C: nothing to restore'
 # both HP and the active plan refuse (error 50 style) -> nothing changed
 Guc-Sifirla
-[void][BedrockServerPanel.PowerApi]::Yok.Add($HP); [void][BedrockServerPanel.PowerApi]::Yok.Add($Dengeli)
+[void][MinecraftServerPanel.PowerApi]::Yok.Add($HP); [void][MinecraftServerPanel.PowerApi]::Yok.Add($Dengeli)
 . $Baslangic; $h = $script:errorRecord
-Kontrol ($null -eq $h -and $null -eq $status.PreviousLidAc -and ([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku') 'ps-1 C2: no readable lid setting -> no change'
+Kontrol ($null -eq $h -and $null -eq $status.PreviousLidAc -and ([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku') 'ps-1 C2: no readable lid setting -> no change'
 
 # D) unclean previous session: the first original values (incl. KapakPlani) are kept
 Guc-Sifirla
 [IO.File]::WriteAllText($StatusFile, ('{"PreviousPlan":"' + $Dengeli + '","PreviousLidAc":3,"LidPlan":"' + $Dengeli + '"}'))
-[void][BedrockServerPanel.PowerApi]::Yok.Add($HP)
-[BedrockServerPanel.PowerApi]::Kapak[$Dengeli] = 0
+[void][MinecraftServerPanel.PowerApi]::Yok.Add($HP)
+[MinecraftServerPanel.PowerApi]::Kapak[$Dengeli] = 0
 . $Baslangic; $h = $script:errorRecord
 Kontrol ($null -eq $h -and $status.PreviousLidAc -eq 3 -and $status.LidPlan -ceq $Dengeli.ToString() -and $script:gunluk -ccontains 'Önceki oturum düzgün kapanmamış; ilk güç ayarları korunuyor.') 'D: unclean session -> original lid value 3 and KapakPlani kept'
 # E) durum.json from an older version (no KapakPlani) -> HP is used
 Kontrol ((Get-LidPlan ([pscustomobject]@{ PreviousPlan = 'x' })) -eq $HP -and (Get-LidPlan ([pscustomobject]@{ LidPlan = 'bozuk' })) -eq $HP -and (Get-LidPlan $null) -eq $HP) 'E: Kapak-Plani falls back to High Performance'
-[BedrockServerPanel.PowerApi]::Kayit.Clear(); [BedrockServerPanel.PowerApi]::Yok.Clear()
+[MinecraftServerPanel.PowerApi]::Kayit.Clear(); [MinecraftServerPanel.PowerApi]::Yok.Clear()
 $g = Restore-PowerSettings ([pscustomobject]@{ PreviousPlan = $Dengeli.ToString(); PreviousLidAc = 1 })
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli)) 'E: old durum.json restores as before'
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli)) 'E: old durum.json restores as before'
 
 # ---- GucPlaniDegistir (power-plan switch) OFF / missing / from the settings file ----
 function Ayar-Dosyasi([string]$json) { [IO.File]::WriteAllText($ManagementSettingsFile, $json, (New-Object Text.UTF8Encoding($false))); $script:LanguageCache = $null }
 # F) switch off, clean start: the plan and lid setting are never read or written; sleep is still blocked
 Guc-Sifirla
 $script:settings.ChangePowerPlan = $false
-[BedrockServerPanel.PowerApi]::AktifHata = $true; [void][BedrockServerPanel.PowerApi]::Yok.Add($HP); [void][BedrockServerPanel.PowerApi]::Yok.Add($Dengeli)   # any read would throw and log a warning
+[MinecraftServerPanel.PowerApi]::AktifHata = $true; [void][MinecraftServerPanel.PowerApi]::Yok.Add($HP); [void][MinecraftServerPanel.PowerApi]::Yok.Add($Dengeli)   # any read would throw and log a warning
 . $Baslangic; $h = $script:errorRecord
 Kontrol ($null -eq $h -and $null -eq $status.PreviousPlan -and $null -eq $status.PreviousLidAc -and $null -eq $status.LidPlan -and $null -eq (Read-Status).PreviousPlan) 'F off: nothing recorded in durum / durum.json'
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku') ('F off: no power API call, sleep still blocked: ' + ([BedrockServerPanel.PowerApi]::Kayit -join '|'))
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku') ('F off: no power API call, sleep still blocked: ' + ([MinecraftServerPanel.PowerApi]::Kayit -join '|'))
 Kontrol ($script:gunluk -ccontains 'Güç planı ve kapak ayarı değiştirilmiyor (yönetim ayarlarında kapalı).' -and @($script:gunluk | Where-Object { $_ -match '^(WARNING|UYARI)' }).Count -eq 0 -and $script:gunluk -ccontains 'Sunucu açık kaldıkça bilgisayarın uykuya geçmesi engellendi.') ('F off: logged, no warning: ' + ($script:gunluk -join ' / '))
-Kontrol (([BedrockServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' -1 |baslat')) ('F off: shutdown watcher has nothing to restore: ' + ([BedrockServerPanel.SessionEnd]::Kayit -join '|'))
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+Kontrol (([MinecraftServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' -1 |baslat')) ('F off: shutdown watcher has nothing to restore: ' + ([MinecraftServerPanel.SessionEnd]::Kayit -join '|'))
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
-Kontrol ([BedrockServerPanel.PowerApi]::Kayit.Count -eq 0 -and $g.Count -eq 0) 'F off: shutdown restore does nothing'
+Kontrol ([MinecraftServerPanel.PowerApi]::Kayit.Count -eq 0 -and $g.Count -eq 0) 'F off: shutdown restore does nothing'
 
 # G) switch off, but the previous session crashed after changing the plan: restored right away at start
 Guc-Sifirla
 $script:settings.ChangePowerPlan = $false
 [IO.File]::WriteAllText($StatusFile, ('{"PreviousPlan":"' + $Dengeli + '","PreviousLidAc":1}'))
-[BedrockServerPanel.PowerApi]::Aktif = $HP; [BedrockServerPanel.PowerApi]::Kapak[$HP] = 0
+[MinecraftServerPanel.PowerApi]::Aktif = $HP; [MinecraftServerPanel.PowerApi]::Kapak[$HP] = 0
 . $Baslangic; $h = $script:errorRecord
-$record = ([BedrockServerPanel.PowerApi]::Kayit -join '|')
+$record = ([MinecraftServerPanel.PowerApi]::Kayit -join '|')
 Kontrol ($null -eq $h -and $record -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli + '|uyku')) ('G off+crash: HP lid back to 1, Dengeli selected, nothing re-applied, sleep blocked: ' + $record)
 Kontrol ($null -eq $status.PreviousPlan -and $null -eq $status.PreviousLidAc -and $null -eq $status.LidPlan -and $null -eq (Read-Status).PreviousPlan) 'G off+crash: record cleared after a full restore (durum.json too)'
 Kontrol ($script:gunluk -ccontains 'Önceki oturum düzgün kapanmamış; o oturumun değiştirdiği güç ayarları geri yükleniyor.' -and $script:gunluk -ccontains 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).' -and $script:gunluk -ccontains 'Güç planı eski haline döndü: Dengeli.') ('G off+crash: logged: ' + ($script:gunluk -join ' / '))
-Kontrol (([BedrockServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' -1 |baslat')) 'G off+crash: nothing left for the shutdown watcher'
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+Kontrol (([MinecraftServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' -1 |baslat')) 'G off+crash: nothing left for the shutdown watcher'
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
-Kontrol ([BedrockServerPanel.PowerApi]::Kayit.Count -eq 0 -and $g.Count -eq 0) 'G off+crash: nothing restored twice at shutdown'
+Kontrol ([MinecraftServerPanel.PowerApi]::Kayit.Count -eq 0 -and $g.Count -eq 0) 'G off+crash: nothing restored twice at shutdown'
 # G2) same, but the old plan cannot be selected right now: the record stays for the shutdown (and the watcher)
 Guc-Sifirla
 $script:settings.ChangePowerPlan = $false
 [IO.File]::WriteAllText($StatusFile, ('{"PreviousPlan":"' + $Dengeli + '","PreviousLidAc":1}'))
-[BedrockServerPanel.PowerApi]::Aktif = $HP; [BedrockServerPanel.PowerApi]::Kapak[$HP] = 0; [void][BedrockServerPanel.PowerApi]::Yok.Add($Dengeli)
+[MinecraftServerPanel.PowerApi]::Aktif = $HP; [MinecraftServerPanel.PowerApi]::Kapak[$HP] = 0; [void][MinecraftServerPanel.PowerApi]::Yok.Add($Dengeli)
 . $Baslangic; $h = $script:errorRecord
-$record = ([BedrockServerPanel.PowerApi]::Kayit -join '|')
+$record = ([MinecraftServerPanel.PowerApi]::Kayit -join '|')
 Kontrol ($null -eq $h -and $record -ceq ('yaz ' + $HP + ' 1|uyku')) ('G2 off+crash, plan restore fails: lid restored, nothing re-applied: ' + $record)
 Kontrol ($status.PreviousPlan -ceq $Dengeli.ToString() -and $status.PreviousLidAc -eq 1 -and (Read-Status).PreviousPlan -ceq $Dengeli.ToString()) 'G2: record kept in durum.json for a later restore'
 Kontrol (@($script:gunluk | Where-Object { $_ -like 'WARNING: güç planı geri alınamadı: *' }).Count -eq 1) 'G2: warning logged'
-Kontrol (([BedrockServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' 1 ' + $Dengeli + '|baslat')) 'G2: shutdown watcher will restore it too'
-[BedrockServerPanel.PowerApi]::Yok.Clear(); [BedrockServerPanel.PowerApi]::Kayit.Clear()
+Kontrol (([MinecraftServerPanel.SessionEnd]::Kayit -join '|') -ceq ('guc ' + $HP + ' 1 ' + $Dengeli + '|baslat')) 'G2: shutdown watcher will restore it too'
+[MinecraftServerPanel.PowerApi]::Yok.Clear(); [MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
-Kontrol (([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli) -and ($g -join '|') -ceq 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).|Güç planı eski haline döndü: Dengeli.') 'G2: shutdown restore finishes the job'
+Kontrol (([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 1|sec ' + $Dengeli) -and ($g -join '|') -ceq 'Kapak ayarı eski haline döndü (prizdeyken kapak kapatılınca yine uyuyacak).|Güç planı eski haline döndü: Dengeli.') 'G2: shutdown restore finishes the job'
 $counter = @{ ErrorCount = 9 }
-[void][BedrockServerPanel.PowerApi]::Yok.Add($HP); [void][BedrockServerPanel.PowerApi]::Yok.Add($Dengeli)
+[void][MinecraftServerPanel.PowerApi]::Yok.Add($HP); [void][MinecraftServerPanel.PowerApi]::Yok.Add($Dengeli)
 $g = Restore-PowerSettings ([pscustomobject]@{ PreviousPlan = $Dengeli.ToString(); PreviousLidAc = 1 }) $counter
 Kontrol ($counter.ErrorCount -eq 2 -and $g.Count -eq 2) 'Guc-GeriYukle counts failed restores (both)'
-$counter = @{ ErrorCount = 9 }; [BedrockServerPanel.PowerApi]::Yok.Clear()
+$counter = @{ ErrorCount = 9 }; [MinecraftServerPanel.PowerApi]::Yok.Clear()
 $g = Restore-PowerSettings ([pscustomobject]@{ PreviousPlan = $Dengeli.ToString(); PreviousLidAc = 1 }) $counter
 Kontrol ($counter.ErrorCount -eq 0) 'Guc-GeriYukle counts 0 on success'
 
@@ -193,25 +193,25 @@ Kontrol ((Get-ManagementSettings).ChangePowerPlan -eq $false) 'H: 1 -> off'
 Guc-Sifirla
 Ayar-Dosyasi '{"ChangePowerPlan":true}'
 $script:settings = Get-ManagementSettings
-[BedrockServerPanel.PowerApi]::Kapak[$HP] = 1
+[MinecraftServerPanel.PowerApi]::Kapak[$HP] = 1
 . $Baslangic
-Kontrol ($null -eq $script:errorRecord -and ([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 0|sec ' + $HP + '|uyku') -and $status.PreviousPlan -ceq $Dengeli.ToString()) 'I: switch on in the file -> HP + lid as before'
+Kontrol ($null -eq $script:errorRecord -and ([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 0|sec ' + $HP + '|uyku') -and $status.PreviousPlan -ceq $Dengeli.ToString()) 'I: switch on in the file -> HP + lid as before'
 # I2) missing key in the file -> off end to end
 Guc-Sifirla
 Ayar-Dosyasi '{"AutoShutdownMinutes":30}'
 $script:settings = Get-ManagementSettings
 . $Baslangic
-Kontrol ($null -eq $script:errorRecord -and ([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku' -and $null -eq $status.PreviousPlan) 'I2: key missing in the file -> no power change'
+Kontrol ($null -eq $script:errorRecord -and ([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq 'uyku' -and $null -eq $status.PreviousPlan) 'I2: key missing in the file -> no power change'
 
 # J) English (Dil = en): same behaviour, English log lines and restore messages
 Guc-Sifirla
 Ayar-Dosyasi '{"Language":"en","ChangePowerPlan":true}'
 $script:settings = Get-ManagementSettings
-[BedrockServerPanel.PowerApi]::Kapak[$HP] = 1
+[MinecraftServerPanel.PowerApi]::Kapak[$HP] = 1
 . $Baslangic
-Kontrol ($null -eq $script:errorRecord -and ([BedrockServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 0|sec ' + $HP + '|uyku')) 'J en: same power behaviour'
+Kontrol ($null -eq $script:errorRecord -and ([MinecraftServerPanel.PowerApi]::Kayit -join '|') -ceq ('yaz ' + $HP + ' 0|sec ' + $HP + '|uyku')) 'J en: same power behaviour'
 Kontrol ($script:gunluk -ccontains 'Power plan: High performance (previous: Balanced). Closing the lid while plugged in will not put the computer to sleep.' -and $script:gunluk -ccontains 'The computer will not go to sleep while the server is running.') ('J en: English log: ' + ($script:gunluk -join ' / '))
-[BedrockServerPanel.PowerApi]::Kayit.Clear()
+[MinecraftServerPanel.PowerApi]::Kayit.Clear()
 $g = Restore-PowerSettings $status
 Kontrol (($g -join '|') -ceq 'Lid setting restored (closing the lid while plugged in will put the computer to sleep again).|Power plan restored: Balanced.') ('J en: restore messages: ' + ($g -join '|'))
 Guc-Sifirla
@@ -220,11 +220,11 @@ $script:settings.ChangePowerPlan = $false
 Kontrol ($script:gunluk -ccontains 'The power plan and lid setting are left unchanged (turned off in the management settings).') 'J en: switch-off line'
 Guc-Sifirla
 [IO.File]::WriteAllText($StatusFile, ('{"PreviousPlan":"' + $Dengeli + '","PreviousLidAc":1}'))
-[BedrockServerPanel.PowerApi]::Aktif = $HP
+[MinecraftServerPanel.PowerApi]::Aktif = $HP
 . $Baslangic
 Kontrol ($script:gunluk -ccontains 'The previous session did not shut down properly; restoring the power settings it changed.' -and $script:gunluk -ccontains 'Power plan restored: Balanced.') 'J en: crash restore lines'
 Guc-Sifirla
-[void][BedrockServerPanel.PowerApi]::Yok.Add($HP)
+[void][MinecraftServerPanel.PowerApi]::Yok.Add($HP)
 $script:settings.ChangePowerPlan = $true
 . $Baslangic
 Kontrol (@($script:gunluk | Where-Object { $_ -like 'WARNING: the High performance power plan is not available on this computer;*' }).Count -eq 1 -and $script:gunluk -ccontains 'Power plan not changed (Balanced). Closing the lid while plugged in will not put the computer to sleep.') 'J en: HP missing warning'

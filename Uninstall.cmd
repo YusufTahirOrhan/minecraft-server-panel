@@ -1,9 +1,9 @@
 @echo off
-rem Bedrock Server Panel - uninstall. Double-click to run (it lives in the install folder).
+rem Minecraft Server Panel - uninstall. Double-click to run (it lives in the install folder).
 rem Worlds and backups (the bedrock folder) are kept unless you pass -RemoveWorlds and confirm it.
 rem Options are passed to app\uninstall.ps1 unchanged. Example: Uninstall.cmd -RemoveWorlds
 setlocal
-title Bedrock Server Panel - Kaldir / Uninstall
+title Minecraft Server Panel - Kaldir / Uninstall
 if not exist "%~dp0app\uninstall.ps1" goto missing
 rem Run from %TEMP%, so that this window does not keep the install folder in use.
 cd /d "%TEMP%"

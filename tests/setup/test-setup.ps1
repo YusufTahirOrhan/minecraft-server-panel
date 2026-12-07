@@ -1,4 +1,4 @@
-﻿# Tests for setup.ps1 (Bedrock Server Panel, v3 rename: kurulum.ps1 -> setup.ps1, _yonetim -> app, ...).
+﻿# Tests for setup.ps1 (Minecraft Server Panel, v3 rename: kurulum.ps1 -> setup.ps1, _yonetim -> app, ...).
 # Ported from the 2.1 setup tests (2.1 baseline: 298 tests). Every assertion of the original is
 # kept; names (functions, variables, parameters, files, folders, JSON keys, internal values, shortcut / firewall names)
 # follow the v3 rename map and the code as it is now. Extra checks: old parameter names as [Alias()] (decision 7),
@@ -585,7 +585,7 @@ foreach ($ad in @('H MC [Sunucu]', 'H MC [Sunucu')) {
   Kontrol ($o.Donus[0] -eq 'yapılmadı' -and @($o.Uyarilar | Where-Object { $_ -like 'Yönetici izni verilmedi; güvenlik duvarı ayarlanmadı*' }).Count -eq 1) ('H control "' + $ad + '": pre-fix firewall step said "Yönetici izni verilmedi" without asking') ((@($o.Donus) -join ',') + ' / ' + (@($o.Uyarilar) -join ' / '))
 }
 
-# ------------------------------------------------------------------ FW. decision 2: fixed English firewall rule names, group "Bedrock Server Panel"
+# ------------------------------------------------------------------ FW. decision 2: fixed English firewall rule names, group "Minecraft Server Panel"
 function B64([string]$s) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
 $fwAdlar = @('Bedrock Server - local network (UDP 19132, 19133, 7551)', 'Bedrock Server - local network (TCP 19132)', 'Bedrock Server - blocked on public and domain networks',
              'Server Panel (phone access, TCP 19150)', 'Server Panel (blocked on public networks)')
@@ -595,12 +595,12 @@ foreach ($dl in @('tr', 'en')) {
   $fwB = Get-FirewallScript $fwHedefler @() 'C:\yok\sonuc.txt'
   $fwEksik = @($fwAdlar | Where-Object { -not $fwB.Contains("FromBase64String('" + (B64 $_) + "')") })
   $ek = $(if ($dl -eq 'en') { ' (added by Setup.cmd)' } else { ' (Setup.cmd ekledi)' })
-  Kontrol ($FirewallGroup -ceq 'Bedrock Server Panel' -and $fwEksik.Count -eq 0 -and $fwB.Contains("FromBase64String('" + (B64 'Bedrock Server Panel') + "')") -and
-           $fwB.Contains("FromBase64String('" + (B64 ('D2: C:\yok\app\ServerPanel.exe' + $ek)) + "')")) ('FW setup in ' + $dl + ': the elevated script uses the fixed English rule names, group "Bedrock Server Panel", localized description') ($fwEksik -join ', ')
+  Kontrol ($FirewallGroup -ceq 'Minecraft Server Panel' -and $fwEksik.Count -eq 0 -and $fwB.Contains("FromBase64String('" + (B64 'Minecraft Server Panel') + "')") -and
+           $fwB.Contains("FromBase64String('" + (B64 ('D2: C:\yok\app\ServerPanel.exe' + $ek)) + "')")) ('FW setup in ' + $dl + ': the elevated script uses the fixed English rule names, group "Minecraft Server Panel", localized description') ($fwEksik -join ', ')
 }
 $script:SetupLanguage = 'tr'
 $cs = [IO.File]::ReadAllText([IO.Path]::Combine($Calisma0, 'app\src\ServerPanel.cs'), [Text.Encoding]::UTF8)
-Kontrol ($cs.Contains('const string FirewallGroup = "Bedrock Server Panel";') -and $cs.Contains('PsQuote("Server Panel (phone access, TCP " + Port + ")")') -and $cs.Contains('PsQuote("Server Panel (blocked on public networks)")') -and
+Kontrol ($cs.Contains('const string FirewallGroup = "Minecraft Server Panel";') -and $cs.Contains('PsQuote("Server Panel (phone access, TCP " + Port + ")")') -and $cs.Contains('PsQuote("Server Panel (blocked on public networks)")') -and
          $PanelRules[0].Name -ceq 'Server Panel (phone access, TCP 19150)' -and $PanelRules[1].Name -ceq 'Server Panel (blocked on public networks)') 'FW setup.ps1 $PanelRules names and group match ServerPanel.cs (the panel recreates the same rules)'
 
 # ------------------------------------------------------------------ K. ku-r2: install folders whose path contains [ or ]
@@ -810,7 +810,7 @@ Kontrol ((Satir-Rengi $r 'Do not do this on public networks') -eq 'Yellow' -and 
 Sifirla; $script:SetupLanguage = 'en'
 $script:ortakAglar = @($kafe); $script:yanitlar.Enqueue('y')
 $r = Calistir { Invoke-FirewallStep $yeni }
-Kontrol ((Uac-Metni) -eq 'Minecraft server+Panel/17' -and $r.Donus[0] -eq 'ready' -and $r.Yazi.Contains('  - 3 inbound rules for the Minecraft server in the "Bedrock Server Panel" group') -and $r.Yazi.Contains('  - 2 inbound rules for the panel in the') -and $r.Yazi.Contains('setting the network profile to "Private"') -and $script:istemler[-1] -eq '  Press Enter when you are ready') 'L5 en: answer y -> one UAC prompt; explanation in English (group "Bedrock Server Panel")' ((Uac-Metni) + ' || ' + $r.Yazi)
+Kontrol ((Uac-Metni) -eq 'Minecraft server+Panel/17' -and $r.Donus[0] -eq 'ready' -and $r.Yazi.Contains('  - 3 inbound rules for the Minecraft server in the "Minecraft Server Panel" group') -and $r.Yazi.Contains('  - 2 inbound rules for the panel in the') -and $r.Yazi.Contains('setting the network profile to "Private"') -and $script:istemler[-1] -eq '  Press Enter when you are ready') 'L5 en: answer y -> one UAC prompt; explanation in English (group "Minecraft Server Panel")' ((Uac-Metni) + ' || ' + $r.Yazi)
 Kontrol ($r.Yazi.Contains('Minecraft server: firewall rules added.') -and $r.Yazi.Contains('Network profile set to "Private".') -and $r.Yazi -cnotmatch '[çğıöşüÇĞİÖŞÜ]') 'L5 en: results in English'
 Sifirla; $script:SetupLanguage = 'en'
 $script:gdDurum[(Bds $guncel)] = 'equivalent'
@@ -1111,7 +1111,7 @@ $turkce = '[çğıöşüÇĞİÖŞÜ]'
 $yeniKok = [IO.Path]::Combine($Calisma, 'E10 fresh')
 $o = Kur2 @{ H = @{ Kok = $yeniKok; Log = [IO.Path]::Combine($yeniKok, 'yok.txt') }; Dil = 'en'; Secildi = $true; Gd = 'ready'; GdSunucu = $true; Sessiz = $true }
 Kontrol ($o.Yazi -notlike $kurulumHatasi -and $o.Json.Language -ceq 'en' -and $o.Json.ChangePowerPlan -eq $false) 'E10 fresh install in English: Language=en, ChangePowerPlan=false written' ($o.Yazi.Substring([Math]::Max(0, $o.Yazi.Length - 600)))
-Kontrol ($o.Yazi.Contains('=== Bedrock Server Panel 3.0: setup ===') -and $o.Yazi.Contains('[1/8] Install folder') -and $o.Yazi.Contains('A new installation will be made.') -and $o.Yazi.Contains('[8/8] Done') -and $o.Yazi.Contains('Setup complete.') -and (Ozet-Degeri $o.Yazi 'Panel language') -eq 'English' -and $o.Yazi.Contains('Start the server with the "Start Server" shortcut')) 'E10 English banner, steps, summary and hints'
+Kontrol ($o.Yazi.Contains('=== Minecraft Server Panel 3.0: setup ===') -and $o.Yazi.Contains('[1/8] Install folder') -and $o.Yazi.Contains('A new installation will be made.') -and $o.Yazi.Contains('[8/8] Done') -and $o.Yazi.Contains('Setup complete.') -and (Ozet-Degeri $o.Yazi 'Panel language') -eq 'English' -and $o.Yazi.Contains('Start the server with the "Start Server" shortcut')) 'E10 English banner, steps, summary and hints'
 $masaustuYolu = [Environment]::GetFolderPath('Desktop')
 $satirlar = @($o.Yazi -split "`n" | Where-Object { $_ -cmatch $turkce -and -not $_.Contains($masaustuYolu) })
 Kontrol ($satirlar.Count -eq 0) 'E10 no Turkish letters anywhere in the English run' ($satirlar -join ' || ')
@@ -1120,7 +1120,7 @@ Kontrol ($o.DerleArg -ceq '-Language en') 'E10 build.ps1 is called with -Languag
 
 $yeniKok = [IO.Path]::Combine($Calisma, 'E11 taze tr')
 $o = Kur2 @{ H = @{ Kok = $yeniKok; Log = [IO.Path]::Combine($yeniKok, 'yok.txt') }; Dil = 'tr'; Secildi = $false; Gd = 'ready'; GdSunucu = $true; Sessiz = $true }
-Kontrol ($o.Yazi -notlike $kurulumHatasi -and $o.Json.Language -ceq 'tr' -and $o.Json.ChangePowerPlan -eq $false -and $o.Yazi.Contains('=== Bedrock Server Panel 3.0 (Sunucu Paneli): kurulum ===') -and $o.Yazi.Contains('Kurulum tamamlandı.') -and (Ozet-Degeri $o.Yazi 'Panel dili') -eq 'Türkçe' -and (Ozet-Degeri $o.Yazi 'Kısayollar') -eq 'masaüstünde: Sunucu Paneli, Sunucuyu Başlat, Sunucuyu Kapat') 'E11 fresh silent install in Turkish: Language=tr, ChangePowerPlan=false, Turkish output'
+Kontrol ($o.Yazi -notlike $kurulumHatasi -and $o.Json.Language -ceq 'tr' -and $o.Json.ChangePowerPlan -eq $false -and $o.Yazi.Contains('=== Minecraft Server Panel 3.0 (Sunucu Paneli): kurulum ===') -and $o.Yazi.Contains('Kurulum tamamlandı.') -and (Ozet-Degeri $o.Yazi 'Panel dili') -eq 'Türkçe' -and (Ozet-Degeri $o.Yazi 'Kısayollar') -eq 'masaüstünde: Sunucu Paneli, Sunucuyu Başlat, Sunucuyu Kapat') 'E11 fresh silent install in Turkish: Language=tr, ChangePowerPlan=false, Turkish output'
 Kontrol ($o.DerleArg -ceq '-Language tr') 'E11 build.ps1 is called with -Language tr' ([string]$o.DerleArg)
 
 $h = Sahte-Kurulum 'E12 eski 2.0' $false
@@ -1236,21 +1236,21 @@ function Surec([string[]]$a) {
 }
 $kosebent = [IO.Path]::Combine($PK, 'MC [x]')
 $o = Surec @('-Language', 'en', '-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts', '-Folder', $kosebent)
-Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('=== Bedrock Server Panel 3.0: setup ===') -and $o.Yazi.Contains('[1/8] Install folder') -and $o.Yazi.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Yazi.Contains('[2/8]') -and -not [IO.Directory]::Exists($kosebent)) 'P1 setup.ps1 -Language en: English run, refused in step 1, exit 1, nothing created' $o.Yazi
+Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('=== Minecraft Server Panel 3.0: setup ===') -and $o.Yazi.Contains('[1/8] Install folder') -and $o.Yazi.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Yazi.Contains('[2/8]') -and -not [IO.Directory]::Exists($kosebent)) 'P1 setup.ps1 -Language en: English run, refused in step 1, exit 1, nothing created' $o.Yazi
 $o = Surec @('-Language', 'tr', '-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts', '-Folder', $kosebent)
-Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('Bedrock Server Panel 3.0 (Sunucu Paneli)') -and $o.Yazi.Contains('[1/8] Kurulum klas') -and $o.Yazi.Contains('HATA: Klas') -and -not $o.Yazi.Contains('[2/8]')) 'P2 setup.ps1 -Language tr: Turkish run, refused in step 1' $o.Yazi
+Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('Minecraft Server Panel 3.0 (Sunucu Paneli)') -and $o.Yazi.Contains('[1/8] Kurulum klas') -and $o.Yazi.Contains('HATA: Klas') -and -not $o.Yazi.Contains('[2/8]')) 'P2 setup.ps1 -Language tr: Turkish run, refused in step 1' $o.Yazi
 $o = Surec @('-Language', 'de', '-Silent', '-Folder', $kosebent)
 Kontrol ($o.Kod -ne 0 -and $o.Yazi -match 'Language' -and -not $o.Yazi.Contains('[1/8]')) 'P3 -Language de is rejected before anything runs' $o.Yazi
 $script:uiHata = $false
 $beklenen = 'tr'; try { if ([string](Microsoft.PowerShell.Utility\Get-UICulture).TwoLetterISOLanguageName -ine 'tr') { $beklenen = 'en' } } catch { $beklenen = 'en' }
 $o = Surec @('-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts', '-Folder', $kosebent)
-$banner = if ($beklenen -eq 'en') { '=== Bedrock Server Panel 3.0: setup ===' } else { '(Sunucu Paneli): kurulum ===' }
+$banner = if ($beklenen -eq 'en') { '=== Minecraft Server Panel 3.0: setup ===' } else { '(Sunucu Paneli): kurulum ===' }
 Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains($banner) -and -not $o.Yazi.Contains('Setup language')) ('P4 -Silent without -Language: no question, Windows display language used (' + $beklenen + ')') $o.Yazi
 # Decision 7: the same runs with the 2.x parameter names (the original P1-P4 used exactly these).
 $o = Surec @('-Dil', 'en', '-Sessiz', '-SunucuIndirme', '-GuvenlikDuvariAtla', '-KisayolAtla', '-Klasor', $kosebent)
-Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('=== Bedrock Server Panel 3.0: setup ===') -and $o.Yazi.Contains('[1/8] Install folder') -and $o.Yazi.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Yazi.Contains('[2/8]') -and -not $o.Yazi.Contains('Setup language') -and -not [IO.Directory]::Exists($kosebent)) 'P5 aliases -Dil en -Sessiz -SunucuIndirme -GuvenlikDuvariAtla -KisayolAtla -Klasor: same as P1' $o.Yazi
+Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('=== Minecraft Server Panel 3.0: setup ===') -and $o.Yazi.Contains('[1/8] Install folder') -and $o.Yazi.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Yazi.Contains('[2/8]') -and -not $o.Yazi.Contains('Setup language') -and -not [IO.Directory]::Exists($kosebent)) 'P5 aliases -Dil en -Sessiz -SunucuIndirme -GuvenlikDuvariAtla -KisayolAtla -Klasor: same as P1' $o.Yazi
 $o = Surec @('-Dil', 'tr', '-Sessiz', '-SunucuIndirme', '-GuvenlikDuvariAtla', '-KisayolAtla', '-Klasor', $kosebent)
-Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('Bedrock Server Panel 3.0 (Sunucu Paneli)') -and $o.Yazi.Contains('[1/8] Kurulum klas') -and $o.Yazi.Contains('HATA: Klas') -and -not $o.Yazi.Contains('[2/8]')) 'P6 aliases with -Dil tr: same as P2' $o.Yazi
+Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains('Minecraft Server Panel 3.0 (Sunucu Paneli)') -and $o.Yazi.Contains('[1/8] Kurulum klas') -and $o.Yazi.Contains('HATA: Klas') -and -not $o.Yazi.Contains('[2/8]')) 'P6 aliases with -Dil tr: same as P2' $o.Yazi
 $o = Surec @('-Dil', 'de', '-Sessiz', '-Klasor', $kosebent)
 Kontrol ($o.Kod -ne 0 -and $o.Yazi -match 'Dil|Language' -and -not $o.Yazi.Contains('[1/8]')) 'P7 alias -Dil de is rejected by the same ValidateSet before anything runs' $o.Yazi
 $o = Surec @('-Sessiz', '-SunucuIndirme', '-GuvenlikDuvariAtla', '-KisayolAtla', '-EulaKabul', '-Klasor', $kosebent)
@@ -1262,9 +1262,9 @@ Kontrol ($o.Kod -eq 1 -and $o.Yazi.Contains($banner) -and -not $o.Yazi.Contains(
 # of every Write-Host line, the prompts, the warnings and the return values must be identical in Turkish. The OLD lines
 # get exactly these renames before the comparison (and nothing else):
 $QRenames = @(
-  @('(?<=^H\[Green\]=== Bedrock Server Panel )2\.1(?= \(Sunucu Paneli\): kurulum ===$)', '3.0'),  # version in the banner (3.0)
-  @('MCSunucuPaneli', 'BedrockServerPanel'),            # %LOCALAPPDATA% folder
-  @('Minecraft Sunucu Paneli', 'Bedrock Server Panel'), # firewall rule group (decision 2)
+  @('(?<=^H\[Green\]=== )Bedrock Server Panel 2\.1(?= \(Sunucu Paneli\): kurulum ===$)', 'Minecraft Server Panel 3.0'),  # product name and version in the banner
+  @('MCSunucuPaneli', 'MinecraftServerPanel'),            # %LOCALAPPDATA% folder
+  @('Minecraft Sunucu Paneli', 'Minecraft Server Panel'), # firewall rule group (decision 2)
   @('SunucuPaneli', 'ServerPanel'),                     # panel exe / process name
   @('_yonetim', 'app'),
   @('Kurulum\.cmd', 'Setup.cmd'), @('kurulum\.ps1', 'setup.ps1'), @('guncelle\.ps1', 'update.ps1'), @('derle\.ps1', 'build.ps1'),
@@ -1452,7 +1452,7 @@ foreach ($ref in @(@{ Betik = $V21Betik; Ad = '2.1'; On = 'Q'; Suzgec = $null },
       $yeniSatirlar = @($yeniO.Satirlar | Where-Object { $_ -match $ref.Suzgec })
       $beklenenEk = 4
       if ($q.Ad -like '*declined*') { $beklenenEk = 1 }
-      Kontrol ($yeniSatirlar.Count -eq $beklenenEk -and $yeniSatirlar[0] -match 'Bedrock Server Panel 3\.0 \(Sunucu Paneli\): kurulum') ($on + ' Invoke-Setup ' + $q.Ad + ': only the expected new lines vs 2.0 (' + $beklenenEk + ')') ($yeniSatirlar -join ' || ')
+      Kontrol ($yeniSatirlar.Count -eq $beklenenEk -and $yeniSatirlar[0] -match 'Minecraft Server Panel 3\.0 \(Sunucu Paneli\): kurulum') ($on + ' Invoke-Setup ' + $q.Ad + ': only the expected new lines vs 2.0 (' + $beklenenEk + ')') ($yeniSatirlar -join ' || ')
     }
     Probe-Bitsin $eskiH; Probe-Bitsin $yeniH
   }
@@ -1462,18 +1462,18 @@ Write-Host ('INFO  Q renames actually applied to old lines: ' + ((@($script:qKul
 # ------------------------------------------------------------------ R. READMEs and Setup.cmd (contract G, H, F)
 $en = [IO.File]::ReadAllText($BeniEn, [Text.Encoding]::UTF8)
 $tr = [IO.File]::ReadAllText($Beni, [Text.Encoding]::UTF8)
-Kontrol ($en.StartsWith("# Bedrock Server Panel`r`n`r`n**English** | [Türkçe](README.tr.md)`r`n")) 'R README.md is English, titled Bedrock Server Panel, links to README.tr.md at the top'
-Kontrol ($tr.StartsWith("# Bedrock Server Panel (Sunucu Paneli)`r`n`r`n[English](README.md) | **Türkçe**`r`n")) 'R README.tr.md is Turkish and links to README.md at the top'
+Kontrol ($en.StartsWith("# Minecraft Server Panel`r`n`r`n**English** | [Türkçe](README.tr.md)`r`n")) 'R README.md is English, titled Minecraft Server Panel, links to README.tr.md at the top'
+Kontrol ($tr.StartsWith("# Minecraft Server Panel (Sunucu Paneli)`r`n`r`n[English](README.md) | **Türkçe**`r`n")) 'R README.tr.md is Turkish and links to README.md at the top'
 $appVeriAdi = [regex]::Match([IO.File]::ReadAllText($Ortak, [Text.Encoding]::UTF8), "Combine\(\`$LocalAppData, '([^']+)', 'playit'\)").Groups[1].Value
-foreach ($p in @(@{ N = 'README.md'; T = $en; U = 'https://github.com/<user-name>/bedrock-server-panel'; G = 'High Performance'; L = 'Language (Dil)'; S = 'Start Server' },
-                 @{ N = 'README.tr.md'; T = $tr; U = 'https://github.com/<kullanıcı-adı>/bedrock-server-panel'; G = 'Yüksek Performans'; L = 'Dil'; S = 'Sunucuyu Başlat' })) {
+foreach ($p in @(@{ N = 'README.md'; T = $en; U = 'https://github.com/<user-name>/minecraft-server-panel'; G = 'High Performance'; L = 'Language (Dil)'; S = 'Start Server' },
+                 @{ N = 'README.tr.md'; T = $tr; U = 'https://github.com/<kullanıcı-adı>/minecraft-server-panel'; G = 'Yüksek Performans'; L = 'Dil'; S = 'Sunucuyu Başlat' })) {
   Kontrol ($p.T.Contains($p.U) -and $p.T.Contains($p.U + '.git')) ('R ' + $p.N + ': download/clone with a placeholder user name')
   Kontrol ($p.T.Contains('`-Language') -and $p.T.Contains('`-Dil`') -and $p.T.Contains($p.G) -and $p.T.Contains('**' + $p.L + ':**') -and $p.T.Contains('GucPlaniDegistir') -eq $false -and $p.T.Contains('ChangePowerPlan') -eq $false) ('R ' + $p.N + ': describes the language choice, -Language (and the 2.x name -Dil) and the power-plan option, no internal key')
   Kontrol ($p.T.Contains('**Server Panel**') -and $p.T.Contains('**Sunucu Paneli**') -and $p.T.Contains($p.S)) ('R ' + $p.N + ': names the shortcuts of both languages')
   Kontrol ($p.T -notmatch ('(?i)' + $(if ([Environment]::UserName.Length -ge 3) { [regex]::Escape([Environment]::UserName) + '|' }) + 'yusuf|C:\\Users\\|@gmail|github\.com/(?!<)')) ('R ' + $p.N + ': no personal data, no real GitHub user')
   $rb = [IO.File]::ReadAllBytes([IO.Path]::Combine([IO.Path]::GetDirectoryName($Beni), $p.N))
   Kontrol (-not ($rb[0] -eq 0xEF -and $rb[1] -eq 0xBB) -and -not [regex]::IsMatch($p.T, '[^\r]\n')) ('R ' + $p.N + ': no BOM, CRLF')
-  Kontrol ($p.T.Contains("Remove-NetFirewallRule -Group '" + $FirewallGroup + "'") -and $FirewallGroup -ceq 'Bedrock Server Panel' -and $appVeriAdi -ceq 'BedrockServerPanel' -and $p.T.Contains('%LOCALAPPDATA%\' + $appVeriAdi)) ('R ' + $p.N + ': internal names (firewall group, data folder) match the code (Bedrock Server Panel, BedrockServerPanel)')
+  Kontrol ($p.T.Contains("Remove-NetFirewallRule -Group '" + $FirewallGroup + "'") -and $FirewallGroup -ceq 'Minecraft Server Panel' -and $appVeriAdi -ceq 'MinecraftServerPanel' -and $p.T.Contains('%LOCALAPPDATA%\' + $appVeriAdi)) ('R ' + $p.N + ': internal names (firewall group, data folder) match the code (Minecraft Server Panel, MinecraftServerPanel)')
   Kontrol ($p.T -notmatch 'Kurulum\.cmd|kurulum\.ps1|_yonetim|SunucuPaneli\.exe|guncelle\.ps1|yonetim-ayarlari|MCSunucuPaneli|Minecraft Sunucu Paneli') ('R ' + $p.N + ': no 2.x file / folder / group names left') (@([regex]::Matches($p.T, 'Kurulum\.cmd|kurulum\.ps1|_yonetim|SunucuPaneli\.exe|guncelle\.ps1|yonetim-ayarlari|MCSunucuPaneli|Minecraft Sunucu Paneli') | ForEach-Object { $_.Value } | Sort-Object -Unique) -join ', ')
 }
 Kontrol (($en -replace '\s+', ' ').Contains('the power plan option stays **on**') -and ($tr -replace '\s+', ' ').Contains('güç planı ayarı **açık** kalır')) 'R both READMEs: updating a pre-2.1 install keeps the power-plan option on'
@@ -1493,10 +1493,10 @@ $cmdBayt = [IO.File]::ReadAllBytes($CmdYolu)
 $cmdMetin = [Text.Encoding]::ASCII.GetString($cmdBayt)
 Kontrol (@($cmdBayt | Where-Object { $_ -gt 127 }).Count -eq 0 -and -not [regex]::IsMatch($cmdMetin, '[^\r]\n') -and $cmdMetin.Contains('Kurulum tamamlanamadi, hata kodu: %EXIT_CODE%') -and $cmdMetin.Contains('Setup did not complete, error code: %EXIT_CODE%') -and $cmdMetin.Contains('First right-click the ZIP file') -and $cmdMetin.Contains('-File "%~dp0setup.ps1" %*')) 'R Setup.cmd: ASCII only, CRLF, messages in both languages, same launch line (setup.ps1)'
 $kod = [IO.File]::ReadAllText($Betik, [Text.Encoding]::UTF8)
-Kontrol ($kod.Contains("[ValidateSet('tr', 'en')]") -and $kod.Contains("[Alias('Dil')]") -and $kod.Contains('$ProductName          = ''Bedrock Server Panel''') -and $kod.Contains('$Version              = ''''') -and $kod.Contains('[IO.Path]::Combine($SourceDir, ''VERSION'')') -and $Version -ceq '3.0') 'R setup.ps1: -Language tr|en parameter (alias -Dil), product name and version 3.0 (X.Y of app\VERSION)'
+Kontrol ($kod.Contains("[ValidateSet('tr', 'en')]") -and $kod.Contains("[Alias('Dil')]") -and $kod.Contains('$ProductName          = ''Minecraft Server Panel''') -and $kod.Contains('$Version              = ''''') -and $kod.Contains('[IO.Path]::Combine($SourceDir, ''VERSION'')') -and $Version -ceq '3.0') 'R setup.ps1: -Language tr|en parameter (alias -Dil), product name and version 3.0 (X.Y of app\VERSION)'
 $tumKod = [IO.File]::ReadAllText($Ortak, [Text.Encoding]::UTF8)
 $pa = [regex]::Match($tumKod, '\$PlayitProgramName\s*=\s*''([^'']*)''').Groups[1].Value
-Kontrol ($pa -eq 'Bedrock Server Panel 3.0' -and $pa.Length -le 30 -and $pa -notmatch '[^\x20-\x7E]') 'R common.ps1 (other group) $PlayitProgramName is "Bedrock Server Panel 3.0" (ASCII, <= 30)' $pa
+Kontrol ($pa -eq 'Minecraft Server Panel 3.0' -and $pa.Length -le 30 -and $pa -notmatch '[^\x20-\x7E]') 'R common.ps1 (other group) $PlayitProgramName is "Minecraft Server Panel 3.0" (ASCII, <= 30)' $pa
 
 # ------------------------------------------------------------------ cleanup: every probe started here has exited
 Set-Location -LiteralPath $S

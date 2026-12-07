@@ -7,9 +7,9 @@
 $ortakYol = Join-Path $sahteYon 'common.ps1'
 $m = [IO.File]::ReadAllText($ortakYol, [Text.Encoding]::UTF8)
 $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 10)
-foreach ($name in 'BedrockServerPanel.Host', 'BedrockServerPanel.Update', 'BedrockServerPanel.Restore', 'BedrockServerPanel.Panel') {
+foreach ($name in 'MinecraftServerPanel.Host', 'MinecraftServerPanel.Update', 'MinecraftServerPanel.Restore', 'MinecraftServerPanel.Panel') {
   if (-not $m.Contains("'Local\" + $name + "'")) { throw ('mutex name not found: ' + $name) }
-  $m = $m.Replace("'Local\" + $name + "'", "'Local\BSP-Test-" + $name + '-' + $suffix + "'")
+  $m = $m.Replace("'Local\" + $name + "'", "'Local\MSP-Test-" + $name + '-' + $suffix + "'")
 }
 [IO.File]::WriteAllText($ortakYol, $m, (New-Object Text.UTF8Encoding($true)))
 $gYol = Join-Path $sahteYon 'update.ps1'
@@ -19,7 +19,7 @@ if (-not $gm.Contains($gAnkor)) { throw 'update URL anchor not found' }
 [IO.File]::WriteAllText($gYol, $gm.Replace($gAnkor, "`$VersionsUrl = 'http://127.0.0.1:$kapaliPort/yok'"), (New-Object Text.UTF8Encoding($true)))
 
 . (Join-Path $sahteYon 'internet.ps1')
-Kontrol ($RootDir -eq $sahteKok -and $HostMutexName -like 'Local\BSP-Test-*') 'scratch copy with test mutex names'
+Kontrol ($RootDir -eq $sahteKok -and $HostMutexName -like 'Local\MSP-Test-*') 'scratch copy with test mutex names'
 $utf8 = New-Object Text.UTF8Encoding($false)
 function Ayar-Dosyasi([string]$json) { [IO.File]::WriteAllText($ManagementSettingsFile, $json, $utf8); $script:LanguageCache = $null }
 function Ayar-Sil { Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue; $script:LanguageCache = $null }
@@ -91,7 +91,7 @@ Kontrol ((Get-ManagementSettings).WelcomeText -ceq 'Selam {ad}, {sayi} kisi') 'o
 Kontrol ((Get-ManagementSettings).Language -ceq 'en' -and (Get-ManagementSettings -Strict).Language -ceq 'en') 'Dil read (also -Kesin)'
 
 # ---- names (contract G) ----
-Kontrol ($PlayitProgramName -ceq 'Bedrock Server Panel 3.0' -and $PlayitProgramName.Length -le 30 -and $PlayitProgramName -cmatch '^[ -~]+$') 'playit program name: ASCII, <= 30'
+Kontrol ($PlayitProgramName -ceq 'Minecraft Server Panel 3.0' -and $PlayitProgramName.Length -le 30 -and $PlayitProgramName -cmatch '^[ -~]+$') 'playit program name: ASCII, <= 30'
 Ayar-Dosyasi '{"Language":"en"}'
 Kontrol ((Get-PowerPlanName '381b4222-f694-41f0-9685-ff5bb260df2e') -ceq 'Balanced' -and (Get-PowerPlanName '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') -ceq 'High performance' -and (Get-PowerPlanName 'x') -ceq 'x') 'Plan-Adi in English'
 Ayar-Sil

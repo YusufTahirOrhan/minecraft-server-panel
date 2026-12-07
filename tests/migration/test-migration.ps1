@@ -55,7 +55,7 @@ function Get-Listing([string]$dir, [string]$filter, [bool]$recurse) {
 function Get-LiveState {
   [ordered]@{
     'LOCALAPPDATA\MCSunucuPaneli (recursive listing)' = (Get-Listing ([IO.Path]::Combine($RealLad, 'MCSunucuPaneli')) '*' $true)
-    'LOCALAPPDATA\BedrockServerPanel'                 = (Get-Listing ([IO.Path]::Combine($RealLad, 'BedrockServerPanel')) '*' $true)
+    'LOCALAPPDATA\MinecraftServerPanel'                 = (Get-Listing ([IO.Path]::Combine($RealLad, 'MinecraftServerPanel')) '*' $true)
     'C:\mcserver (top level)'                         = (Get-Listing 'C:\mcserver' '*' $false)
     'C:\mcserver\_yonetim (top level)'                = (Get-Listing 'C:\mcserver\_yonetim' '*' $false)
     'Desktop *.lnk'                                   = (Get-Listing ([Environment]::GetFolderPath('Desktop')) '*.lnk' $false)
@@ -387,15 +387,15 @@ function Map-Lad([string]$rel) {
   $p = $rel.Split('\')
   if ($p[0] -cne 'MCSunucuPaneli') { return $rel }
   $rest = $rel.Substring(15)
-  if ($rest -ceq 'playit\internet.json') { return 'BedrockServerPanel\migration-v2\internet.json' }
-  if ($rest -ceq 'playit\kurulum.json') { return 'BedrockServerPanel\migration-v2\kurulum.json' }
-  if ($rest -ceq 'playit\iptal') { return 'BedrockServerPanel\playit\cancel' }
-  if ($rest.StartsWith('playit\loglar\')) { return ('BedrockServerPanel\playit\logs\' + $rest.Substring(14)) }
-  return ('BedrockServerPanel\' + $rest)
+  if ($rest -ceq 'playit\internet.json') { return 'MinecraftServerPanel\migration-v2\internet.json' }
+  if ($rest -ceq 'playit\kurulum.json') { return 'MinecraftServerPanel\migration-v2\kurulum.json' }
+  if ($rest -ceq 'playit\iptal') { return 'MinecraftServerPanel\playit\cancel' }
+  if ($rest.StartsWith('playit\loglar\')) { return ('MinecraftServerPanel\playit\logs\' + $rest.Substring(14)) }
+  return ('MinecraftServerPanel\' + $rest)
 }
 $NewRootFiles = @('app\management-settings.json', 'app\status.json', 'app\last-shutdown.json', 'app\players.json', 'app\positions.json',
                   'app\world-settings.json', 'app\versions.json', 'app\update.json', 'app\migration\journal.json')
-$NewLadFiles = @('BedrockServerPanel\playit\internet.json', 'BedrockServerPanel\playit\setup.json')
+$NewLadFiles = @('MinecraftServerPanel\playit\internet.json', 'MinecraftServerPanel\playit\setup.json')
 # Every file of the 2.x state is at its mapped place with the same bytes; nothing else exists (apart from $NewRootFiles,
 # $NewLadFiles and, if given, files matching $extra). Returns '' or the differences.
 function Test-Mapped($before, $after, [string]$extra) {
@@ -443,12 +443,12 @@ function Test-Converted($inst, [string]$prefix, [bool]$phone = $true, [string]$l
   Kontrol ((Canon (Read-Json ([IO.Path]::Combine($app, 'versions.json')))) -ceq '{"history":[{"firstSeen":"2026-11-01","type":"stable","version":"1.21.0.1"},{"firstSeen":"2026-11-15","type":"preview","version":"1.21.10.20"}],"lastCheck":"2026-12-01T09:00:00","preview":"1.21.10.20","stable":"1.21.0.1"}') ($prefix + ': versions.json converted (type values stable/preview)')
   Kontrol ((Canon (Read-Json ([IO.Path]::Combine($app, 'update.json')))) -ceq '{"End":"2026-11-30T08:03:00","Message":"Sunucu güncellendi.","New":"1.21.0.1","Old":"1.20.0.1","Percent":100,"Pid":4242,"Stage":"Bitti","Start":"2026-11-30T08:00:00","Status":"done"}') ($prefix + ': update.json converted (Status done)')
   Kontrol (-not [IO.File]::Exists([IO.Path]::Combine($app, 'sessions.json')) -and [IO.File]::Exists([IO.Path]::Combine($app, 'migration\v2-data\oturumlar.json'))) ($prefix + ': oturumlar.json not migrated (kept in v2-data), no sessions.json')
-  $pl = [IO.Path]::Combine($inst.Lad, 'BedrockServerPanel\playit')
+  $pl = [IO.Path]::Combine($inst.Lad, 'MinecraftServerPanel\playit')
   if ([IO.Directory]::Exists($pl)) {
     Kontrol ((Canon (Read-Json ([IO.Path]::Combine($pl, 'internet.json')))) -ceq '{"AgentId":"agent-1","Bilinmeyen":"kalsın","LastAddress":"ornek.joinmc.link:12345","LastAddressTime":"2026-12-01T10:00:00","LastAttempt":"2026-12-01T09:00:00","Rejected":false,"RejectionMessage":null,"TunnelId":"tun-1","WebsiteRequired":false}') ($prefix + ': LOCALAPPDATA internet.json converted in place')
     Kontrol ((Canon (Read-Json ([IO.Path]::Combine($pl, 'setup.json')))) -ceq '{"ClaimUrl":"https://playit.gg/claim/abc","Message":"Hazır.","Operation":"link","Pid":123,"Stage":"done","Step":"Bağlandı","Time":"2026-12-01T10:00:00"}' -and -not [IO.File]::Exists([IO.Path]::Combine($pl, 'kurulum.json'))) ($prefix + ': LOCALAPPDATA kurulum.json -> setup.json (Operation link, Stage done)')
     Kontrol ([IO.File]::ReadAllText([IO.Path]::Combine($pl, 'playit.toml')) -ceq $Toml -and [IO.File]::Exists([IO.Path]::Combine($pl, 'cancel')) -and -not [IO.File]::Exists([IO.Path]::Combine($pl, 'iptal')) -and [IO.File]::Exists([IO.Path]::Combine($pl, 'logs\playitd.log')) -and -not [IO.Directory]::Exists([IO.Path]::Combine($pl, 'loglar'))) ($prefix + ': playit.toml byte-identical; iptal -> cancel, loglar -> logs')
-    Kontrol (-not [IO.Directory]::Exists([IO.Path]::Combine($inst.Lad, 'MCSunucuPaneli'))) ($prefix + ': %LOCALAPPDATA%\MCSunucuPaneli moved to BedrockServerPanel')
+    Kontrol (-not [IO.Directory]::Exists([IO.Path]::Combine($inst.Lad, 'MCSunucuPaneli'))) ($prefix + ': %LOCALAPPDATA%\MCSunucuPaneli moved to MinecraftServerPanel')
   }
   $left = New-Object System.Collections.Generic.List[string]
   foreach ($f in @('management-settings.json', 'status.json', 'last-shutdown.json', 'players.json', 'positions.json', 'world-settings.json', 'versions.json', 'update.json')) {
@@ -522,8 +522,8 @@ $lnkS = Read-Lnk ([IO.Path]::Combine($b.Desktop, 'Sunucuyu Başlat.lnk'))
 $lnkK = Read-Lnk ([IO.Path]::Combine($b.Desktop, 'Sunucuyu Kapat.lnk'))
 Kontrol ($lnk.Target -eq [IO.Path]::Combine($b.Root, 'app\ServerPanel.exe') -and $lnkS.Arg -like ('*-File "' + [IO.Path]::Combine($b.Root, 'app\start.ps1') + '"') -and $lnkK.Arg -like ('*-File "' + [IO.Path]::Combine($b.Root, 'app\stop.ps1') + '"')) 'B desktop shortcuts that pointed to _yonetim now point to app\ServerPanel.exe, start.ps1, stop.ps1' ($lnk.Target + ' / ' + $lnkS.Arg + ' / ' + $lnkK.Arg)
 Kontrol (@($afterB.Desktop.Keys).Count -eq 4 -and $afterB.Desktop['Başka program.lnk'] -ceq $descBefore) 'B no duplicate shortcuts; an unrelated shortcut is untouched' ((@($afterB.Desktop.Keys)) -join ', ')
-$st = Read-Lnk ([IO.Path]::Combine($b.Startup, 'Bedrock Server Panel (phone).lnk'))
-Kontrol ($st.Target -eq [IO.Path]::Combine($b.Root, 'app\ServerPanel.exe') -and $st.Arg -ceq '--no-browser' -and -not [IO.File]::Exists([IO.Path]::Combine($b.Startup, 'Sunucu Paneli (telefon).lnk')) -and $o.Yazi -like '*Windows açılış kısayolu yenisiyle değiştirildi: Bedrock Server Panel (phone).lnk*') 'B Startup shortcut replaced (phone access on): ServerPanel.exe --no-browser' ($st.Target + ' ' + $st.Arg)
+$st = Read-Lnk ([IO.Path]::Combine($b.Startup, 'Minecraft Server Panel (phone).lnk'))
+Kontrol ($st.Target -eq [IO.Path]::Combine($b.Root, 'app\ServerPanel.exe') -and $st.Arg -ceq '--no-browser' -and -not [IO.File]::Exists([IO.Path]::Combine($b.Startup, 'Sunucu Paneli (telefon).lnk')) -and $o.Yazi -like '*Windows açılış kısayolu yenisiyle değiştirildi: Minecraft Server Panel (phone).lnk*') 'B Startup shortcut replaced (phone access on): ServerPanel.exe --no-browser' ($st.Target + ' ' + $st.Arg)
 Kontrol ($script:panelStarts.Count -eq 1 -and $script:panelStarts[0] -ceq ([IO.Path]::Combine($b.Root, 'app\ServerPanel.exe') + '|--no-browser')) 'B phone access on, "h" to opening the panel: started in the background' ($script:panelStarts -join ' | ')
 # second setup run: no migration again, data unchanged
 $stB = Get-State $b
@@ -548,7 +548,7 @@ Kontrol ($ms['PhoneAccess'] -eq $false -and $ms['PinHash'] -ceq $Pin -and $ms['L
 Kontrol (@($script:warnings | Where-Object { $_ -like 'Yönetici izni verilmediği için telefondan erişim kapatıldı*PIN aynı kalır.' }).Count -eq 1 -and @($script:warnings | Where-Object { $_ -like 'Yönetici izni verilmedi; güvenlik duvarı ayarlanmadı*' }).Count -eq 1) 'C warnings: firewall not set up, phone access turned off (with the reason)' ($script:warnings -join ' | ')
 Kontrol ($script:fwRules.Count -eq 12 -and $o.Yazi -match 'Güvenlik duvarı +: \n?yapılmadı') 'C nothing changed in the firewall; summary says "yapılmadı"' ([string]$script:fwRules.Count)
 Kontrol (@($script:warnings | Where-Object { $_ -ceq 'Güvenlik duvarında sunucu için izin kuralı yok: yerel ağdaki (LAN) oyuncular, kurulum güvenlik duvarı adımıyla yeniden çalıştırılana (ve Windows izin penceresinde "Evet" denene) kadar sunucuya bağlanamaz.' }).Count -eq 1) 'C UAC declined: clear warning that LAN players cannot connect until setup is run again with the firewall step' ($script:warnings -join ' | ')
-Kontrol (-not [IO.File]::Exists([IO.Path]::Combine($c.Startup, 'Bedrock Server Panel (phone).lnk')) -and -not [IO.File]::Exists([IO.Path]::Combine($c.Startup, 'Sunucu Paneli (telefon).lnk')) -and $script:panelStarts.Count -eq 0) 'C old Startup shortcut removed, no new one (phone access off); panel not started in the background'
+Kontrol (-not [IO.File]::Exists([IO.Path]::Combine($c.Startup, 'Minecraft Server Panel (phone).lnk')) -and -not [IO.File]::Exists([IO.Path]::Combine($c.Startup, 'Sunucu Paneli (telefon).lnk')) -and $script:panelStarts.Count -eq 0) 'C old Startup shortcut removed, no new one (phone access off); panel not started in the background'
 Test-Converted $c 'C' $false 'tr' $true
 # -SkipFirewall on the migrated install: the same LAN warning (English), unless suitable rules already exist (read-only check)
 Reset-Run $false 'en'; $script:SkipFirewall = $true
@@ -688,7 +688,7 @@ $pl0 = New-MigrationPlan $ii.Root
 for ($k = 0; $k -lt $pl0.Ops.Count; $k++) {
   if ($pl0.Ops[$k]['Secret'] -and $secretK -lt 0) { $secretK = $k }
   if ($pl0.Ops[$k]['Op'] -eq 'write' -and $writeK -lt 0) { $writeK = $k }
-  if ($pl0.Ops[$k]['Op'] -eq 'move' -and [string]$pl0.Ops[$k]['From'] -like '*BedrockServerPanel\playit\internet.json') { $ladWriteK = $k }
+  if ($pl0.Ops[$k]['Op'] -eq 'move' -and [string]$pl0.Ops[$k]['From'] -like '*MinecraftServerPanel\playit\internet.json') { $ladWriteK = $k }
 }
 Kontrol ($secretK -gt 0 -and $writeK -gt 0 -and $ladWriteK -gt 0) ('I plan has a secret (LOCALAPPDATA) move at ' + $secretK + ', a write at ' + $writeK + ', the in-place internet.json step at ' + $ladWriteK)
 $points = @(@(0, 'before'), @(0, 'after'), @(1, 'after'), @(2, 'before'), @(2, 'after'), @([int]($nI / 2), 'after'), @($writeK, 'before'), @($writeK, 'after'), @($secretK, 'before'), @($secretK, 'after'), @($ladWriteK, 'before'), @($ladWriteK, 'after'), @(($nI - 1), 'before'), @(($nI - 1), 'after'))
@@ -786,7 +786,7 @@ $initial = @(
   @{ Group = ''; Program = 'D:\baska\bedrock_server.exe'; Name = 'başka kurulum grupsuz' },
   @{ Group = ''; Program = ($froot + '2\bedrock_server.exe'); Name = 'önek tuzağı grupsuz' },
   @{ Group = ''; Program = ($froot + '\_yonetim\baska.exe'); Name = 'başka program grupsuz' },
-  @{ Group = 'Bedrock Server Panel'; Program = ($froot + '\bedrock\bedrock_server.exe'); Name = 'old v3 rule' },
+  @{ Group = 'Minecraft Server Panel'; Program = ($froot + '\bedrock\bedrock_server.exe'); Name = 'old v3 rule' },
   @{ Group = 'Başka'; Program = ($froot + '\bedrock_server.exe'); Name = 'kullanıcı kuralı (eski yol)' },
   @{ Group = 'Başka'; Program = ($froot + '\bedrock\bedrock_server.exe'); Name = 'kullanıcı kuralı (yeni yol)' })
 [IO.File]::WriteAllText($fstate, $Ser.Serialize($initial), $u8)
@@ -830,18 +830,18 @@ $ungroupedLeft = @($rules | Where-Object { $_['Group'] -ceq '' } | ForEach-Objec
 Kontrol (($ungroupedLeft -join '|') -ceq 'başka kurulum grupsuz|önek tuzağı grupsuz|başka program grupsuz') 'F elevated script: the ungrouped early-2.x server rules of this install are deleted (any case); ungrouped rules of other paths/programs kept' ($ungroupedLeft -join '|')
 $oldPathLeft = @($rules | Where-Object { [string]::Equals([string]$_['Program'], ($froot + '\bedrock_server.exe'), [StringComparison]::OrdinalIgnoreCase) -or [string]::Equals([string]$_['Program'], ($froot + '\_yonetim\SunucuPaneli.exe'), [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_['Name'] })
 Kontrol ($oldPathLeft.Count -eq 0) 'F elevated script: no rule (any group) is left for <root>\bedrock_server.exe or <root>\_yonetim\SunucuPaneli.exe' ($oldPathLeft -join '|')
-$newServer = @($rules | Where-Object { $_['Group'] -ceq 'Bedrock Server Panel' -and $_['Program'] -ceq ($froot + '\bedrock\bedrock_server.exe') })
+$newServer = @($rules | Where-Object { $_['Group'] -ceq 'Minecraft Server Panel' -and $_['Program'] -ceq ($froot + '\bedrock\bedrock_server.exe') })
 $sumNew = (@($newServer | ForEach-Object { $_['Action'] + ' ' + (@($_['Profile']) -join ',') + ' ' + $_['Protocol'] + ' ' + (@($_['LocalPort']) -join ',') + ' ' + (@($_['RemoteAddress']) -join ',') }) | Sort-Object) -join ' | '
 $sumWant = (@($ServerRules | ForEach-Object { $_.Action + ' ' + $_.Profile + ' ' + $(if ($_.Protocol -ne 'Any') { $_.Protocol + ' ' + ($_.Ports -join ',') } else { ' ' }) + ' ' + $(if ($_.Remote -ne 'Any') { $_.Remote } else { '' }) }) | Sort-Object) -join ' | '
 Kontrol ($sumNew -ceq $sumWant -and $sumNew -like '*Allow Private UDP 19132,19133,7551 LocalSubnet*' -and $sumNew -like '*Allow Private TCP 19132 LocalSubnet*' -and $sumNew -like '*Block Domain,Public*') 'F elevated script: 3.0 server rules for bedrock\bedrock_server.exe in the same prompt (allow UDP/TCP from the local network on private, block on public)' ($sumNew + ' <> ' + $sumWant)
-$newRules = @($rules | Where-Object { $_['Group'] -ceq 'Bedrock Server Panel' })
+$newRules = @($rules | Where-Object { $_['Group'] -ceq 'Minecraft Server Panel' })
 Kontrol ($newRules.Count -eq (@($ServerRules).Count + @($PanelRules).Count) -and @($newRules | Where-Object { $_['Name'] -ceq 'old v3 rule' }).Count -eq 0 -and (@($rules | Where-Object { $_['Group'] -ceq 'Başka' } | ForEach-Object { $_['Name'] }) -join '|') -ceq 'kullanıcı kuralı (yeni yol)') 'F elevated script: 3.0 rules recreated for bedrock\bedrock_server.exe and app\ServerPanel.exe; other groups untouched' (($newRules | ForEach-Object { $_['Name'] + '@' + $_['Program'] }) -join ' | ')
 Kontrol (($msgs -join '|') -ceq 'removed bedrock_server.exe|removed SunucuPaneli.exe|rules bedrock_server.exe|rules ServerPanel.exe') 'F result markers: removed x2, rules x2' ($msgs -join '|')
 Kontrol (-not $fscript.Contains($froot) -and -not $fscript.Contains('Minecraft Sunucu Paneli')) 'F paths and group names are embedded as Base64 only (no quoting problems)'
 # Get-LegacyFirewallPrograms on the in-memory rules (prefix trap: <root>2\...)
 $script:fwRules.Clear()
 foreach ($x in @(@('Minecraft Sunucu Paneli', 'C:\MC\sunucu\bedrock_server.exe'), @('Minecraft Sunucu Paneli', 'C:\MC\SUNUCU\_yonetim\SunucuPaneli.exe'), @('Minecraft Sunucu Paneli', 'C:\MC\sunucu\bedrock_server.exe'),
-                 @('Minecraft Sunucu Paneli', 'C:\MC\sunucu2\bedrock_server.exe'), @('Minecraft Sunucu Paneli', '%SystemDrive%\MC\sunucu\x.exe'), @('Bedrock Server Panel', 'C:\MC\sunucu\bedrock\bedrock_server.exe'))) {
+                 @('Minecraft Sunucu Paneli', 'C:\MC\sunucu2\bedrock_server.exe'), @('Minecraft Sunucu Paneli', '%SystemDrive%\MC\sunucu\x.exe'), @('Minecraft Server Panel', 'C:\MC\sunucu\bedrock\bedrock_server.exe'))) {
   $script:fwRules.Add([pscustomobject]@{ Group = $x[0]; Program = $x[1]; Name = 'r' })
 }
 $lp = @(Get-LegacyFirewallPrograms 'C:\MC\sunucu')

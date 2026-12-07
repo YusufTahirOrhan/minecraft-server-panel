@@ -6,9 +6,9 @@
 $ortakYol = Join-Path $sahteYon 'common.ps1'
 $m = [IO.File]::ReadAllText($ortakYol, [Text.Encoding]::UTF8)
 $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 10)
-foreach ($name in 'BedrockServerPanel.Host', 'BedrockServerPanel.Update', 'BedrockServerPanel.Restore', 'BedrockServerPanel.Panel') {
+foreach ($name in 'MinecraftServerPanel.Host', 'MinecraftServerPanel.Update', 'MinecraftServerPanel.Restore', 'MinecraftServerPanel.Panel') {
   if (-not $m.Contains("'Local\" + $name + "'")) { throw ('mutex name not found: ' + $name) }
-  $m = $m.Replace("'Local\" + $name + "'", "'Local\BSP-Test-" + $name + '-' + $suffix + "'")
+  $m = $m.Replace("'Local\" + $name + "'", "'Local\MSP-Test-" + $name + '-' + $suffix + "'")
 }
 [IO.File]::WriteAllText($ortakYol, $m, (New-Object Text.UTF8Encoding($true)))
 
@@ -19,7 +19,7 @@ $RootDir = Join-Path $calisma 'MC [Sunucu] ü'
 $yon = Join-Path $RootDir 'app'
 . (Join-Path $yon 'common.ps1')
 [void][IO.Directory]::CreateDirectory($BedrockDir)   # v3.0 layout: server files in <root>\bedrock
-Kontrol ($RootDir -ceq $RootDir -and $MaintenanceMutexName -like 'Local\BSP-Test-*') ('scratch install in a bracket folder: ' + $RootDir)
+Kontrol ($RootDir -ceq $RootDir -and $MaintenanceMutexName -like 'Local\MSP-Test-*') ('scratch install in a bracket folder: ' + $RootDir)
 $utf8 = New-Object Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 

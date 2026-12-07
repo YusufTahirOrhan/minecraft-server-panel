@@ -1,4 +1,4 @@
-# Bedrock Server Panel (Sunucu Paneli)
+# Minecraft Server Panel (Sunucu Paneli)
 
 [English](README.md) | **Türkçe**
 
@@ -44,9 +44,9 @@ Başka bir program kurmanız gerekmez: panel, Windows'ta zaten bulunan .NET Fram
 
 ## Kurulum
 
-1. Projenin GitHub sayfasında (`https://github.com/<kullanıcı-adı>/bedrock-server-panel` biçiminde bir adres)
+1. Projenin GitHub sayfasında (`https://github.com/<kullanıcı-adı>/minecraft-server-panel` biçiminde bir adres)
    **Code > Download ZIP** ile indirin, ZIP dosyasına sağ tıklayıp **Tümünü ayıkla** deyin.
-   Git kullanıyorsanız: `git clone https://github.com/<kullanıcı-adı>/bedrock-server-panel.git`
+   Git kullanıyorsanız: `git clone https://github.com/<kullanıcı-adı>/minecraft-server-panel.git`
 2. Çıkan klasördeki **`Setup.cmd`** dosyasına çift tıklayın.
    Windows bir güvenlik uyarısı gösterirse (*Windows bilgisayarınızı korudu* ya da *Yayımcı doğrulanamadı*),
    **Ek bilgi > Yine de çalıştır** ya da **Çalıştır** deyin.
@@ -171,7 +171,7 @@ sonraki açılışlarda aynı kalır.
 - Anahtar kapalıyken playit hiç çalışmaz; sunucu internetten görünmez.
 - Bağlantıyı tamamen kaldırmak için kartta **Bağlantıyı kaldır**'a basın. Bilgisayarın kaydını hesabınızdan da
   silmek için: playit.gg > Account > Agents.
-- Gizli bağlantı anahtarı yalnızca bu bilgisayarda, kullanıcı klasörünüzde (`%LOCALAPPDATA%\BedrockServerPanel`)
+- Gizli bağlantı anahtarı yalnızca bu bilgisayarda, kullanıcı klasörünüzde (`%LOCALAPPDATA%\MinecraftServerPanel`)
   durur; depoya, kurulum klasörüne ya da yedeklere girmez. Her kullanıcı kendi playit.gg hesabını bağlar.
 - Bu özellik playit'in yeni "Bedrock Dedicated Server" tünel türünü kullanır. İlk kez kullanırken bir
   arkadaşınızla mobil veriden deneyin.
@@ -211,7 +211,7 @@ panel açılınca) GitHub'a bu deponun son sürümünü sorar. Kurulu sürümden
 bağlantı veren küçük bir bildirim görünür (telefonlarda da). Hiçbir şey kendiliğinden indirilmez ya da kurulmaz;
 güncellemek için yukarıdaki adımları izleyin.
 
-- İstekte panelin sürüm numarası dışında bilgi yoktur (`BedrockServerPanel/<sürüm>` olarak); yalnızca sürümün
+- İstekte panelin sürüm numarası dışında bilgi yoktur (`MinecraftServerPanel/<sürüm>` olarak); yalnızca sürümün
   numarası, adı ve sayfa adresi `app\app-update.json` dosyasında saklanır.
 - **Kapat**, bildirimi o tarayıcıda o sürüm için gizler; daha yeni bir sürüm çıkınca yeniden görünür.
 - İnternet bağlantısı yoksa ya da GitHub yanıt vermezse hiçbir şey gösterilmez (panelin hata kaydına bir satır
@@ -271,7 +271,7 @@ yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyala
   (en fazla 256 MB; bir `.mcaddon` klasör ya da içinde `.mcpack` dosyası olarak birden çok paket içerebilir). Her paket
   önce denetlenir (dünyalardaki gibi güvenli yollar; `uuid`, sürüm ve kaynak ya da davranış modülleri olan okunabilir bir
   `manifest.json`); dosyadaki paketlerden biri geçersizse hiçbiri kurulmaz.
-- Her paket `bedrock\resource_packs` ya da `bedrock\behavior_packs` içinde `bsp_<ad>_<uuid>` adlı yeni bir klasöre
+- Her paket `bedrock\resource_packs` ya da `bedrock\behavior_packs` içinde `msp_<ad>_<uuid>` adlı yeni bir klasöre
   kurulur ve `app\installed-packs.json` dosyasına kaydedilir. Seçili dünyada, dünyanın `world_resource_packs.json` /
   `world_behavior_packs.json` dosyasına eklenerek açılır (dosya yoksa oluşturulur, her değişiklikten önce `.bak` olarak
   kopyalanır, her paket bir kez yazılır). Aynı sürümle zaten kurulu bir paket yalnızca açılır; kurulu bir paketin başka
@@ -293,7 +293,7 @@ yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyala
    bunu söyler ve hiçbir şeyi değiştirmez. Aksi halde neleri kaldıracağını listeler ve onay ister. Ardından
    Windows güvenlik duvarı kuralları için bir kez izin sorar; **Evet**'e tıklayın.
 3. Bu kurulumun güvenlik duvarı kurallarını, masaüstü ve Başlangıç kısayollarını (adlarını değiştirmiş olsanız da
-   gösterdikleri yere göre bulunur), `%LOCALAPPDATA%\BedrockServerPanel` klasörünü (internetten katılım
+   gösterdikleri yere göre bulunur), `%LOCALAPPDATA%\MinecraftServerPanel` klasörünü (internetten katılım
    verileri), `app` klasörünü ve `Uninstall.cmd`'nin kendisini kaldırır. Sonunda neyin kaldırıldığını ve neyin
    korunduğunu yazar.
    Windows klasörün ya da `ServerPanel.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz
@@ -306,11 +306,11 @@ bir komut isteminden `Uninstall.cmd -RemoveWorlds` olarak çalıştırın: ikinc
 verir ve yalnızca `sil` yazarsanız siler.
 
 `Uninstall.cmd`'yi kullanamıyorsanız (örneğin `app` klasörünü zaten sildiyseniz) gerisini elle kaldırın:
-kısayolları (masaüstünde ve Başlangıç klasöründe: Windows+R, `shell:startup`), `%LOCALAPPDATA%\BedrockServerPanel`
+kısayolları (masaüstünde ve Başlangıç klasöründe: Windows+R, `shell:startup`), `%LOCALAPPDATA%\MinecraftServerPanel`
 klasörünü ve **Terminal (Yönetici)** ya da **Windows PowerShell (Yönetici)** içinden güvenlik duvarı kurallarını
 silin:
 ```powershell
-Remove-NetFirewallRule -Group 'Bedrock Server Panel'
+Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 ```
 
 ## Sorun giderme
@@ -362,7 +362,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-release.ps1
 ```
 
 Betik paneli bir kez geçici bir klasörde derler (kaynağın derlendiğini ve sürümün doğru olduğunu denetlemek için) ve
-`dist\bedrock-server-panel-<sürüm>.zip` ile `dist\bedrock-server-panel-<sürüm>.zip.sha256` dosyalarını yazar. ZIP'te
+`dist\minecraft-server-panel-<sürüm>.zip` ile `dist\minecraft-server-panel-<sürüm>.zip.sha256` dosyalarını yazar. ZIP'te
 git'te izlenen `Setup.cmd`, `setup.ps1`, `Uninstall.cmd`, README dosyaları, `LICENSE` (varsa) ve `app` klasörü
 bulunur; derlenmiş panel (kurulum onu kullanıcının bilgisayarında derler), testler ve araçlar bulunmaz. Aynı commit
 her zaman aynı ZIP'i verir. Commit edilmemiş değişiklik ya da izlenmeyen dosya varsa betik `-AllowDirty` verilmedikçe

@@ -1,7 +1,7 @@
 ﻿# Tests for app\uninstall.ps1 and Uninstall.cmd (feature "Uninstall script").
 # Fake installations are built in this scratch folder (work\uninstall\...). uninstall.ps1 is dot-sourced from each fake
 # install (it then only defines its functions); everything that could touch the system is mocked:
-#  - the desktop, Startup and %LOCALAPPDATA%\BedrockServerPanel folders are scratch folders (Get-DesktopFolder, ...),
+#  - the desktop, Startup and %LOCALAPPDATA%\MinecraftServerPanel folders are scratch folders (Get-DesktopFolder, ...),
 #  - the running checks (mutexes, processes) read a test table,
 #  - Get-NetFirewallApplicationFilter / Get-NetFirewallRule read an in-memory rule list; Invoke-FirewallRemoval (the UAC
 #    step) is a mock; Start-Process, New-/Remove-NetFirewallRule throw if they are ever called in this process,
@@ -19,7 +19,7 @@ $W = [IO.Path]::Combine($S, 'work\uninstall')
 if ([IO.Directory]::Exists($W)) { [IO.Directory]::Delete($W, $true) }
 [void][IO.Directory]::CreateDirectory($W)
 function Scratch-Mi([string]$p) { $p -and [IO.Path]::GetFullPath($p).StartsWith($W + '\', [StringComparison]::OrdinalIgnoreCase) }
-$RealLad = [IO.Path]::Combine([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData), 'BedrockServerPanel')
+$RealLad = [IO.Path]::Combine([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData), 'MinecraftServerPanel')
 $RealLadBefore = [IO.Directory]::Exists($RealLad)
 function Lnk-Listing([string]$d) { if (-not [IO.Directory]::Exists($d)) { return 'MISSING' }; (@([IO.Directory]::GetFiles($d, '*.lnk') | ForEach-Object { $i = New-Object IO.FileInfo($_); $_ + '|' + $i.Length + '|' + $i.LastWriteTimeUtc.Ticks }) | Sort-Object) -join "`n" }
 $RealDesktopBefore = Lnk-Listing ([Environment]::GetFolderPath('Desktop'))
@@ -72,7 +72,7 @@ function New-Install([string]$name, [string]$language = 'tr') {
   Write-Text ([IO.Path]::Combine($root, 'bedrock\backups\backup_2026-12-01_10-00-00.zip')) 'zip'
   Write-Text ([IO.Path]::Combine($root, 'java\notes.txt')) 'java reserved'
   Write-Text ([IO.Path]::Combine($root, 'benim notum.txt')) 'user file at the root'
-  Write-Text ([IO.Path]::Combine($i.Lad, 'BedrockServerPanel\playit\playit.toml')) 'secret_key = "x"'
+  Write-Text ([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel\playit\playit.toml')) 'secret_key = "x"'
   Write-Text ([IO.Path]::Combine($i.Lad, 'Other App\keep.txt')) 'other app'
   $ps = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
   $sh = New-Object -ComObject WScript.Shell
@@ -84,7 +84,7 @@ function New-Install([string]$name, [string]$language = 'tr') {
     & $mk ([IO.Path]::Combine($i.Desktop, 'Notepad.lnk')) ([IO.Path]::Combine($env:SystemRoot, 'notepad.exe')) ''
     & $mk ([IO.Path]::Combine($i.Desktop, 'Other install.lnk')) ($root + '2\app\ServerPanel.exe') ''
     & $mk ([IO.Path]::Combine($i.Desktop, 'Other script.lnk')) $ps ('-File "' + $root + '2\app\start.ps1"')
-    & $mk ([IO.Path]::Combine($i.Startup, 'Bedrock Server Panel (phone).lnk')) ([IO.Path]::Combine($i.App, 'ServerPanel.exe')) '--no-browser'
+    & $mk ([IO.Path]::Combine($i.Startup, 'Minecraft Server Panel (phone).lnk')) ([IO.Path]::Combine($i.App, 'ServerPanel.exe')) '--no-browser'
     & $mk ([IO.Path]::Combine($i.Startup, 'Something else.lnk')) ([IO.Path]::Combine($env:SystemRoot, 'notepad.exe')) ''
   } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh) }
   return $i
@@ -100,13 +100,13 @@ $script:fw = New-Object System.Collections.Generic.List[object]
 function Fill-Rules($i) {
   $script:fw.Clear()
   $add = { param($id, $group, $program) $script:fw.Add([pscustomobject]@{ Name = $id; DisplayName = ('Rule ' + $id); Group = $group; Program = $program }) }
-  & $add 'own-server' 'Bedrock Server Panel' ([IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe'))
-  & $add 'own-panel' 'Bedrock Server Panel' ([IO.Path]::Combine($i.App, 'ServerPanel.exe'))
+  & $add 'own-server' 'Minecraft Server Panel' ([IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe'))
+  & $add 'own-panel' 'Minecraft Server Panel' ([IO.Path]::Combine($i.App, 'ServerPanel.exe'))
   & $add 'legacy-panel' 'Minecraft Sunucu Paneli' ([IO.Path]::Combine($i.Root, '_yonetim\SunucuPaneli.exe'))
   & $add 'nogroup-server' '' ([IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe'))
   & $add 'user-group' 'My rules' ([IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe'))
-  & $add 'other-prefix' 'Bedrock Server Panel' ($i.Root + '2\bedrock\bedrock_server.exe')
-  & $add 'other-drive' 'Bedrock Server Panel' 'D:\games\bedrock\bedrock_server.exe'
+  & $add 'other-prefix' 'Minecraft Server Panel' ($i.Root + '2\bedrock\bedrock_server.exe')
+  & $add 'other-drive' 'Minecraft Server Panel' 'D:\games\bedrock\bedrock_server.exe'
   & $add 'any' '' 'Any'
 }
 $OwnIds = 'legacy-panel,nogroup-server,own-panel,own-server'
@@ -121,7 +121,7 @@ $script:inst = $null
 function Apply-Mocks {
   Set-Item -Path function:script:Get-DesktopFolder -Value { $script:inst.Desktop }
   Set-Item -Path function:script:Get-StartupFolder -Value { $script:inst.Startup }
-  Set-Item -Path function:script:Get-DataFolder -Value { [IO.Path]::Combine($script:inst.Lad, 'BedrockServerPanel') }
+  Set-Item -Path function:script:Get-DataFolder -Value { [IO.Path]::Combine($script:inst.Lad, 'MinecraftServerPanel') }
   Set-Item -Path function:script:Test-HostRunning -Value { [bool]$script:running.host }
   Set-Item -Path function:script:Get-ServerProcesses -Value { if ($script:running.server) { @(1) } else { @() } }
   Set-Item -Path function:script:Test-UpdateRunning -Value { [bool]$script:running.update }
@@ -171,7 +171,7 @@ $i = New-Install 'a'
 $script:inst = $i
 . ([IO.Path]::Combine($i.App, 'uninstall.ps1'))
 Apply-Mocks
-Kontrol ((Get-DataFolder) -eq [IO.Path]::Combine($i.Lad, 'BedrockServerPanel') -and (Scratch-Mi (Get-DesktopFolder)) -and (Scratch-Mi (Get-StartupFolder))) 'A mocks in place: desktop, Startup and data folders are scratch folders'
+Kontrol ((Get-DataFolder) -eq [IO.Path]::Combine($i.Lad, 'MinecraftServerPanel') -and (Scratch-Mi (Get-DesktopFolder)) -and (Scratch-Mi (Get-StartupFolder))) 'A mocks in place: desktop, Startup and data folders are scratch folders'
 Kontrol ($RootDir -eq $i.Root -and $AppDir -eq $i.App) 'A dot-sourced from the fake install: root and app folder are the fake ones'
 Fill-Rules $i
 $before = Snap $i
@@ -191,7 +191,7 @@ Reset-Run; $script:answers.Enqueue('belki'); $script:answers.Enqueue('')
 $r = Run { Invoke-Uninstall }
 Kontrol ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:prompts.Count -eq 2 -and $script:prompts[0] -ceq '  Kaldırılsın mı? (e/H)' -and $r.Out.Contains('İptal edildi; hiçbir şey değiştirilmedi.')) 'A interactive: unknown answer asked again, empty answer cancels; nothing changed' (($script:prompts -join ' | ') + ' || ' + $r.Out)
 Kontrol ($r.Out.Contains('Korunacaklar (silinmez):') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\worlds')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\backups')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'java'))) 'A the plan names what is kept: bedrock\worlds, bedrock\backups, java\'
-Kontrol ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.Contains('renamed stop, Sunucu Paneli, Sunucuyu Başlat, Bedrock Server Panel (phone)') -and $r.Out.Contains([IO.Path]::Combine($i.Lad, 'BedrockServerPanel'))) 'A the plan lists 4 firewall rules, the 4 shortcuts of this install (even a renamed one) and the data folder' $r.Out
+Kontrol ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.Contains('renamed stop, Sunucu Paneli, Sunucuyu Başlat, Minecraft Server Panel (phone)') -and $r.Out.Contains([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'A the plan lists 4 firewall rules, the 4 shortcuts of this install (even a renamed one) and the data folder' $r.Out
 
 # ------------------------------------------------------------------ R. which rules and shortcuts belong to the install
 $rules = @(Get-InstallFirewallRules $i.Root)
@@ -220,7 +220,7 @@ Kontrol ($r.Ret[-1] -eq 0 -and $script:prompts.Count -eq 0) 'B -Silent: exit 0, 
 Kontrol ($script:fwCalls.Count -eq 1 -and $script:fwCalls[0].Ids -ceq $OwnIds -and $script:fwCalls[0].Root -eq $i.Root) 'B one elevated firewall step, with exactly this install''s rules' (($script:fwCalls | ForEach-Object { $_.Ids }) -join ' / ')
 Kontrol (((@($script:fw | ForEach-Object { $_.Name }) | Sort-Object) -join ',') -ceq 'any,other-drive,other-prefix,user-group') 'B other rules are still there'
 Kontrol ((Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and (Names $i.Startup) -ceq 'Something else.lnk') 'B this install''s desktop and Startup shortcuts removed; others kept'
-Kontrol (-not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'BedrockServerPanel')) -and [IO.File]::Exists([IO.Path]::Combine($i.Lad, 'Other App\keep.txt'))) 'B %LOCALAPPDATA%\BedrockServerPanel removed; other app data kept'
+Kontrol (-not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel')) -and [IO.File]::Exists([IO.Path]::Combine($i.Lad, 'Other App\keep.txt'))) 'B %LOCALAPPDATA%\MinecraftServerPanel removed; other app data kept'
 Kontrol (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'B app\ and Uninstall.cmd removed'
 Kontrol ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and (Tree ([IO.Path]::Combine($i.Root, 'java'))) -ceq $javaBefore -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'benim notum.txt'))) 'B bedrock\ (server, worlds, backups) and java\ byte for byte unchanged; the user''s own file at the root kept'
 Kontrol ($r.Out.Contains('Uninstall complete.') -and $r.Out.Contains('Kept:') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock') + ' (Minecraft server, worlds and backups)') -and $r.Out.Contains('Removed:') -and $r.Out.Contains('4 firewall rules')) 'B English summary: removed and kept lists' $r.Out
@@ -236,7 +236,7 @@ Fill-Rules $i
 Reset-Run; $Silent = $true; $FromCmd = $true; $script:uacAccept = $false
 $r = Run { Invoke-Uninstall }
 Kontrol ($r.Ret[-1] -eq 0 -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd')) -and -not [IO.Directory]::Exists($i.App)) 'C -FromCmd: app\ removed, Uninstall.cmd left (it removes itself)'
-Kontrol ($script:fwCalls.Count -eq 1 -and $script:fw.Count -eq 8 -and $r.Out.Contains('Yönetici izni verilmedi; güvenlik duvarı kuralları silinmedi') -and $r.Out.Contains("Remove-NetFirewallRule -Group 'Bedrock Server Panel'")) 'C UAC declined: rules unchanged, warning with the manual command; the rest is still removed' $r.Out
+Kontrol ($script:fwCalls.Count -eq 1 -and $script:fw.Count -eq 8 -and $r.Out.Contains('Yönetici izni verilmedi; güvenlik duvarı kuralları silinmedi') -and $r.Out.Contains("Remove-NetFirewallRule -Group 'Minecraft Server Panel'")) 'C UAC declined: rules unchanged, warning with the manual command; the rest is still removed' $r.Out
 # no rules at all: no prompt
 $i = New-Install 'c2'
 $script:inst = $i
@@ -285,12 +285,12 @@ Kontrol ($r.Ret[-1] -eq 1 -and $script:prompts.Count -eq 1 -and (Snap $i) -eq $b
 $i = New-Install 'f'
 $fwFile = [IO.Path]::Combine($W, 'f-rules.json')
 $ruleList = @(
-  @{ Name = 'own'; Group = 'Bedrock Server Panel'; Program = [IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe') },
+  @{ Name = 'own'; Group = 'Minecraft Server Panel'; Program = [IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe') },
   @{ Name = 'legacy'; Group = 'Minecraft Sunucu Paneli'; Program = [IO.Path]::Combine($i.Root, 'app\ServerPanel.exe') },
   @{ Name = 'none'; Group = ''; Program = ('%SystemDrive%' + $i.Root.Substring(2) + '\bedrock\bedrock_server.exe') },
-  @{ Name = 'moved'; Group = 'Bedrock Server Panel'; Program = ($i.Root + '2\bedrock\bedrock_server.exe') },
+  @{ Name = 'moved'; Group = 'Minecraft Server Panel'; Program = ($i.Root + '2\bedrock\bedrock_server.exe') },
   @{ Name = 'regrouped'; Group = 'My rules'; Program = [IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe') },
-  @{ Name = 'untouched'; Group = 'Bedrock Server Panel'; Program = 'D:\x\bedrock_server.exe' }
+  @{ Name = 'untouched'; Group = 'Minecraft Server Panel'; Program = 'D:\x\bedrock_server.exe' }
 )
 Write-Text $fwFile (ConvertTo-Json @($ruleList) -Depth 3)
 $resultFile = [IO.Path]::Combine($W, 'f-result.txt')
@@ -316,12 +316,12 @@ Kontrol (-not $scriptText.Contains($i.Root) -and $scriptText.Contains('FromBase6
 
 # ------------------------------------------------------------------ E. end to end: Uninstall.cmd -Silent on a fake install (patched copies)
 $i = New-Install 'e kurulum'
-$um = 'Local\BSP-Test-Uninstall-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
+$um = 'Local\MSP-Test-Uninstall-' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
 $cp = [IO.Path]::Combine($i.App, 'common.ps1')
 $ct2 = [IO.File]::ReadAllText($cp, [Text.Encoding]::UTF8)
 $patches = [ordered]@{
-  "'Local\BedrockServerPanel.Host'" = "'$um.Host'"; "'Local\BedrockServerPanel.Update'" = "'$um.Update'"; "'Local\BedrockServerPanel.Restore'" = "'$um.Restore'"
-  "'Local\BedrockServerPanel.Panel'" = "'$um.Panel'"; "'Local\BedrockServerPanel.Internet'" = "'$um.Internet'"
+  "'Local\MinecraftServerPanel.Host'" = "'$um.Host'"; "'Local\MinecraftServerPanel.Update'" = "'$um.Update'"; "'Local\MinecraftServerPanel.Restore'" = "'$um.Restore'"
+  "'Local\MinecraftServerPanel.Panel'" = "'$um.Panel'"; "'Local\MinecraftServerPanel.Internet'" = "'$um.Internet'"
 }
 foreach ($k in $patches.Keys) { if (-not $ct2.Contains($k)) { throw ('patch anchor missing in common.ps1: ' + $k) }; $ct2 = $ct2.Replace($k, $patches[$k]) }
 [IO.File]::WriteAllText($cp, $ct2, (New-Object Text.UTF8Encoding($true)))
@@ -330,7 +330,7 @@ $ut = [IO.File]::ReadAllText($up, [Text.Encoding]::UTF8)
 $upatches = [ordered]@{
   "function Get-DesktopFolder { [Environment]::GetFolderPath('Desktop') }" = ("function Get-DesktopFolder { '" + $i.Desktop + "' }")
   "function Get-StartupFolder { [Environment]::GetFolderPath('Startup') }" = ("function Get-StartupFolder { '" + $i.Startup + "' }")
-  "function Get-DataFolder { [IO.Path]::Combine(`$LocalAppData, `$DataFolderName) }" = ("function Get-DataFolder { '" + [IO.Path]::Combine($i.Lad, 'BedrockServerPanel') + "' }")
+  "function Get-DataFolder { [IO.Path]::Combine(`$LocalAppData, `$DataFolderName) }" = ("function Get-DataFolder { '" + [IO.Path]::Combine($i.Lad, 'MinecraftServerPanel') + "' }")
   "function Get-InstallFirewallRules([string]`$root) {" = "function Get-InstallFirewallRules([string]`$root) { return , @()`r`n"
 }
 foreach ($k in $upatches.Keys) { if (-not $ut.Contains($k)) { throw ('patch anchor missing in uninstall.ps1: ' + $k) }; $ut = $ut.Replace($k, $upatches[$k]) }
@@ -339,14 +339,14 @@ if ($ut.Contains("GetFolderPath('Desktop')") -or $ut.Contains("GetFolderPath('St
 $bedrockBefore = Tree ([IO.Path]::Combine($i.Root, 'bedrock'))
 $cmdOut = & cmd.exe /c ('"' + [IO.Path]::Combine($i.Root, 'Uninstall.cmd') + '" -Silent') 2>&1
 Kontrol (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'E Uninstall.cmd: the running script removed its own app\ folder, then Uninstall.cmd removed itself' (($cmdOut | ForEach-Object { [string]$_ }) -join ' | ')
-Kontrol ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and (Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'BedrockServerPanel'))) 'E end to end: shortcuts and data removed, bedrock\ and java\ kept'
+Kontrol ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and (Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'E end to end: shortcuts and data removed, bedrock\ and java\ kept'
 Kontrol (-not (($cmdOut | ForEach-Object { [string]$_ }) -join ' ').Contains('cannot be found')) 'E no "batch file cannot be found" message'
 # Uninstall.cmd without app\uninstall.ps1: message, nothing else
 $cmdOut2 = 'x' | & cmd.exe /c ('"' + [IO.Path]::Combine($W, 'c\Uninstall.cmd') + '"') 2>&1
 Kontrol ((($cmdOut2 | ForEach-Object { [string]$_ }) -join ' ').Contains('not found') -and [IO.File]::Exists([IO.Path]::Combine($W, 'c\Uninstall.cmd'))) 'E Uninstall.cmd in a folder without app\uninstall.ps1: explains and keeps itself'
 
 # ------------------------------------------------------------------ Z. live guards
-Kontrol ([IO.Directory]::Exists($RealLad) -eq $RealLadBefore) 'Z real %LOCALAPPDATA%\BedrockServerPanel untouched'
+Kontrol ([IO.Directory]::Exists($RealLad) -eq $RealLadBefore) 'Z real %LOCALAPPDATA%\MinecraftServerPanel untouched'
 Kontrol ((Lnk-Listing ([Environment]::GetFolderPath('Desktop'))) -ceq $RealDesktopBefore -and (Lnk-Listing ([Environment]::GetFolderPath('Startup'))) -ceq $RealStartupBefore) 'Z real Desktop and Startup *.lnk unchanged (listing only)'
 Write-Host ''
 Write-Host ('RESULT: ' + $script:gecen + ' passed, ' + $script:kalan + ' failed')

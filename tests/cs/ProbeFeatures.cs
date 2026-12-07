@@ -21,13 +21,13 @@ static partial class ProbeFeatures
     static int good, bad;
     static string AppDir, RootDir, BedrockDir, SettingsFile, Work;
 
-    // The fake install must live under a test work folder (marked by .bsp-test-work, written by tests\test-paths.ps1)
+    // The fake install must live under a test work folder (marked by .msp-test-work, written by tests\test-paths.ps1)
     // and never under a real server folder.
     static bool InsideTestWork(string dir)
     {
         if (dir.IndexOf("mcserver", StringComparison.OrdinalIgnoreCase) >= 0) return false;
         for (var d = new DirectoryInfo(dir); d != null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, ".bsp-test-work"))) return true;
+            if (File.Exists(Path.Combine(d.FullName, ".msp-test-work"))) return true;
         return false;
     }
 
@@ -263,12 +263,12 @@ static partial class ProbeFeatures
     static KeyValuePair<string, byte[]> E(string name, string text) { return new KeyValuePair<string, byte[]>(name, text == null ? null : Encoding.UTF8.GetBytes(text)); }
     static KeyValuePair<string, byte[]> E(string name, byte[] data) { return new KeyValuePair<string, byte[]>(name, data); }
 
-    // Simulates a running server for the panel: holds the server manager's lock (Local\BedrockServerPanel.Host) for the call.
+    // Simulates a running server for the panel: holds the server manager's lock (Local\MinecraftServerPanel.Host) for the call.
     // Skipped (returns false) if something else holds it already.
     static bool WithServerRunning(Action a)
     {
         bool created;
-        using (var m = new Mutex(true, @"Local\BedrockServerPanel.Host", out created))
+        using (var m = new Mutex(true, @"Local\MinecraftServerPanel.Host", out created))
         {
             if (!created) { Console.WriteLine("  SKIP server-running checks: the lock exists already"); return false; }
             try { a(); }
@@ -498,7 +498,7 @@ static partial class ProbeFeatures
         var r = J(Upload("/api/packs/upload?file=cool.mcpack", MakeZip(E("manifest.json", Manifest("Cool RP", U1, "[1,0,0]", "resources")), E("textures/a.png", "png"), E("pack_icon.png", "i")), null));
         Check(r != null && (bool)D(r, "done") && Equals(D(r, "installed"), 1), "mcpack installed: " + D(r, "message"), r);
         var folder = InstalledFolder(U1);
-        Check(folder != null && folder.StartsWith("bsp_Cool_RP_11111111") && File.Exists(Path.Combine(PacksDir("resource"), folder, "textures", "a.png")), "installed into resource_packs\\" + folder, folder);
+        Check(folder != null && folder.StartsWith("msp_Cool_RP_11111111") && File.Exists(Path.Combine(PacksDir("resource"), folder, "textures", "a.png")), "installed into resource_packs\\" + folder, folder);
         Equal(CountId(WorldPacks("Alpha", "resource"), U1), 1, "enabled for the selected world", File.ReadAllText(WorldPacks("Alpha", "resource")));
         Equal(CountId(WorldPacks("Alpha", "resource"), U9), 1, "the other pack in the world list is kept", null);
         Check(File.Exists(WorldPacks("Alpha", "resource") + ".bak") && File.ReadAllText(WorldPacks("Alpha", "resource") + ".bak") == originalList, "world list backed up before the edit (.bak)", null);
@@ -530,7 +530,7 @@ static partial class ProbeFeatures
             E("extra.mcpack", nested)), null));
         Check(r != null && (bool)D(r, "done") && Equals(D(r, "installed"), 3), "mcaddon: 3 packs installed (" + D(r, "message") + ")", r);
         var bp = InstalledFolder(U2);
-        Check(bp != null && bp.StartsWith("bsp_Addon_BP_22222222") && File.Exists(Path.Combine(PacksDir("behavior"), bp, "entities", "a.json")), "behavior pack into behavior_packs (name from the folder for a 'pack.name' key)", bp);
+        Check(bp != null && bp.StartsWith("msp_Addon_BP_22222222") && File.Exists(Path.Combine(PacksDir("behavior"), bp, "entities", "a.json")), "behavior pack into behavior_packs (name from the folder for a 'pack.name' key)", bp);
         Check(File.Exists(Path.Combine(PacksDir("resource"), InstalledFolder(U3) ?? "-", "subpacks", "low", "manifest.json")), "a manifest inside a pack folder stays part of that pack", null);
         var nf = InstalledFolder(U4);
         Check(nf != null && File.Exists(Path.Combine(PacksDir("resource"), nf, "texts", "en_US.lang")), "nested .mcpack installed", nf);

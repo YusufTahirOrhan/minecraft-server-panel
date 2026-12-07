@@ -69,7 +69,7 @@ $pending = @(Invoke-Git $Clone @('status', '--porcelain') | Where-Object { $_ })
 if ($pending.Count -gt 0) { [void](Invoke-Git $Clone @('-c', 'user.name=release-test', '-c', 'user.email=release-test@example.invalid', 'commit', '--quiet', '-m', 'test snapshot')) }
 Check (@(Invoke-Git $Clone @('status', '--porcelain') | Where-Object { $_ }).Count -eq 0) 'scratch clone is clean'
 $Version = ([IO.File]::ReadAllText((Join-Path $Clone 'app\VERSION'))).Trim()
-$ZipName = 'bedrock-server-panel-' + $Version + '.zip'
+$ZipName = 'minecraft-server-panel-' + $Version + '.zip'
 $Zip = Join-Path $Clone ('dist\' + $ZipName)
 $Sha = $Zip + '.sha256'
 
@@ -79,11 +79,11 @@ $b = [IO.File]::ReadAllBytes((Join-Path $Clone 'tools\make-release.ps1'))
 $tk = $null; $pe = $null; [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $Clone 'tools\make-release.ps1'), [ref]$tk, [ref]$pe)
 Check (@($pe).Count -eq 0 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF -and -not [regex]::IsMatch($t, '[^\r]\n')) 'A make-release.ps1 parses, UTF-8 BOM, CRLF'
 Check ((Get-Content -LiteralPath (Join-Path $Clone '.gitignore')) -contains '/dist/') 'A .gitignore ignores /dist/'
-$tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'bsp-release-*')).Count
+$tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'msp-release-*')).Count
 $r = Invoke-Release @()
 Check ($r.Code -eq 0 -and [IO.File]::Exists($Zip) -and [IO.File]::Exists($Sha)) ('A clean tree: exit 0, ' + $ZipName + ' and .sha256 written') $r.Text
 Check ($r.Text.Contains('Version: ' + $Version) -and $r.Text.Contains('Build OK (ServerPanel.exe ' + $Version)) 'A output names the version and the build check' $r.Text
-Check (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'bsp-release-*')).Count -eq $tempBefore) 'A temporary build folder removed'
+Check (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'msp-release-*')).Count -eq $tempBefore) 'A temporary build folder removed'
 Check (@(Invoke-Git $Clone @('status', '--porcelain', '--untracked-files=all') | Where-Object { $_ }).Count -eq 0) 'A working tree still clean afterwards (dist\ ignored, nothing built in place)'
 Check (-not [IO.File]::Exists((Join-Path $Clone 'app\ServerPanel.exe')) -and -not [IO.File]::Exists((Join-Path $Clone 'app\panel\icon-180.png'))) 'A no build output in the repository app\ folder'
 $shaText = [IO.File]::ReadAllText($Sha)
@@ -153,17 +153,17 @@ Check ($r.Code -eq 1 -and $r.Text.Contains('app\VERSION not found')) 'E missing 
 $cs = Join-Path $Clone 'app\src\ServerPanel.cs'
 $csBytes = [IO.File]::ReadAllBytes($cs)
 [IO.File]::AppendAllText($cs, "`r`nthis is not C#`r`n")
-$tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'bsp-release-*')).Count
+$tempBefore = @([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'msp-release-*')).Count
 $r = Invoke-Release @('-AllowDirty')
 Check ($r.Code -eq 1 -and $r.Text.Contains('the panel does not build')) 'E compile error: refused' $r.Text
-Check (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'bsp-release-*')).Count -eq $tempBefore) 'E compile error: temporary folder removed'
+Check (@([IO.Directory]::GetDirectories([IO.Path]::GetTempPath(), 'msp-release-*')).Count -eq $tempBefore) 'E compile error: temporary folder removed'
 [IO.File]::WriteAllBytes($cs, $csBytes)
 Check (@(Invoke-Git $Clone @('status', '--porcelain', '--untracked-files=all') | Where-Object { $_ }).Count -eq 0) 'E scratch clone restored (clean)'
 $r = Invoke-Release @()
 Check ($r.Code -eq 0 -and (Get-Sha $Zip) -ceq $hash1) 'E clean run again: same ZIP as the first run' $r.Text
 
 # ------------------------------------------------------------------ F. setup.ps1 from the unzipped copy into a fake install
-$Unzipped = Join-Path $W ('unzipped\bedrock-server-panel-' + $Version)
+$Unzipped = Join-Path $W ('unzipped\minecraft-server-panel-' + $Version)
 [IO.Compression.ZipFile]::ExtractToDirectory($Zip, $Unzipped)
 $Target = Join-Path $W 'install\mcserver'
 $Lad = Join-Path $W 'localappdata'; $Desk = Join-Path $W 'desktop'; $Start = Join-Path $W 'startup'
@@ -199,7 +199,7 @@ $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 $out = & $PsExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $harnessFile -SetupScript (Join-Path $Unzipped 'setup.ps1') -Target $Target -Lad $Lad -Desk $Desk -Start $Start 2>&1 | ForEach-Object { [string]$_ } | Out-String
 $code = $LASTEXITCODE
 $ErrorActionPreference = $old
-Check ($code -eq 0 -and $out.Contains('HARNESS-END') -and $out.Contains('Setup complete.') -and $out.Contains('=== Bedrock Server Panel ' + ($Version -replace '\.[0-9]+$', '') + ': setup ===')) 'F setup.ps1 from the unzipped ZIP completes a fresh install (banner shows X.Y of app\VERSION)' $out
+Check ($code -eq 0 -and $out.Contains('HARNESS-END') -and $out.Contains('Setup complete.') -and $out.Contains('=== Minecraft Server Panel ' + ($Version -replace '\.[0-9]+$', '') + ': setup ===')) 'F setup.ps1 from the unzipped ZIP completes a fresh install (banner shows X.Y of app\VERSION)' $out
 $appFiles = @($names | Where-Object { $_.StartsWith('app/') } | ForEach-Object { $_.Substring(4).Replace('/', '\') })
 $missing = @($appFiles | Where-Object { -not [IO.File]::Exists((Join-Path $Target ('app\' + $_))) -or (Get-Sha (Join-Path $Target ('app\' + $_))) -cne (Get-Sha (Join-Path $Unzipped ('app\' + $_))) })
 Check ($missing.Count -eq 0) ('F every app file of the ZIP is installed byte-identical (' + $appFiles.Count + ')') ($missing -join ', ')
@@ -208,7 +208,7 @@ Check ([IO.File]::Exists($exe) -and [Diagnostics.FileVersionInfo]::GetVersionInf
 Check ([IO.File]::Exists((Join-Path $Target 'Uninstall.cmd')) -and (Get-Sha (Join-Path $Target 'Uninstall.cmd')) -ceq (Get-Sha (Join-Path $Unzipped 'Uninstall.cmd'))) 'F Uninstall.cmd installed at the install root'
 $ms = Get-Content -LiteralPath (Join-Path $Target 'app\management-settings.json') -Raw | ConvertFrom-Json
 Check ($ms.Language -ceq 'en' -and $ms.AutoShutdownMinutes -eq 120) 'F settings of a new install written (Language en, 2 hours)'
-Check (@([IO.Directory]::GetFiles($Desk)).Count -eq 0 -and @([IO.Directory]::GetFiles($Start)).Count -eq 0 -and -not [IO.Directory]::Exists((Join-Path $Lad 'BedrockServerPanel'))) 'F no shortcuts, nothing in the (scratch) LOCALAPPDATA'
+Check (@([IO.Directory]::GetFiles($Desk)).Count -eq 0 -and @([IO.Directory]::GetFiles($Start)).Count -eq 0 -and -not [IO.Directory]::Exists((Join-Path $Lad 'MinecraftServerPanel'))) 'F no shortcuts, nothing in the (scratch) LOCALAPPDATA'
 Check (@($names | Where-Object { $_ -like 'app/ServerPanel.exe' }).Count -eq 0) 'F the ZIP carries no ServerPanel.exe (setup builds it)'
 
 Write-Host ''

@@ -1,4 +1,4 @@
-﻿# Bedrock Server Panel - uninstall.
+﻿# Minecraft Server Panel - uninstall.
 #
 # Run it with Uninstall.cmd in the install folder (or: powershell -ExecutionPolicy Bypass -File <install>\app\uninstall.ps1).
 # It never stops anything: if the server, its manager, an update, a restore, an online play setup step or the panel is
@@ -6,7 +6,7 @@
 #   - this installation's firewall rules (one administrator prompt): only rules whose program is inside this install
 #     folder and that are in the app's firewall group, in the 2.x group or in no group (rules in other groups are kept),
 #   - this installation's desktop and Startup shortcuts (found by their target, whatever their name),
-#   - %LOCALAPPDATA%\BedrockServerPanel (online play data),
+#   - %LOCALAPPDATA%\MinecraftServerPanel (online play data),
 #   - the app folder (app\: panel, scripts, settings, logs, player history) and Uninstall.cmd.
 # WORLDS AND BACKUPS ARE KEPT: the whole bedrock\ folder (server, bedrock\worlds, bedrock\backups) and java\ stay. They
 # are removed only with -RemoveWorlds AND after a second question that names the folders.
@@ -32,9 +32,9 @@ if ('ğ'.Length -ne 1) {
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-$FirewallGroup       = 'Bedrock Server Panel'      # same as setup.ps1 and the panel
+$FirewallGroup       = 'Minecraft Server Panel'      # same as setup.ps1 and the panel
 $LegacyFirewallGroup = 'Minecraft Sunucu Paneli'   # 2.x group (app\migrate.ps1 $MigrationLegacyFirewallGroup)
-$DataFolderName      = 'BedrockServerPanel'        # %LOCALAPPDATA%\BedrockServerPanel (common.ps1 $InternetDataDir is its playit subfolder)
+$DataFolderName      = 'MinecraftServerPanel'        # %LOCALAPPDATA%\MinecraftServerPanel (common.ps1 $InternetDataDir is its playit subfolder)
 $PsExe               = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
 
 # The language is read once at the start (the settings file is removed with app\).
@@ -212,7 +212,7 @@ function Get-FirewallRemovalScript([string[]]$ids, [string]$root, [string]$resul
 
 # Removes the rules with a single administrator (UAC) prompt. Returns @{ Started; Removed (ids); Errors; Error }.
 function Invoke-FirewallRemoval($rules, [string]$root) {
-  $resultFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bsp-uninstall-' + [Guid]::NewGuid().ToString('N') + '.txt')
+  $resultFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'msp-uninstall-' + [Guid]::NewGuid().ToString('N') + '.txt')
   $ids = @($rules | ForEach-Object { [string]$_.Id })
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-FirewallRemovalScript $ids $root $resultFile)))
   $result = @{ Started = $false; Removed = @(); Errors = @(); Error = $null }
@@ -263,12 +263,12 @@ function Invoke-Uninstall {
   $cmdFile = [IO.Path]::Combine($root, 'Uninstall.cmd')
   $script:UninstallLanguage = Get-CurrentLanguage
 
-  Write-Host (Get-UninstallText '=== Bedrock Server Panel (Sunucu Paneli): kaldırma ===' '=== Bedrock Server Panel: uninstall ===') -ForegroundColor Green
+  Write-Host (Get-UninstallText '=== Minecraft Server Panel (Sunucu Paneli): kaldırma ===' '=== Minecraft Server Panel: uninstall ===') -ForegroundColor Green
   Write-Info ((Get-UninstallText 'Kurulum klasörü: ' 'Install folder: ') + $root)
 
   # This script must be inside <root>\app of a real installation, never at a drive root.
   if ([IO.Path]::GetPathRoot($root).TrimEnd('\') -ieq $root.TrimEnd('\') -or -not [IO.File]::Exists([IO.Path]::Combine($app, 'common.ps1'))) {
-    Write-Host ('  ' + (Get-UninstallText 'HATA: bu klasör bir Bedrock Server Panel kurulumu gibi görünmüyor; hiçbir şey değiştirilmedi.' 'ERROR: this folder does not look like a Bedrock Server Panel installation; nothing was changed.')) -ForegroundColor Red
+    Write-Host ('  ' + (Get-UninstallText 'HATA: bu klasör bir Minecraft Server Panel kurulumu gibi görünmüyor; hiçbir şey değiştirilmedi.' 'ERROR: this folder does not look like a Minecraft Server Panel installation; nothing was changed.')) -ForegroundColor Red
     return 1
   }
   if ($Silent -and $RemoveWorlds) {
@@ -360,7 +360,7 @@ function Invoke-Uninstall {
     catch { $warnings.Add((Get-UninstallText 'Kısayol silinemedi: ' 'Could not remove a shortcut: ') + $k + ' (' + $_.Exception.Message + ')') }
   }
 
-  # 3. %LOCALAPPDATA%\BedrockServerPanel.
+  # 3. %LOCALAPPDATA%\MinecraftServerPanel.
   if ($dataExists) {
     $e = Remove-Path $data @([IO.Path]::GetDirectoryName($data))
     if ($e) { $warnings.Add((Get-UninstallText 'Silinemedi: ' 'Could not remove: ') + $data + ' (' + $e + ')') } else { $removed.Add($data) }
@@ -415,7 +415,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 $exitCode = 1
 try {
-  try { $Host.UI.RawUI.WindowTitle = 'Bedrock Server Panel - ' + (Get-UninstallText 'Kaldır' 'Uninstall') } catch { }
+  try { $Host.UI.RawUI.WindowTitle = 'Minecraft Server Panel - ' + (Get-UninstallText 'Kaldır' 'Uninstall') } catch { }
   $exitCode = Invoke-Uninstall
 } catch {
   Write-Host ''

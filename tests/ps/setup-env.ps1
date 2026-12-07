@@ -1,13 +1,13 @@
 ﻿# Shared test setup (dot-source from a test script): builds a fake install in the scratch work folder whose common.ps1 copy points
 # every internet path at scratch, uses unique test pipe/mutex names and a CLOSED localhost port as API base and as
-# download URL, so nothing can reach the real %LOCALAPPDATA%\BedrockServerPanel, the network, or live data.
+# download URL, so nothing can reach the real %LOCALAPPDATA%\MinecraftServerPanel, the network, or live data.
 param([string]$TestName = 'test')
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'test-paths.ps1')
 $S = Get-TestWorkDir 'ps'
 $Canli = Join-Path $RepoRoot 'app'   # app folder of this repository (never the live install)
 if ($Canli -like '*mcserver*') { throw 'refusing to use the live install' }
-$GercekVeri = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'BedrockServerPanel'
+$GercekVeri = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'MinecraftServerPanel'
 $GercekVarmiydi = Test-Path -LiteralPath $GercekVeri
 
 $calisma = Join-Path $S ('work\' + $TestName)
@@ -20,14 +20,14 @@ foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'sta
 
 # a port that is closed right now (bind to 0, read the port, release it)
 $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $l.Start(); $kapaliPort = $l.LocalEndpoint.Port; $l.Stop()
-$testBoru = 'bsp-test-pipe-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
-$testMutex = 'Local\BSP-Test-Internet-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+$testBoru = 'msp-test-pipe-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+$testMutex = 'Local\MSP-Test-Internet-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 
 $ortakYol = Join-Path $sahteYon 'common.ps1'
 $metin = [IO.File]::ReadAllText($ortakYol, [Text.Encoding]::UTF8)
 $degisim = [ordered]@{
-  "`$InternetDataDir      = [IO.Path]::Combine(`$LocalAppData, 'BedrockServerPanel', 'playit')   # %LOCALAPPDATA%\BedrockServerPanel\playit" = "`$InternetDataDir      = '$veriYolu'   # TEST"
-  "`$InternetMutexName  = 'Local\BedrockServerPanel.Internet'" = "`$InternetMutexName  = '$testMutex'"
+  "`$InternetDataDir      = [IO.Path]::Combine(`$LocalAppData, 'MinecraftServerPanel', 'playit')   # %LOCALAPPDATA%\MinecraftServerPanel\playit" = "`$InternetDataDir      = '$veriYolu'   # TEST"
+  "`$InternetMutexName  = 'Local\MinecraftServerPanel.Internet'" = "`$InternetMutexName  = '$testMutex'"
   "`$PlayitPipeName     = Get-PlayitPipeName ([Environment]::UserName)" = "`$PlayitPipeName     = '$testBoru'"
   "`$PlayitUrl       = 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe'" = "`$PlayitUrl       = 'http://127.0.0.1:$kapaliPort/none.exe'"
   "`$PlayitApi         = 'https://api.playit.gg'" = "`$PlayitApi         = 'http://127.0.0.1:$kapaliPort'"
@@ -36,7 +36,7 @@ foreach ($k in $degisim.Keys) {
   if (-not $metin.Contains($k)) { throw "patch anchor not found in common.ps1 copy: $k" }
   $metin = $metin.Replace($k, $degisim[$k])
 }
-foreach ($yasak in 'BedrockServerPanel''', 'Local\BedrockServerPanel.Internet''', 'api.playit.gg''', 'github.com/') {
+foreach ($yasak in 'MinecraftServerPanel''', 'Local\MinecraftServerPanel.Internet''', 'api.playit.gg''', 'github.com/') {
   if ($metin.Contains($yasak)) { throw "patched common.ps1 copy still contains $yasak" }
 }
 [IO.File]::WriteAllText($ortakYol, $metin, (New-Object System.Text.UTF8Encoding($true)))
@@ -54,6 +54,6 @@ function Sonuc-Yaz {
   Write-Host ''
   if ($GercekVarmiydi) { Write-Host "NOTE  real data folder already existed before the tests; creation check skipped" }
   elseif (Test-Path -LiteralPath $GercekVeri) { $script:testFailCount++; Write-Host "FAIL  real data folder was created: $GercekVeri" -ForegroundColor Red }
-  else { $script:testPassCount++; Write-Host 'PASS  real %LOCALAPPDATA%\BedrockServerPanel was never created' }
+  else { $script:testPassCount++; Write-Host 'PASS  real %LOCALAPPDATA%\MinecraftServerPanel was never created' }
   Write-Host ('RESULT: ' + $script:testPassCount + ' passed, ' + $script:testFailCount + ' failed')
 }

@@ -158,7 +158,7 @@ $kod1 = ($kur[0].Govde | ConvertFrom-Json).code
 $kod2 = ($kur[2].Govde | ConvertFrom-Json).code
 Kontrol (@($k).Count -eq 1 -and $k -is [int] -and $k -eq 0 -and $kur.Count -eq 6 -and $deg.Count -eq 2) ('Bagla: full flow -> exactly one int 0 (' + $sw.ElapsedMilliseconds + ' ms)')
 Kontrol ($kod1 -cmatch '^[0-9a-f]{16}$' -and $kod2 -cmatch '^[0-9a-f]{16}$' -and $kod1 -cne $kod2 -and ($kur[1].Govde | ConvertFrom-Json).code -ceq $kod1 -and ($kur[5].Govde | ConvertFrom-Json).code -ceq $kod2) 'Bagla: CodeExpired -> new 16-hex code used afterwards'
-Kontrol ($kur[0].Govde -ceq ('{"code":"' + $kod1 + '","agent_type":"self-managed","version":"Bedrock Server Panel 3.0"}') -and [string]::IsNullOrEmpty($kur[0].Anahtar)) 'Bagla: claim/setup body exact, no key'
+Kontrol ($kur[0].Govde -ceq ('{"code":"' + $kod1 + '","agent_type":"self-managed","version":"Minecraft Server Panel 3.0"}') -and [string]::IsNullOrEmpty($kur[0].Anahtar)) 'Bagla: claim/setup body exact, no key'
 Kontrol ($deg[0].Govde -ceq ('{"code":"' + $kod2 + '"}') -and [string]::IsNullOrEmpty($deg[0].Anahtar)) 'Bagla: claim/exchange body exact'
 Kontrol ($kur[0].Kurulum.Stage -ceq 'running' -and $kur[0].Kurulum.Step -ceq $ziyaret -and $kur[0].Kurulum.ClaimUrl -ceq ('https://playit.gg/claim/' + $kod1) -and $kur[0].Kurulum.Operation -ceq 'link') 'Bagla: kurulum.json shows the claim URL and the first step'
 Kontrol ($kur[2].Kurulum.Step -ceq $yenilendi -and $kur[2].Kurulum.ClaimUrl -ceq ('https://playit.gg/claim/' + $kod2)) 'Bagla: kurulum.json updated with the new URL after CodeExpired'
@@ -307,7 +307,7 @@ $k = Invoke-DownloadOperation
 $record = @(Http-Sunucu-Bitir $h)
 Kontrol (@($k).Count -eq 1 -and $k -is [int] -and $k -eq 0 -and (Kurulum).Stage -ceq 'done' -and (Kurulum).Message -ceq 'playit aracı indirildi ve doğrulandı (sürüm 2.1.0).' -and (Kurulum).Operation -ceq 'download') 'Indir: download + verify -> tamam, exact message'
 Kontrol ((Get-FileHash -LiteralPath $PlayitExe -Algorithm SHA256).Hash -eq $PlayitSha256 -and @(Get-ChildItem -LiteralPath $PlayitDir -Filter '*.part').Count -eq 0) 'Indir: playitd.exe in place, no .part left'
-Kontrol ($record[0].Basliklar -match '^GET /playitd\.exe HTTP/1\.1' -and $record[0].Basliklar -match '(?m)^User-Agent: BedrockServerPanel/3\.0\r$') 'Indir: GET with the User-Agent'
+Kontrol ($record[0].Basliklar -match '^GET /playitd\.exe HTTP/1\.1' -and $record[0].Basliklar -match '(?m)^User-Agent: MinecraftServerPanel/3\.0\r$') 'Indir: GET with the User-Agent'
 Kontrol ((LogMetni) -match 'İmza denetimi geçmedi \(durum: \w+\); SHA-256 sabitlenmiş değerle aynı olduğu için kabul edildi\.') 'Indir: unsigned file accepted only because the pinned hash matches (logged)'
 $k = Invoke-DownloadOperation
 Kontrol ($k -eq 0 -and (Kurulum).Message -ceq 'playit aracı zaten hazır.') 'Indir: already present with the pinned hash -> tamam without download'

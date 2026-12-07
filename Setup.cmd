@@ -1,9 +1,9 @@
 @echo off
-rem Bedrock Server Panel - setup / update. Double-click to run.
+rem Minecraft Server Panel - setup / update. Double-click to run.
 rem Options are passed to setup.ps1 unchanged.
 rem Example: Setup.cmd -Folder D:\Games\mcserver -Language en
 setlocal
-title Bedrock Server Panel - Kurulum / Setup
+title Minecraft Server Panel - Kurulum / Setup
 if not exist "%~dp0setup.ps1" goto missing
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" %*
 set "EXIT_CODE=%ERRORLEVEL%"

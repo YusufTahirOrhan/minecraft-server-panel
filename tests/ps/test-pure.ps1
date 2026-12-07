@@ -20,25 +20,25 @@ $o | ConvertTo-Json -Compress
 $canliKod = $canliKod.Replace('__COMMON__', (Join-Path $Canli 'common.ps1').Replace("'", "''"))
 $canliJson = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -Command $canliKod
 $c = $canliJson | ConvertFrom-Json
-$beklenenVeri = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'BedrockServerPanel\playit'
+$beklenenVeri = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'MinecraftServerPanel\playit'
 Kontrol ($c.InternetVeri -eq $beklenenVeri) ('live InternetVeri = ' + $c.InternetVeri)
 Kontrol ($c.PlayitExe -eq (Join-Path $Canli 'playit\playitd.exe')) ('live PlayitExe = ' + $c.PlayitExe)
-Kontrol ($c.Mutex -ceq 'Local\BedrockServerPanel.Internet') 'live mutex name'
-Kontrol ($c.Boru -ceq ('bedrockserverpanel-playitd-' + [Environment]::UserName)) ('live pipe name = ' + $c.Boru)
+Kontrol ($c.Mutex -ceq 'Local\MinecraftServerPanel.Internet') 'live mutex name'
+Kontrol ($c.Boru -ceq ('minecraftserverpanel-playitd-' + [Environment]::UserName)) ('live pipe name = ' + $c.Boru)
 Kontrol ($c.Version -ceq '2.1.0' -and $c.Dimension -eq 7868512 -and $c.Sha -ceq '0D41B44091894FA9F4648264BF6A5DD3E11D17BA2EBCB9EBF7F5F5E0D7613FD6') 'live pinned version/size/hash'
 Kontrol ($c.Address -ceq 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe') 'live download URL'
-Kontrol ($c.Imzaci -ceq 'O=Developed Methods LLC' -and $c.Program -ceq 'Bedrock Server Panel 3.0' -and $c.Tunel -ceq 'Minecraft Bedrock' -and $c.Api -ceq 'https://api.playit.gg' -and $c.Port -eq 19132) 'live signer/program/tunnel name/api/port'
+Kontrol ($c.Imzaci -ceq 'O=Developed Methods LLC' -and $c.Program -ceq 'Minecraft Server Panel 3.0' -and $c.Tunel -ceq 'Minecraft Bedrock' -and $c.Api -ceq 'https://api.playit.gg' -and $c.Port -eq 19132) 'live signer/program/tunnel name/api/port'
 Kontrol ($c.Program.Length -le 30) ('live claim version text <= 30 chars (playit.gg limit): ' + $c.Program.Length)
 if ($GercekVarmiydi) { Write-Host 'NOTE  real data folder existed before the tests; "loading created no real data folder" check skipped' }
 else { Kontrol (-not (Test-Path -LiteralPath $GercekVeri)) 'loading the live common.ps1 did not create the real data folder' }
 
 # ---- Playit-Boru-Adi ----
-Kontrol ((Get-PlayitPipeName 'player1') -ceq 'bedrockserverpanel-playitd-player1') 'pipe name: plain user'
-Kontrol ((Get-PlayitPipeName 'Ali Veli') -ceq 'bedrockserverpanel-playitd-Ali_Veli') 'pipe name: space -> _'
-Kontrol ((Get-PlayitPipeName ('{0}{1}kr{2}.{3}z' -f [char]0x015E, [char]0x00FC, [char]0x00FC, [char]0x00D6)) -ceq 'bedrockserverpanel-playitd-__kr___z') 'pipe name: Turkish letters and dot -> _'
-Kontrol ((Get-PlayitPipeName ('a' + [char]0xD83D + [char]0xDE00 + 'b')) -ceq 'bedrockserverpanel-playitd-a__b') 'pipe name: surrogate pair -> two _ (per UTF-16 unit)'
-Kontrol ((Get-PlayitPipeName 'user@dom-1_X') -ceq 'bedrockserverpanel-playitd-user_dom_1_X') 'pipe name: @ - _ -> _'
-Kontrol ((Get-PlayitPipeName '') -ceq 'bedrockserverpanel-playitd-') 'pipe name: empty user'
+Kontrol ((Get-PlayitPipeName 'player1') -ceq 'minecraftserverpanel-playitd-player1') 'pipe name: plain user'
+Kontrol ((Get-PlayitPipeName 'Ali Veli') -ceq 'minecraftserverpanel-playitd-Ali_Veli') 'pipe name: space -> _'
+Kontrol ((Get-PlayitPipeName ('{0}{1}kr{2}.{3}z' -f [char]0x015E, [char]0x00FC, [char]0x00FC, [char]0x00D6)) -ceq 'minecraftserverpanel-playitd-__kr___z') 'pipe name: Turkish letters and dot -> _'
+Kontrol ((Get-PlayitPipeName ('a' + [char]0xD83D + [char]0xDE00 + 'b')) -ceq 'minecraftserverpanel-playitd-a__b') 'pipe name: surrogate pair -> two _ (per UTF-16 unit)'
+Kontrol ((Get-PlayitPipeName 'user@dom-1_X') -ceq 'minecraftserverpanel-playitd-user_dom_1_X') 'pipe name: @ - _ -> _'
+Kontrol ((Get-PlayitPipeName '') -ceq 'minecraftserverpanel-playitd-') 'pipe name: empty user'
 
 # ---- Adres-Ayikla ----
 $adresler = @(
@@ -242,6 +242,6 @@ Kontrol ($yeni -ceq '{"name":"Minecraft Bedrock","protocol":{"type":"tunnel-type
 $eskiG = ConvertTo-Json -InputObject (New-TunnelRequestBody 'ag-1' 19140 $true) -Depth 10 -Compress
 Kontrol ($eskiG -ceq '{"ports":{"type":"tunnel-type","details":"nethernet-with-signaling"},"origin":{"type":"agent","data":{"agent_id":"ag-1","config":{"fields":[{"name":"local_ip","value":"127.0.0.1"},{"name":"local_port","value":"19140"},{"name":"route_udp_to_outgoing_ip4","value":"true"}]}}},"enabled":true,"alloc":{"type":"region","details":{"region":"global","port":null}},"name":"Minecraft Bedrock","firewall_id":null}') 'create body (old shape) exact, local_port from server-port'
 $claim = ConvertTo-Json -InputObject ([ordered]@{ code = '0011223344556677'; agent_type = 'self-managed'; version = $PlayitProgramName }) -Depth 10 -Compress
-Kontrol ($claim -ceq '{"code":"0011223344556677","agent_type":"self-managed","version":"Bedrock Server Panel 3.0"}') 'claim/setup body exact'
+Kontrol ($claim -ceq '{"code":"0011223344556677","agent_type":"self-managed","version":"Minecraft Server Panel 3.0"}') 'claim/setup body exact'
 
 Sonuc-Yaz

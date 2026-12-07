@@ -48,6 +48,6 @@ Kontrol ($build.Contains("Join-Path `$management 'VERSION'") -and $build.Contain
 $setup = [IO.File]::ReadAllText((Join-Path $repo 'setup.ps1'), [Text.Encoding]::UTF8)
 Kontrol ($setup.Contains("'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')") -and $setup.Contains("`$list.Add('VERSION')")) 'setup.ps1: VERSION is a required file and is copied'
 $cs = [IO.File]::ReadAllText((Join-Path $Canli 'src\ServerPanel.cs'), [Text.Encoding]::UTF8)
-Kontrol ($cs.Contains('"https://api.github.com/repos/YusufTahirOrhan/bedrock-server-panel/releases/latest"') -and $cs.Contains('request.UserAgent = "BedrockServerPanel/" + PanelVersion;') -and $cs -notmatch 'const string PanelVersion = "') 'ServerPanel.cs: fixed API URL, generic User-Agent, no hard-coded version'
+Kontrol ($cs.Contains('"https://api.github.com/repos/YusufTahirOrhan/minecraft-server-panel/releases/latest"') -and $cs.Contains('request.UserAgent = "MinecraftServerPanel/" + PanelVersion;') -and $cs -notmatch 'const string PanelVersion = "') 'ServerPanel.cs: fixed API URL, generic User-Agent, no hard-coded version'
 Kontrol (-not [regex]::IsMatch($cs, '(?i)(Download|Install)\w*\(\s*AppUpdate|DownloadFile\(')) 'ServerPanel.cs: nothing is downloaded or installed for the update notice'
 Sonuc-Yaz

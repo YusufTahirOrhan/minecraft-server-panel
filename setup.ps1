@@ -1,4 +1,4 @@
-﻿# Bedrock Server Panel 3.0 - setup and update.
+﻿# Minecraft Server Panel 3.0 - setup and update.
 #
 # Run it by double-clicking Setup.cmd; it does not need to run as administrator.
 #   0. Asks for the setup language (Türkçe / English); the panel is installed in that language too.
@@ -53,15 +53,15 @@ if ('ğ'.Length -ne 1) {
 
 # ---------------------------------------------------------------- Constants
 
-$ProductName          = 'Bedrock Server Panel'
+$ProductName          = 'Minecraft Server Panel'
 $LayoutVersion        = '3.0'   # the version that introduced the app\ + bedrock\ folder layout (2.x migration texts)
 $DefaultFolder        = 'C:\mcserver'
 $DefaultServerName    = 'Minecraft Sunucusu'
 $DefaultServerNameEn  = 'Minecraft Server'
-$FirewallGroup        = 'Bedrock Server Panel'               # firewall rule group (fixed; the panel uses the same name)
-$HostMutexName        = 'Local\BedrockServerPanel.Host'      # held while server-host.ps1 runs
-$UpdateMutexName      = 'Local\BedrockServerPanel.Update'    # held while update.ps1 runs
-$MaintenanceMutexName = 'Local\BedrockServerPanel.Restore'   # held while restore.ps1 runs
+$FirewallGroup        = 'Minecraft Server Panel'               # firewall rule group (fixed; the panel uses the same name)
+$HostMutexName        = 'Local\MinecraftServerPanel.Host'      # held while server-host.ps1 runs
+$UpdateMutexName      = 'Local\MinecraftServerPanel.Update'    # held while update.ps1 runs
+$MaintenanceMutexName = 'Local\MinecraftServerPanel.Restore'   # held while restore.ps1 runs
 # 2.x mutex names: still checked so that setup never updates over a running 2.x server, update or restore.
 $LegacyMutexNames     = @('Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim')
 $PanelUrl             = 'http://127.0.0.1:19150'
@@ -1041,7 +1041,7 @@ function Get-DesktopFolder { [Environment]::GetFolderPath('Desktop') }
 function Get-StartupFolder { [Environment]::GetFolderPath('Startup') }
 
 # 2.x startup shortcut "Sunucu Paneli (telefon).lnk" of this installation (-> _yonetim\SunucuPaneli.exe): replaced by the
-# 3.0 one ("Bedrock Server Panel (phone).lnk" -> app\ServerPanel.exe --no-browser, as the panel creates it) while Phone
+# 3.0 one ("Minecraft Server Panel (phone).lnk" -> app\ServerPanel.exe --no-browser, as the panel creates it) while Phone
 # access is on, otherwise only removed. Other shortcuts are not touched. Returns 'replaced' | 'removed' | $null.
 function Update-StartupShortcut([string]$target, [bool]$phoneAccess) {
   $folder = Get-StartupFolder
@@ -1059,7 +1059,7 @@ function Update-StartupShortcut([string]$target, [bool]$phoneAccess) {
     if ($phoneAccess) {
       # Same description as the panel writes (in the panel language).
       $description = 'Minecraft Sunucu Paneli: telefondan erişim için arka planda çalışır.'
-      if ((Get-ShortcutName 'panel') -ceq 'Server Panel') { $description = 'Bedrock Server Panel: runs in the background for phone access.' }
+      if ((Get-ShortcutName 'panel') -ceq 'Server Panel') { $description = 'Minecraft Server Panel: runs in the background for phone access.' }
       $t = @{ Target = $panelExe; Arg = '--no-browser'; Folder = $management; Icon = $panelExe + ',0'; Description = $description }
       Write-Shortcut $sh (Join-PathString $folder $MigrationStartupName) $t
       $result = 'replaced'
