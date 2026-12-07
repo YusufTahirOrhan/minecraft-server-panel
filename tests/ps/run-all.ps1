@@ -1,0 +1,34 @@
+﻿# Runs every test script in its own powershell.exe 5.1 process and prints a summary.
+$ErrorActionPreference = 'Stop'
+$s = $PSScriptRoot
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'test-paths.ps1')
+Write-Host ('PowerShell ' + $PSVersionTable.PSVersion + ' / ' + (Join-Path $PSHOME 'powershell.exe'))
+Write-Host '--- live files: parse + BOM'
+foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'start.ps1', 'update.ps1', 'restore.ps1', 'migrate.ps1', 'uninstall.ps1') {
+  $path = Join-Path (Join-Path $RepoRoot 'app') $f
+  $t = $null; $e = $null
+  [void][Management.Automation.Language.Parser]::ParseFile($path, [ref]$t, [ref]$e)
+  $b = [IO.File]::ReadAllBytes($path)
+  $bom = $b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF
+  $crlf = 0; for ($i = 1; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10 -and $b[$i - 1] -eq 13) { $crlf++ } }
+  Write-Host ('{0,-16} parse errors={1} BOM={2} CRLF={3} bytes={4}' -f $f, @($e).Count, $bom, $crlf, $b.Length)
+}
+$toplamGecen = 0; $toplamKalan = 0
+foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.ps1', 'test-host.ps1', 'test-host-notloaded.ps1', 'test-fake-playitd.ps1', 'test-power.ps1', 'test-session-job.ps1', 'test-maintenance.ps1', 'test-language.ps1', 'test-schedule.ps1', 'test-uninstall.ps1', 'test-second-backup.ps1', 'test-app-update.ps1') {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  # A child's stderr line must not abort the whole run ($ErrorActionPreference = 'Stop' turns it into an error).
+  $ErrorActionPreference = 'Continue'
+  $cikti = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $s $test) 2>&1 | ForEach-Object { [string]$_ }
+  $ErrorActionPreference = 'Stop'
+  $sw.Stop()
+  $sonuc = @($cikti | Where-Object { $_ -match '^RESULT: (\d+) passed, (\d+) failed' })
+  $kalanlar = @($cikti | Where-Object { $_ -like 'FAIL *' -or ($_ -notlike 'PASS *' -and $_ -match 'Exception|error') })
+  if ($sonuc.Count -eq 1 -and $sonuc[0] -match '^RESULT: (\d+) passed, (\d+) failed') { $toplamGecen += [int]$Matches[1]; $toplamKalan += [int]$Matches[2]; $summary = $sonuc[0] }
+  else { $toplamKalan++; $summary = 'NO SUMMARY (script failed)' }
+  Write-Host ('{0,-26} {1}  ({2:N1} s)' -f $test, $summary, $sw.Elapsed.TotalSeconds)
+  foreach ($k in $kalanlar) { Write-Host ('    ' + $k) -ForegroundColor Red }
+}
+Write-Host ('TOTAL: ' + $toplamGecen + ' passed, ' + $toplamKalan + ' failed')
+$gercek = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'BedrockServerPanel'
+Write-Host ('real %LOCALAPPDATA%\BedrockServerPanel exists: ' + (Test-Path -LiteralPath $gercek))
+Write-Host ('leftover playitd processes: ' + @(Get-Process -Name 'playitd' -ErrorAction SilentlyContinue).Count)

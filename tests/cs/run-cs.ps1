@@ -1,0 +1,41 @@
+﻿# Builds ServerPanel.exe from a COPY of the repo's app folder (never in place) inside the test work folder,
+# then runs Probe.exe against k1\app\ServerPanel.exe and ProbeFeatures.exe against k2\app\ServerPanel.exe.
+$ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'test-paths.ps1')
+$t = $PSScriptRoot
+$w = Get-TestWorkDir 'cs'
+$src = Join-Path $RepoRoot 'app'
+$b = Join-Path $w 'build'
+if (Test-Path -LiteralPath $b) { Remove-Item -LiteralPath $b -Recurse -Force }
+[void](New-Item -ItemType Directory -Path $b)
+Copy-Item -LiteralPath $src -Destination (Join-Path $b 'app') -Recurse
+foreach ($lang in 'tr', 'en') {
+  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $b 'app\src\build.ps1') -Language $lang
+  if ($LASTEXITCODE -ne 0) { throw "build.ps1 -Language $lang failed: $LASTEXITCODE" }
+}
+$k = Join-Path $w 'k1\app'
+if (Test-Path -LiteralPath (Join-Path $w 'k1')) { Remove-Item -LiteralPath (Join-Path $w 'k1') -Recurse -Force }
+[void](New-Item -ItemType Directory -Path $k)
+Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k
+# The exe's version comes from app\VERSION (build.ps1 writes it into the version attributes).
+$want = ([IO.File]::ReadAllText((Join-Path $src 'VERSION'))).Trim()
+$got = (Get-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe')).VersionInfo
+Write-Host ('VERSION ' + $want + ' / ProductVersion ' + $got.ProductVersion + ' / FileVersion ' + $got.FileVersion)
+if ($got.ProductVersion -ne $want -or $got.FileVersion -ne ($want + '.0')) { throw 'exe version does not match app\VERSION' }
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo ('/out:' + (Join-Path $w 'Probe.exe')) /r:System.Web.Extensions.dll (Join-Path $t 'Probe.cs')
+if ($LASTEXITCODE -ne 0) { throw 'probe compile failed' }
+& (Join-Path $w 'Probe.exe') (Join-Path $k 'ServerPanel.exe')
+$first = $LASTEXITCODE
+# Post-3.0 features (second backup folder, .mcworld import/export, packs, update notice): own fake install k2 (+ k2-work for scratch files).
+$k2 = Join-Path $w 'k2\app'
+foreach ($d in (Join-Path $w 'k2'), (Join-Path $w 'k2-work')) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+[void](New-Item -ItemType Directory -Path $k2)
+Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs')
+if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
+& (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
+$second = $LASTEXITCODE
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second)
+if ($first -ne 0) { exit $first }
+exit $second

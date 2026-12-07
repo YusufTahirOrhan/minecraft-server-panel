@@ -1,0 +1,72 @@
+// Static check of the panel UI (port of i18n\ui\denetle.js to the v3 names): ids, dictionary keys, inline style/event attributes.
+// Usage: node check-ui.js <app\panel folder>
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const K = process.argv[2];
+const html = fs.readFileSync(path.join(K, 'index.html'), 'utf8');
+const js = fs.readFileSync(path.join(K, 'panel.js'), 'utf8');
+let errors = 0;
+const fail = (m) => { errors++; console.log('ERROR:', m); };
+
+// Extract the dictionary: evaluate the TEXTS object.
+const start = js.indexOf('const TEXTS = {');
+const end = js.indexOf('\n  let language = ');
+if (start < 0 || end < 0) { console.log('ERROR: TEXTS / language anchors not found'); process.exit(1); }
+const TEXTS = new Function(js.slice(start, end).replace('const TEXTS =', 'return'))();
+const tr = Object.keys(TEXTS.tr), en = Object.keys(TEXTS.en);
+for (const k of tr) if (!(k in TEXTS.en)) fail('missing in en: ' + k);
+for (const k of en) if (!(k in TEXTS.tr)) fail('missing in tr: ' + k);
+console.log('dictionary keys tr/en:', tr.length, en.length);
+// Same placeholders in both languages (string values only)
+for (const k of tr) {
+  const a = TEXTS.tr[k], b = TEXTS.en[k];
+  if (typeof a === 'string' && typeof b === 'string') {
+    const pa = (a.match(/\{\w+\}/g) || []).sort().join(), pb = (b.match(/\{\w+\}/g) || []).sort().join();
+    if (pa !== pb) fail('placeholders differ: ' + k + ' [' + pa + '] [' + pb + ']');
+    if (a.split('**').length % 2 === 0 || b.split('**').length % 2 === 0) fail('unpaired **: ' + k);
+  }
+}
+// HTML keys
+const htmlKeys = [...html.matchAll(/data-(?:i18n(?:-rich|-placeholder|-title|-aria-label)?|notification)="([^"]+)"/g)].map((m) => m[1]);
+for (const k of new Set(htmlKeys)) if (!(k in TEXTS.tr)) fail('HTML key not in dictionary: ' + k);
+// JS t('...') keys
+const jsKeys = [...js.slice(end).matchAll(/\bt\('([^']+)'/g)].map((m) => m[1]);
+for (const k of new Set(jsKeys)) if (!k.endsWith('.') && !(k in TEXTS.tr)) fail('JS key not in dictionary: ' + k);
+// Keys in the form t(cond ? 'a' : 'b'): every quoted string in the code that looks like a dictionary namespace
+for (const m of js.slice(end).matchAll(/'([a-z]+\.[A-Za-z0-9.]+)'/g)) {
+  const k = m[1];
+  if (/^(serverPanelLanguage|sunucuPaneliDil|panel\.)/.test(k) || /\.(js|css|svg|html|json|png|zip)$/.test(k) || k.endsWith('.')) continue;
+  jsKeys.push(k);
+  if (!(k in TEXTS.tr)) fail('JS string not in dictionary: ' + k);
+}
+// Keys built from a prefix (values as the panel/server send them)
+const prefixes = { 'status.name.': ['off', 'starting', 'running', 'stopping', 'orphaned', 'disconnected'], 'mode.': ['survival', 'creative', 'adventure'],
+  'difficulty.': ['peaceful', 'easy', 'normal', 'hard'], 'dimension.': ['0', '1', '2'], 'releaseType.': ['stable', 'preview'],
+  'internet.status.': ['off', 'starting', 'on', 'error'],   // tunnel state "connecting" is shown with internet.status.starting
+  'rule.': ['showCoordinates', 'keepInventory', 'playersSleepingPercentage', 'doDayLightCycle', 'doWeatherCycle', 'doMobSpawning',
+    'mobGriefing', 'pvp', 'doFireTick', 'tntExplodes', 'naturalRegeneration', 'doImmediateRespawn'] };
+for (const [o, l] of Object.entries(prefixes)) for (const x of l) if (!((o + x) in TEXTS.tr)) fail('prefixed key missing: ' + o + x);
+// Unused keys (info)
+const used = new Set([...htmlKeys, ...jsKeys]);
+for (const [o, l] of Object.entries(prefixes)) for (const x of l) used.add(o + x);
+const unused = tr.filter((k) => !used.has(k));
+console.log('unused keys:', unused.join(', ') || '-');
+// Ids
+const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+const count = {};
+for (const i of ids) count[i] = (count[i] || 0) + 1;
+for (const [i, n] of Object.entries(count)) if (n > 1) fail('duplicate id: ' + i);
+const jsIds = new Set([...js.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]));
+for (const i of jsIds) if (!count[i]) fail('$() id not in HTML: ' + i);
+const loopIds = [...js.matchAll(/for \(const id of \[([^\]]+)\]\)/g)].flatMap((m) => m[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1)));
+for (const i of loopIds) if (!count[i]) fail('loop id missing: ' + i);
+console.log('$() id count:', jsIds.size, 'HTML ids:', ids.length);
+// Inline styles and events
+if (/\sstyle\s*=/.test(html)) fail('style= present');
+if (/\son[a-z]+\s*=/i.test(html)) fail('on*= present');
+if (/<script(?![^>]*\bsrc=)/.test(html)) fail('inline script');
+if (/<style/.test(html)) fail('inline style');
+if (/\.style\.|setAttribute\('style'|innerHTML|insertAdjacentHTML/.test(js)) fail('JS style/innerHTML');
+console.log(errors ? 'ERROR COUNT ' + errors : 'ALL CHECKS PASSED');
+process.exit(errors ? 1 : 0);

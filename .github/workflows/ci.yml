@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Check out (full history; some tests read old versions from it)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js (UI check)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build ServerPanel.exe (tr + en, from a copy of app\)
+        run: .\tests\run-tests.ps1 -Suite build
+
+      - name: PowerShell suite
+        if: success() || failure()
+        run: .\tests\run-tests.ps1 -Suite ps
+
+      - name: Setup suite
+        if: success() || failure()
+        run: .\tests\run-tests.ps1 -Suite setup
+
+      - name: Migration suite
+        if: success() || failure()
+        run: .\tests\run-tests.ps1 -Suite migration
+
+      - name: C# probes
+        if: success() || failure()
+        run: .\tests\run-tests.ps1 -Suite cs
+
+      - name: UI check
+        if: success() || failure()
+        run: .\tests\run-tests.ps1 -Suite ui
+
+      - name: Release packaging
+        if: success() || failure()
+        run: .\tests\run-tests.ps1 -Suite release
+
+      - name: Keep the suite outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: ${{ runner.temp }}/bsp-tests/out/
+          if-no-files-found: ignore

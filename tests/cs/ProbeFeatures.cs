@@ -1,0 +1,628 @@
+// HTTP probe for the post-3.0 features (second backup folder, .mcworld import/export, packs): loads a compiled copy of the panel from a
+// fake install (k2\app), makes it listen on a random 127.0.0.x:port (never 19150) and sends requests. Writes only below this folder.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+static partial class ProbeFeatures
+{
+    const BindingFlags SF = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+    static Type P, DI;
+    static IPAddress address;
+    static int port;
+    static int good, bad;
+    static string AppDir, RootDir, BedrockDir, SettingsFile, Work;
+
+    // The fake install must live under a test work folder (marked by .bsp-test-work, written by tests\test-paths.ps1)
+    // and never under a real server folder.
+    static bool InsideTestWork(string dir)
+    {
+        if (dir.IndexOf("mcserver", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+        for (var d = new DirectoryInfo(dir); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, ".bsp-test-work"))) return true;
+        return false;
+    }
+
+    static int Main(string[] args)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        var exe = Path.GetFullPath(args[0]);
+        AppDir = Path.GetDirectoryName(exe);
+        if (!InsideTestWork(AppDir)) { Console.WriteLine("safety: " + AppDir); return 2; }
+        RootDir = Path.GetDirectoryName(AppDir);
+        BedrockDir = Path.Combine(RootDir, "bedrock");
+        Work = Path.Combine(Path.GetDirectoryName(RootDir), Path.GetFileName(RootDir) + "-work");
+        if (Directory.Exists(Work)) Directory.Delete(Work, true);
+        Directory.CreateDirectory(Work);
+        SettingsFile = Path.Combine(AppDir, "management-settings.json");
+        Directory.CreateDirectory(Path.Combine(BedrockDir, "worlds"));
+        Directory.CreateDirectory(Path.Combine(BedrockDir, "backups"));
+        File.WriteAllText(Path.Combine(BedrockDir, "server.properties"), "server-name=Test\r\nlevel-name=Alpha\r\ngamemode=survival\r\ndifficulty=easy\r\n", new UTF8Encoding(false));
+        var A = Assembly.LoadFrom(exe);
+        P = A.GetType("ServerPanel.Program", true);
+        DI = A.GetType("ServerPanel.Listener", true);
+        if (!string.Equals((string)P.GetField("AppDir", SF).GetValue(null), AppDir, StringComparison.OrdinalIgnoreCase)) { Console.WriteLine("safety: path"); return 2; }
+        InstallFakeFetch();   // the panel update check never reaches GitHub from here
+        // Never touch %LOCALAPPDATA% or the Startup folder.
+        P.GetField("internetDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-playit"));
+        P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
+        Setup();
+        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests })
+        {
+            try { t(); }
+            catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
+        }
+        Console.WriteLine("RESULT good=" + good + " bad=" + bad);
+        return bad == 0 ? 0 : 1;
+    }
+
+    static void Setup()
+    {
+        var rnd = new Random();
+        for (int i = 0; i < 20; i++)
+        {
+            address = IPAddress.Parse("127.0.0." + rnd.Next(40, 250));
+            port = rnd.Next(20000, 60000);
+            if (port == 19150) continue;
+            var d = DI.GetConstructor(new[] { typeof(IPAddress), typeof(IPAddress), typeof(int) }).Invoke(new object[] { address, IPAddress.Parse("127.0.0.1"), port });
+            if ((string)DI.GetMethod("Configure").Invoke(d, new object[] { false }) != null) continue;
+            var handler = (WaitCallback)Delegate.CreateDelegate(typeof(WaitCallback), P.GetMethod("HandleClient", SF));
+            var t = new Thread(() => { try { DI.GetMethod("AcceptLoop").Invoke(d, new object[] { handler }); } catch { } });
+            t.IsBackground = true;
+            t.Start();
+            Console.WriteLine("listener " + address + ":" + port);
+            return;
+        }
+        throw new Exception("could not set up the listener");
+    }
+
+    static byte[] SendBytes(byte[] request)
+    {
+        using (var c = new TcpClient(AddressFamily.InterNetwork))
+        {
+            c.Connect(address, port);
+            c.ReceiveTimeout = 60000;
+            var ns = c.GetStream();
+            try { ns.Write(request, 0, request.Length); } catch (IOException) { }
+            var ms = new MemoryStream();
+            var t = new byte[65536];
+            int n;
+            try { while ((n = ns.Read(t, 0, t.Length)) > 0) ms.Write(t, 0, n); } catch (IOException) { }
+            return ms.ToArray();
+        }
+    }
+    static string Send(string request) { return Encoding.UTF8.GetString(SendBytes(Encoding.UTF8.GetBytes(request))); }
+
+    static string Get(string path) { return Send("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n"); }
+    static string Post(string path, string json)
+    {
+        return Send("POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nX-Panel: 1\r\nContent-Type: application/json\r\nContent-Length: "
+            + Encoding.UTF8.GetByteCount(json) + "\r\nConnection: close\r\n\r\n" + json);
+    }
+    // Binary upload (the body is the file itself); extra: additional header lines ("Name: value\r\n").
+    static string Upload(string path, byte[] body, string extra)
+    {
+        var h = Encoding.ASCII.GetBytes("POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\n" + (extra ?? "X-Panel: 1\r\n")
+            + "Content-Type: application/octet-stream\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+        var all = new byte[h.Length + body.Length];
+        Buffer.BlockCopy(h, 0, all, 0, h.Length);
+        Buffer.BlockCopy(body, 0, all, h.Length, body.Length);
+        return Encoding.UTF8.GetString(SendBytes(all));
+    }
+    static string Body(string y) { int i = y.IndexOf("\r\n\r\n"); return i < 0 ? "" : y.Substring(i + 4); }
+    static Dictionary<string, object> J(string y)
+    {
+        try { return new JavaScriptSerializer().DeserializeObject(Body(y)) as Dictionary<string, object>; }
+        catch { return null; }
+    }
+    static object D(Dictionary<string, object> d, params string[] keys)
+    {
+        object o = d;
+        foreach (var k in keys) { var x = o as Dictionary<string, object>; if (x == null || !x.TryGetValue(k, out o)) return null; }
+        return o;
+    }
+    static void Check(bool condition, string name, object extra)
+    {
+        if (condition) good++; else bad++;
+        Console.WriteLine((condition ? "  ok   " : "  BAD  ") + name + (condition ? "" : "  -> " + (extra is string ? (string)extra : new JavaScriptSerializer().Serialize(extra))));
+    }
+    static void Equal(object a, object b, string name, object extra) { Check(object.Equals(a, b), name + " [" + a + "]", extra ?? a); }
+    static void WriteSettings(string m) { File.WriteAllText(SettingsFile, m, new UTF8Encoding(false)); Thread.Sleep(30); }
+    static string ReadSettings() { return File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : null; }
+    static string Message(string y) { return (string)D(J(y), "message"); }
+    static string JsonString(string s) { return new JavaScriptSerializer().Serialize(s); }
+
+    // ================================================================ second backup folder
+    static void SecondBackupTests()
+    {
+        Console.WriteLine("== second backup folder: rule (same cases as the PowerShell test)");
+        var rule = P.GetMethod("IsValidSecondBackupFolder", SF);
+        Func<string, bool> valid = s => (bool)rule.Invoke(null, new object[] { s });
+        foreach (var s in new[] { @"D:\Backups", @"D:\Backups\", @"E:\", @"z:\a b\c", @"C:\Data\OneDrive\Minecraft yedek", @"D:\" + new string('a', 197), RootDir + "2\\x", Path.GetDirectoryName(RootDir) })
+            Check(valid(s), "rule: valid " + s.Substring(0, Math.Min(40, s.Length)), s);
+        foreach (var s in new[] { "", "D:", "D:Backups", @"\\server\share", @"\\?\D:\x", "D:/Backups", @"D:\a\..\b", @"D:\a\.\b", @"D:\a\\b", @"D:\\", @"D:\a.", @"D:\a ", @"D:\a\ b \c ",
+            @"D:\CON", @"D:\x\nul.txt", @"D:\a*b", @"D:\a?b", @"D:\a|b", "D:\\a\"b", @"D:\a<b", @"D:\a:b", "D:\\a\tb", @"D:\" + new string('a', 198), @"1:\x", @"relative\path",
+            RootDir, RootDir + "\\", RootDir + @"\bedrock\backups", RootDir.ToUpperInvariant() + @"\app", null })
+            Check(!valid(s), "rule: invalid \"" + (s ?? "null").Substring(0, Math.Min(40, (s ?? "null").Length)) + "\"", s);
+
+        if (File.Exists(SettingsFile)) File.Delete(SettingsFile);
+        Console.WriteLine("== second backup folder: API");
+        var y = J(Get("/api/management"));
+        Equal(D(y, "values", "secondBackupFolder"), "", "off (empty) by default", y);
+        Check(D(J(Get("/api/backups")), "second") == null, "backups: second null while off", null);
+        const string invalidTr = "İkinci yedek klasörü, kurulum klasörünün dışında tam bir yol olmalı (örn. D:\\Yedekler); ağ yolları kabul edilmez.";
+        Equal(Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":\"\\\\\\\\nas\\\\x\"}}")), invalidTr, "network path rejected (tr)", null);
+        Equal(Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":\"yedek\"}}")), invalidTr, "relative path rejected", null);
+        Equal(Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":" + JsonString(Path.Combine(BedrockDir, "backups")) + "}}")), invalidTr, "folder inside the install rejected", null);
+        Equal(Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":5}}")), "Geçersiz değer.", "number rejected", null);
+        var second = Path.Combine(Work, "second");
+        Equal(Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":" + JsonString(second) + "}}")),
+            "Klasör bulunamadı. Sürücüyü takın ya da klasörü oluşturup yeniden deneyin.", "missing folder rejected at save", null);
+        Check(!File.Exists(SettingsFile), "rejected values write no file", ReadSettings());
+        Directory.CreateDirectory(second);
+        var m = Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":" + JsonString("  " + second + "  ") + "}}"));
+        Check(m == "Kaydedildi." || (m ?? "").StartsWith("Kaydedildi. "), "existing folder saved (trimmed)", m);
+        Check((ReadSettings() ?? "").Contains("\"SecondBackupFolder\":" + JsonString(second)), "file has SecondBackupFolder", ReadSettings());
+        Equal(D(J(Get("/api/management")), "values", "secondBackupFolder"), second, "GET returns the folder", null);
+
+        // Remote devices (phones) may not change it: SaveManagement(g, local: false).
+        var g = new Dictionary<string, object>();
+        var v = new Dictionary<string, object>();
+        v["secondBackupFolder"] = "";
+        g["values"] = v;
+        var r = (Dictionary<string, object>)P.GetMethod("SaveManagement", SF).Invoke(null, new object[] { g, false });
+        Equal(r["message"], "İkinci yedek klasörü yalnızca sunucu bilgisayarından değiştirilebilir.", "phone request refused", r);
+        Equal(D(J(Get("/api/management")), "values", "secondBackupFolder"), second, "folder unchanged after the phone request", null);
+
+        Console.WriteLine("== second backup folder: read-only list");
+        foreach (var n in new[] { "backup_2026-01-01_10-00-00.zip", "backup_2026-01-02_10-00-00.zip", "backup_manual.zip", "backup_2026-01-03_10-00-00.zip.tmp", "notes.txt" })
+            File.WriteAllText(Path.Combine(second, n), "x");
+        var s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
+        Check(s2 != null && (bool)s2["available"] && (string)s2["folder"] == second, "backups: second available", s2);
+        var names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
+        Check(names.SequenceEqual(new[] { "backup_2026-01-02_10-00-00.zip", "backup_2026-01-01_10-00-00.zip" }), "backups: only backup_<ts>.zip files, newest first", names);
+        var local = ((object[])D(J(Get("/api/backups")), "backups")).Length;
+        Equal(local, 0, "local list unchanged (restore stays local)", null);
+
+        // Drive not connected: a drive letter that does not exist; the list answers at once with available = false.
+        var used = DriveInfo.GetDrives().Select(x => char.ToUpperInvariant(x.Name[0])).ToList();
+        var free = "QRSTUVWXYJKLMNOP".First(c => !used.Contains(c));
+        WriteSettings("{\"SecondBackupFolder\":" + JsonString(free + @":\Backups") + "}");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
+        sw.Stop();
+        Check(s2 != null && !(bool)s2["available"] && ((object[])s2["backups"]).Length == 0 && sw.ElapsedMilliseconds < 5000, "backups: drive " + free + ": not connected -> available false (" + sw.ElapsedMilliseconds + " ms)", s2);
+        WriteSettings("{\"SecondBackupFolder\":" + JsonString(RootDir + @"\bedrock") + "}");
+        Equal(D(J(Get("/api/management")), "values", "secondBackupFolder"), "", "invalid value in the file -> off", null);
+        m = Message(Post("/api/management", "{\"values\":{\"secondBackupFolder\":\"\"}}"));
+        Check(m == "Kaydedildi." || (m ?? "").StartsWith("Kaydedildi. "), "empty saves off", m);
+        Check((ReadSettings() ?? "").Contains("\"SecondBackupFolder\":\"\""), "file has SecondBackupFolder \"\"", ReadSettings());
+        File.Delete(SettingsFile);
+    }
+
+    // ================================================================ helpers for crafted zips
+    // entries: name -> content (null = directory entry). Names are written exactly as given (also unsafe ones).
+    static byte[] MakeZip(params KeyValuePair<string, byte[]>[] entries)
+    {
+        var ms = new MemoryStream();
+        using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
+            foreach (var e in entries)
+            {
+                var entry = z.CreateEntry(e.Key);
+                if (e.Value != null) using (var s = entry.Open()) s.Write(e.Value, 0, e.Value.Length);
+            }
+        return ms.ToArray();
+    }
+    // Hand-written zip (stored, no compression) whose entry names are written byte for byte, including names .NET refuses to create
+    // (control characters, '<', ...): how a malicious file would look.
+    static byte[] RawZip(params KeyValuePair<string, byte[]>[] entries)
+    {
+        var ms = new MemoryStream();
+        var w = new BinaryWriter(ms);
+        var central = new MemoryStream();
+        var cw = new BinaryWriter(central);
+        foreach (var e in entries)
+        {
+            var name = Encoding.UTF8.GetBytes(e.Key);
+            var data = e.Value ?? new byte[0];
+            uint crc = Crc32(data);
+            var offset = (uint)ms.Position;
+            w.Write(0x04034b50u); w.Write((ushort)20); w.Write((ushort)0x0800); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)0x21);
+            w.Write(crc); w.Write((uint)data.Length); w.Write((uint)data.Length); w.Write((ushort)name.Length); w.Write((ushort)0);
+            w.Write(name); w.Write(data);
+            cw.Write(0x02014b50u); cw.Write((ushort)20); cw.Write((ushort)20); cw.Write((ushort)0x0800); cw.Write((ushort)0); cw.Write((ushort)0); cw.Write((ushort)0x21);
+            cw.Write(crc); cw.Write((uint)data.Length); cw.Write((uint)data.Length); cw.Write((ushort)name.Length); cw.Write((ushort)0); cw.Write((ushort)0);
+            cw.Write((ushort)0); cw.Write((ushort)0); cw.Write(0u); cw.Write(offset); cw.Write(name);
+        }
+        var cdOffset = (uint)ms.Position;
+        var cd = central.ToArray();
+        w.Write(cd);
+        w.Write(0x06054b50u); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)entries.Length); w.Write((ushort)entries.Length);
+        w.Write((uint)cd.Length); w.Write(cdOffset); w.Write((ushort)0);
+        w.Flush();
+        return ms.ToArray();
+    }
+    static uint Crc32(byte[] data)
+    {
+        uint c = 0xFFFFFFFF;
+        foreach (var b in data)
+        {
+            c ^= b;
+            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        }
+        return ~c;
+    }
+    static KeyValuePair<string, byte[]> E(string name, string text) { return new KeyValuePair<string, byte[]>(name, text == null ? null : Encoding.UTF8.GetBytes(text)); }
+    static KeyValuePair<string, byte[]> E(string name, byte[] data) { return new KeyValuePair<string, byte[]>(name, data); }
+
+    // Simulates a running server for the panel: holds the server manager's lock (Local\BedrockServerPanel.Host) for the call.
+    // Skipped (returns false) if something else holds it already.
+    static bool WithServerRunning(Action a)
+    {
+        bool created;
+        using (var m = new Mutex(true, @"Local\BedrockServerPanel.Host", out created))
+        {
+            if (!created) { Console.WriteLine("  SKIP server-running checks: the lock exists already"); return false; }
+            try { a(); }
+            finally { m.ReleaseMutex(); }
+        }
+        return true;
+    }
+
+    // Every file below the fake install and its work folder, relative, sorted (to prove nothing was written outside the new folder).
+    static List<string> Tree(string root)
+    {
+        if (!Directory.Exists(root)) return new List<string>();
+        return Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories).Select(x => x.Substring(root.Length)).OrderBy(x => x, StringComparer.Ordinal).ToList();
+    }
+    // Sends the start of a request, then closes the sending side (as if the browser stopped) and reads the answer.
+    static string SendHalf(string request)
+    {
+        using (var c = new TcpClient(AddressFamily.InterNetwork))
+        {
+            c.Connect(address, port);
+            c.ReceiveTimeout = 30000;
+            var ns = c.GetStream();
+            var b = Encoding.UTF8.GetBytes(request);
+            ns.Write(b, 0, b.Length);
+            c.Client.Shutdown(SocketShutdown.Send);
+            var ms = new MemoryStream();
+            var t = new byte[8192];
+            int n;
+            try { while ((n = ns.Read(t, 0, t.Length)) > 0) ms.Write(t, 0, n); } catch (IOException) { }
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+    }
+    static string WorldsDir { get { return Path.Combine(BedrockDir, "worlds"); } }
+    static string TransferDir { get { return Path.Combine(AppDir, "transfer"); } }
+    static bool TransferEmpty() { return !Directory.Exists(TransferDir) || Directory.GetFileSystemEntries(TransferDir).Length == 0; }
+    static string Prop(string key)
+    {
+        foreach (var l in File.ReadAllLines(Path.Combine(BedrockDir, "server.properties")))
+            if (l.StartsWith(key + "=")) return l.Substring(key.Length + 1);
+        return null;
+    }
+    static byte[] BodyBytes(byte[] y)
+    {
+        for (int i = 0; i + 3 < y.Length; i++)
+            if (y[i] == 13 && y[i + 1] == 10 && y[i + 2] == 13 && y[i + 3] == 10) { var b = new byte[y.Length - i - 4]; Buffer.BlockCopy(y, i + 4, b, 0, b.Length); return b; }
+        return new byte[0];
+    }
+
+    // ================================================================ .mcworld import / export
+    static void WorldTransferTests()
+    {
+        Console.WriteLine("== world export");
+        var alpha = Path.Combine(WorldsDir, "Alpha");
+        Directory.CreateDirectory(Path.Combine(alpha, "db"));
+        File.WriteAllText(Path.Combine(alpha, "level.dat"), "LEVEL-ALPHA");
+        File.WriteAllText(Path.Combine(alpha, "levelname.txt"), "Alpha World");
+        var big = new byte[200000];
+        new Random(3).NextBytes(big);
+        File.WriteAllBytes(Path.Combine(alpha, "db", "000005.ldb"), big);
+        Directory.CreateDirectory(Path.Combine(WorldsDir, "Empty"));
+
+        var y = J(Post("/api/world/export", "{\"folder\":\"Alpha\"}"));
+        var token = D(y, "token") as string;
+        Check((bool)D(y, "done") && token != null && (string)D(y, "fileName") == "Alpha.mcworld", "export prepared, token + file name", y);
+        var raw = SendBytes(Encoding.ASCII.GetBytes("GET /api/world/export/download?token=" + Uri.EscapeDataString(token ?? "") + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n"));
+        var head = Encoding.ASCII.GetString(raw, 0, Math.Min(raw.Length, 600));
+        Check(head.StartsWith("HTTP/1.1 200") && head.Contains("Content-Disposition: attachment; filename=\"Alpha.mcworld\"") && head.Contains("Content-Type: application/octet-stream"), "download: 200, attachment", head);
+        try
+        {
+            using (var z = new ZipArchive(new MemoryStream(BodyBytes(raw))))
+            {
+                var names = z.Entries.Select(e => e.FullName).OrderBy(x => x, StringComparer.Ordinal).ToList();
+                Check(names.SequenceEqual(new[] { "db/000005.ldb", "level.dat", "levelname.txt" }), "download: .mcworld with level.dat at the top", names);
+                var ms = new MemoryStream();
+                using (var s = z.GetEntry("db/000005.ldb").Open()) s.CopyTo(ms);
+                Check(ms.ToArray().SequenceEqual(big), "download: file contents identical", null);
+            }
+        }
+        catch (Exception e) { Check(false, "download is a zip", e.Message); }
+        Check(TransferEmpty(), "export file deleted after the download", Tree(TransferDir));
+        var again = Get("/api/world/export/download?token=" + Uri.EscapeDataString(token ?? ""));
+        Check(again.StartsWith("HTTP/1.1 404"), "the link works only once", again);
+        Check(Get("/api/world/export/download?token=abc").StartsWith("HTTP/1.1 404") && Get("/api/world/export/download").StartsWith("HTTP/1.1 404"), "unknown / missing token -> 404", null);
+        Equal(Message(Post("/api/world/export", "{\"folder\":\"..\\\\..\\\\app\"}")), "Dünya bulunamadı.", "export: path outside worlds -> not found", null);
+        Equal(Message(Post("/api/world/export", "{\"folder\":\"Nope\"}")), "Dünya bulunamadı.", "export: unknown world", null);
+        Equal(Message(Post("/api/world/export", "{\"folder\":\"Empty\"}")), "Bu klasörde bir dünya yok (level.dat bulunamadı).", "export: folder without level.dat", null);
+        Check(Send("POST /api/world/export HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nContent-Type: application/json\r\nContent-Length: 18\r\nConnection: close\r\n\r\n{\"folder\":\"Alpha\"}").StartsWith("HTTP/1.1 403"), "export without X-Panel -> 403", null);
+        WithServerRunning(() =>
+            Equal(Message(Post("/api/world/export", "{\"folder\":\"Alpha\"}")), "Dünyayı dışa aktarmak için önce sunucuyu kapatın.", "export refused while the server runs", null));
+        Check(TransferEmpty(), "no export files left", Tree(TransferDir));
+
+        Console.WriteLine("== world import: valid files");
+        var level = Encoding.UTF8.GetBytes("LEVEL-IMPORTED");
+        var r = J(Upload("/api/world/import", MakeZip(E("level.dat", level), E("levelname.txt", "Beta Dünya"), E("db/", (byte[])null), E("db/1.ldb", "x")), null));
+        Check(r != null && (bool)D(r, "done") && (string)D(r, "folder") == "Beta Dunya", "import: new folder from levelname.txt (Turkish letters folded)", r);
+        Check(File.ReadAllBytes(Path.Combine(WorldsDir, "Beta Dunya", "level.dat")).SequenceEqual(level) && File.Exists(Path.Combine(WorldsDir, "Beta Dunya", "db", "1.ldb")), "import: files in place", null);
+        Equal(Prop("level-name"), "Alpha", "import without the box: level-name unchanged", null);
+        r = J(Upload("/api/world/import", MakeZip(E("level.dat", "OTHER"), E("levelname.txt", "Beta Dünya")), null));
+        Equal(D(r, "folder"), "Beta Dunya-2", "same name again -> new folder Beta Dunya-2 (never overwritten)", r);
+        Check(File.ReadAllBytes(Path.Combine(WorldsDir, "Beta Dunya", "level.dat")).SequenceEqual(level), "the first import is untouched", null);
+        r = J(Upload("/api/world/import", MakeZip(E("My World/level.dat", "DEEP"), E("My World/db/a", "a")), null));
+        Check((string)D(r, "folder") == "My World" && File.ReadAllText(Path.Combine(WorldsDir, "My World", "level.dat")) == "DEEP" && File.Exists(Path.Combine(WorldsDir, "My World", "db", "a")), "level.dat one folder deep: the folder's contents are imported", r);
+        r = J(Upload("/api/world/import?name=" + Uri.EscapeDataString("Ada/../../x"), MakeZip(E("level.dat", "N")), null));
+        Equal(D(r, "folder"), "Adax", "name parameter is cleaned (no path characters)", r);
+
+        Console.WriteLine("== world import with activation");
+        var propsBefore = File.ReadAllText(Path.Combine(BedrockDir, "server.properties"));
+        r = J(Upload("/api/world/import?activate=1", MakeZip(E("level.dat", "ACT"), E("levelname.txt", "Gamma")), null));
+        Check((bool)D(r, "done") && (string)D(r, "folder") == "Gamma" && Equals(D(r, "selected"), true), "activate=1: imported and selected", r);
+        Equal(Prop("level-name"), "Gamma", "level-name is the new world", null);
+        Check(File.Exists(Path.Combine(BedrockDir, "server.properties.bak")) && File.ReadAllText(Path.Combine(BedrockDir, "server.properties.bak")) == propsBefore, "server.properties backed up first (.bak)", null);
+        var worldsBefore = Tree(WorldsDir);
+        WithServerRunning(() =>
+        {
+            Equal(Message(Upload("/api/world/import?activate=1", MakeZip(E("level.dat", "R")), null)),
+                "Sunucu açıkken içe aktarılan dünya seçilemez. Önce sunucuyu kapatın ya da kutuyu işaretlemeden içe aktarın.", "activate while the server runs -> refused before upload", null);
+            r = J(Upload("/api/world/import", MakeZip(E("level.dat", "R"), E("levelname.txt", "Running")), null));
+            Check((bool)D(r, "done") && (string)D(r, "folder") == "Running" && Prop("level-name") == "Gamma", "import without the box works while the server runs (new folder only)", r);
+        });
+        Directory.Delete(Path.Combine(WorldsDir, "Running"), true);
+        Check(Tree(WorldsDir).SequenceEqual(worldsBefore), "worlds unchanged by the refused request", null);
+
+        Console.WriteLine("== world import: malicious and invalid files");
+        var outside = Tree(RootDir);
+        var cases = new List<KeyValuePair<string, byte[]>>
+        {
+            new KeyValuePair<string, byte[]>("../ traversal", RawZip(E("level.dat", "x"), E("../evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("..\\ traversal", RawZip(E("level.dat", "x"), E("..\\evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("deep ../ traversal", RawZip(E("level.dat", "x"), E("db/../../../evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("absolute /path", RawZip(E("level.dat", "x"), E("/evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("absolute \\path", RawZip(E("level.dat", "x"), E("\\evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("drive letter", RawZip(E("level.dat", "x"), E("C:/evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("drive-relative", RawZip(E("level.dat", "x"), E("C:evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("UNC", RawZip(E("level.dat", "x"), E("\\\\server\\share\\evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("alternate stream", RawZip(E("level.dat", "x"), E("level.dat:evil", "EVIL"))),
+            new KeyValuePair<string, byte[]>("device name", RawZip(E("level.dat", "x"), E("db/CON", "EVIL"))),
+            new KeyValuePair<string, byte[]>("device name with extension", RawZip(E("level.dat", "x"), E("nul.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("trailing dot", RawZip(E("level.dat", "x"), E("db./a", "EVIL"))),
+            new KeyValuePair<string, byte[]>("dot segment", RawZip(E("level.dat", "x"), E("./a", "EVIL"))),
+            new KeyValuePair<string, byte[]>("control character", RawZip(E("level.dat", "x"), E("a\u0001b", "EVIL"))),
+            new KeyValuePair<string, byte[]>("duplicate (case)", RawZip(E("level.dat", "x"), E("LEVEL.DAT", "EVIL"))),
+            new KeyValuePair<string, byte[]>("file and folder with one name", RawZip(E("level.dat", "x"), E("db", "f"), E("db/", (byte[])null))),
+        };
+        foreach (var c in cases)
+        {
+            r = J(Upload("/api/world/import", c.Value, null));
+            var msg = (string)D(r, "message") ?? "";
+            Check(r != null && !(bool)D(r, "done") && msg.StartsWith("Dosyada "), "rejected: " + c.Key + " (" + msg + ")", r);
+        }
+        r = J(Upload("/api/world/import", MakeZip(E("db/a", "x"), E("readme.txt", "x")), null));
+        Equal(D(r, "message"), "Bu bir Minecraft dünyası değil: level.dat dosyanın en üstünde ya da tek bir klasörün içinde olmalı.", "no level.dat -> rejected", r);
+        r = J(Upload("/api/world/import", MakeZip(E("a/level.dat", "x"), E("b/level.dat", "x")), null));
+        Equal(D(r, "message"), "Bu bir Minecraft dünyası değil: level.dat dosyanın en üstünde ya da tek bir klasörün içinde olmalı.", "two candidate folders -> rejected", r);
+        r = J(Upload("/api/world/import", MakeZip(E("x/y/level.dat", "x")), null));
+        Check(!(bool)D(r, "done"), "level.dat two folders deep -> rejected", r);
+        Equal(Message(Upload("/api/world/import", Encoding.ASCII.GetBytes("this is not a zip file"), null)), "Dosya geçerli bir .mcworld dosyası değil (zip olarak açılamadı).", "not a zip -> rejected", null);
+        Equal(Message(Upload("/api/world/import", new byte[0], null)), "Dosya boş.", "empty body -> rejected", null);
+        // A declared size above the limit is refused before any of the body is read.
+        var hugeHead = Send("POST /api/world/import HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nX-Panel: 1\r\nContent-Length: 5000000000\r\nConnection: close\r\n\r\nPK");
+        Equal(Message(hugeHead), "Dosya çok büyük (en fazla 1024 MB).", "declared 5 GB -> too large, refused at once", hugeHead);
+        // A body shorter than declared (the sender stops half-way) leaves nothing behind.
+        Equal(Message(SendHalf("POST /api/world/import HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nX-Panel: 1\r\nContent-Length: 100000\r\nConnection: close\r\n\r\nPK")),
+            "Yükleme yarıda kaldı; yeniden deneyin.", "upload cut short -> interrupted", null);
+        Check(Tree(RootDir).SequenceEqual(outside), "nothing was written anywhere by the rejected files (no evil.txt, no new folder, no temp files)", Tree(RootDir).Except(outside));
+        Check(!Directory.GetFiles(Path.GetDirectoryName(RootDir), "evil.txt", SearchOption.AllDirectories).Any() && !File.Exists(@"C:\evil.txt"), "no evil.txt above the install", null);
+
+        Console.WriteLine("== upload rules: X-Panel, Origin");
+        var good = MakeZip(E("level.dat", "x"));
+        Check(Upload("/api/world/import", good, "").StartsWith("HTTP/1.1 403"), "upload without X-Panel -> 403", null);
+        Check(Upload("/api/world/import", good, "X-Panel: 1\r\nOrigin: http://evil.example\r\n").StartsWith("HTTP/1.1 403"), "upload with a foreign Origin -> 403", null);
+        Check(Send("POST /api/world/import HTTP/1.1\r\nHost: evil.example:19150\r\nX-Panel: 1\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx").StartsWith("HTTP/1.1 403"), "upload to a foreign Host -> 403", null);
+        Check(Tree(RootDir).SequenceEqual(outside), "refused uploads write nothing", null);
+        Check(TransferEmpty(), "transfer folder empty after all imports", Tree(TransferDir));
+        // The regular 64 KB limit still applies to every other POST.
+        var bigJson = "{\"command\":\"" + new string('a', 70000) + "\"}";
+        Check(Post("/api/command", bigJson) == "", "other POSTs: body over 64 KB still refused (connection closed)", null);
+        // Restore the selected world for the pack tests.
+        File.WriteAllText(Path.Combine(BedrockDir, "server.properties"), propsBefore.Replace("level-name=Gamma", "level-name=Alpha"));
+    }
+    // ================================================================ packs (.mcpack / .mcaddon)
+    static string Manifest(string name, string uuid, string version, string moduleType)
+    {
+        return "{\"format_version\":2,\"header\":{\"name\":" + JsonString(name) + ",\"description\":\"d\",\"uuid\":\"" + uuid + "\",\"version\":" + version
+            + ",\"min_engine_version\":[1,20,0]},\"modules\":[{\"type\":\"" + moduleType + "\",\"uuid\":\"" + Guid.NewGuid() + "\",\"version\":[1,0,0]}]}";
+    }
+    static string PacksDir(string type) { return Path.Combine(BedrockDir, type == "behavior" ? "behavior_packs" : "resource_packs"); }
+    static string WorldPacks(string world, string type) { return Path.Combine(WorldsDir, world, type == "behavior" ? "world_behavior_packs.json" : "world_resource_packs.json"); }
+    static object[] ReadArray(string path)
+    {
+        try { return new JavaScriptSerializer().DeserializeObject(File.ReadAllText(path)) as object[]; }
+        catch { return null; }
+    }
+    static int CountId(string path, string uuid)
+    {
+        var a = ReadArray(path);
+        return a == null ? -1 : a.Count(o => string.Equals((string)D(o as Dictionary<string, object>, "pack_id"), uuid, StringComparison.OrdinalIgnoreCase));
+    }
+    static Dictionary<string, object> PackRow(Dictionary<string, object> list, string uuid)
+    {
+        var a = D(list, "packs") as object[];
+        return a == null ? null : a.Select(o => o as Dictionary<string, object>).FirstOrDefault(o => (string)o["uuid"] == uuid);
+    }
+    static string InstalledFolder(string uuid)
+    {
+        var p = PackRow(J(Get("/api/packs")), uuid);
+        return p == null ? null : (string)p["folder"];
+    }
+
+    static void PackTests()
+    {
+        const string U1 = "11111111-1111-4111-8111-111111111111";   // resource pack
+        const string U2 = "22222222-2222-4222-8222-222222222222";   // behavior pack of the add-on
+        const string U3 = "33333333-3333-4333-8333-333333333333";   // resource pack of the add-on
+        const string U4 = "44444444-4444-4444-8444-444444444444";   // nested .mcpack
+        const string U9 = "99999999-9999-4999-8999-999999999999";   // pack put there by hand (not by the panel)
+        var props = File.ReadAllText(Path.Combine(BedrockDir, "server.properties"));
+        Check(props.Contains("level-name=Alpha"), "packs: world Alpha selected", props);
+        var alpha = Path.Combine(WorldsDir, "Alpha");
+        // A world list that already has someone else's pack: it must be kept.
+        File.WriteAllText(WorldPacks("Alpha", "resource"), "[{\"pack_id\":\"" + U9 + "\",\"version\":[2,0,0]}]");
+        var originalList = File.ReadAllText(WorldPacks("Alpha", "resource"));
+        var vanilla = Path.Combine(PacksDir("resource"), "vanilla_x");
+        Directory.CreateDirectory(vanilla);
+        File.WriteAllText(Path.Combine(vanilla, "manifest.json"), Manifest("Hand made", U9, "[2,0,0]", "resources"));
+
+        Console.WriteLine("== packs: .mcpack");
+        var r = J(Upload("/api/packs/upload?file=cool.mcpack", MakeZip(E("manifest.json", Manifest("Cool RP", U1, "[1,0,0]", "resources")), E("textures/a.png", "png"), E("pack_icon.png", "i")), null));
+        Check(r != null && (bool)D(r, "done") && Equals(D(r, "installed"), 1), "mcpack installed: " + D(r, "message"), r);
+        var folder = InstalledFolder(U1);
+        Check(folder != null && folder.StartsWith("bsp_Cool_RP_11111111") && File.Exists(Path.Combine(PacksDir("resource"), folder, "textures", "a.png")), "installed into resource_packs\\" + folder, folder);
+        Equal(CountId(WorldPacks("Alpha", "resource"), U1), 1, "enabled for the selected world", File.ReadAllText(WorldPacks("Alpha", "resource")));
+        Equal(CountId(WorldPacks("Alpha", "resource"), U9), 1, "the other pack in the world list is kept", null);
+        Check(File.Exists(WorldPacks("Alpha", "resource") + ".bak") && File.ReadAllText(WorldPacks("Alpha", "resource") + ".bak") == originalList, "world list backed up before the edit (.bak)", null);
+        var a = ReadArray(WorldPacks("Alpha", "resource"));
+        var entry = a.Select(o => o as Dictionary<string, object>).First(o => (string)o["pack_id"] == U1);
+        Check(((object[])entry["version"]).Select(Convert.ToInt32).SequenceEqual(new[] { 1, 0, 0 }), "entry has the version [1,0,0]", entry);
+        var list = J(Get("/api/packs"));
+        var row = PackRow(list, U1);
+        Check(row != null && (bool)row["enabled"] && (string)row["type"] == "resource" && (string)row["name"] == "Cool RP" && (string)row["version"] == "1.0.0", "GET /api/packs: listed, enabled", list);
+        var others = D(list, "others") as object[];
+        Check(others != null && others.Length == 1 && (string)((Dictionary<string, object>)others[0])["uuid"] == U9, "GET /api/packs: the hand-made pack is listed read-only under others", others);
+
+        Console.WriteLine("== packs: same pack again, other version, foreign uuid");
+        r = J(Upload("/api/packs/upload?file=cool.mcpack", MakeZip(E("manifest.json", Manifest("Cool RP", U1, "[1,0,0]", "resources"))), null));
+        Check((bool)D(r, "done") && Equals(D(r, "installed"), 0) && Equals(D(r, "already"), 1), "same uuid + version: already installed (" + D(r, "message") + ")", r);
+        Equal(CountId(WorldPacks("Alpha", "resource"), U1), 1, "no duplicate entry in the world list", null);
+        Equal(Directory.GetDirectories(PacksDir("resource")).Length, 2, "no second folder", Directory.GetDirectories(PacksDir("resource")));
+        r = J(Upload("/api/packs/upload", MakeZip(E("manifest.json", Manifest("Cool RP", U1, "[1,1,0]", "resources"))), null));
+        Equal(D(r, "message"), "\"Cool RP\" başka bir sürümle zaten kurulu; önce onu kaldırın.", "same uuid, other version -> refused", r);
+        r = J(Upload("/api/packs/upload", MakeZip(E("manifest.json", Manifest("Copy", U9, "[2,0,0]", "resources"))), null));
+        Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("panelden kurulmamış"), "uuid of a pack placed by hand -> refused", r);
+        Check(File.Exists(Path.Combine(vanilla, "manifest.json")) && File.ReadAllText(Path.Combine(vanilla, "manifest.json")).Contains("Hand made"), "the hand-made pack folder is untouched", null);
+
+        Console.WriteLine("== packs: .mcaddon (folders and nested .mcpack)");
+        var nested = MakeZip(E("manifest.json", Manifest("Nested RP", U4, "\"1.2.3\"", "resources")), E("texts/en_US.lang", "x"));
+        r = J(Upload("/api/packs/upload?file=addon.mcaddon", MakeZip(
+            E("Addon BP/manifest.json", Manifest("pack.name", U2, "[1,0,0]", "data")), E("Addon BP/entities/a.json", "{}"),
+            E("Addon RP/manifest.json", Manifest("Addon RP", U3, "[1,0,0]", "resources")), E("Addon RP/subpacks/low/manifest.json", "{not a pack root}"),
+            E("extra.mcpack", nested)), null));
+        Check(r != null && (bool)D(r, "done") && Equals(D(r, "installed"), 3), "mcaddon: 3 packs installed (" + D(r, "message") + ")", r);
+        var bp = InstalledFolder(U2);
+        Check(bp != null && bp.StartsWith("bsp_Addon_BP_22222222") && File.Exists(Path.Combine(PacksDir("behavior"), bp, "entities", "a.json")), "behavior pack into behavior_packs (name from the folder for a 'pack.name' key)", bp);
+        Check(File.Exists(Path.Combine(PacksDir("resource"), InstalledFolder(U3) ?? "-", "subpacks", "low", "manifest.json")), "a manifest inside a pack folder stays part of that pack", null);
+        var nf = InstalledFolder(U4);
+        Check(nf != null && File.Exists(Path.Combine(PacksDir("resource"), nf, "texts", "en_US.lang")), "nested .mcpack installed", nf);
+        Equal(CountId(WorldPacks("Alpha", "behavior"), U2), 1, "world_behavior_packs.json created with the behavior pack", null);
+        Check(CountId(WorldPacks("Alpha", "resource"), U3) == 1 && CountId(WorldPacks("Alpha", "resource"), U4) == 1, "both resource packs enabled", null);
+        Check(((object[])D(ReadArray(WorldPacks("Alpha", "resource")).Select(o => o as Dictionary<string, object>).First(o => (string)o["pack_id"] == U4), "version")).Select(Convert.ToInt32).SequenceEqual(new[] { 1, 2, 3 }), "version \"1.2.3\" written as [1,2,3]", null);
+
+        Console.WriteLine("== packs: invalid and malicious files (nothing installed)");
+        var before = Tree(RootDir);
+        var bad = new List<KeyValuePair<string, byte[]>>
+        {
+            new KeyValuePair<string, byte[]>("no manifest", MakeZip(E("textures/a.png", "x"))),
+            new KeyValuePair<string, byte[]>("invalid JSON", MakeZip(E("manifest.json", "{\"header\":"))),
+            new KeyValuePair<string, byte[]>("no uuid", MakeZip(E("manifest.json", "{\"header\":{\"name\":\"x\",\"version\":[1,0,0]},\"modules\":[{\"type\":\"resources\"}]}"))),
+            new KeyValuePair<string, byte[]>("bad uuid", MakeZip(E("manifest.json", Manifest("x", "not-a-uuid", "[1,0,0]", "resources")))),
+            new KeyValuePair<string, byte[]>("bad version", MakeZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0]", "resources")))),
+            new KeyValuePair<string, byte[]>("negative version", MakeZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,-1,0]", "resources")))),
+            new KeyValuePair<string, byte[]>("skin pack", MakeZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "skin_pack")))),
+            new KeyValuePair<string, byte[]>("resources + data", MakeZip(E("manifest.json", "{\"header\":{\"name\":\"x\",\"uuid\":\"" + Guid.NewGuid() + "\",\"version\":[1,0,0]},\"modules\":[{\"type\":\"resources\"},{\"type\":\"data\"}]}"))),
+            new KeyValuePair<string, byte[]>("two packs, one invalid (all or nothing)", MakeZip(E("A/manifest.json", Manifest("Good", Guid.NewGuid().ToString(), "[1,0,0]", "resources")), E("B/manifest.json", "{}"))),
+            new KeyValuePair<string, byte[]>("two packs with one uuid", MakeZip(E("A/manifest.json", Manifest("A", "55555555-5555-4555-8555-555555555555", "[1,0,0]", "resources")), E("B/manifest.json", Manifest("B", "55555555-5555-4555-8555-555555555555", "[1,0,0]", "data")))),
+            new KeyValuePair<string, byte[]>("../ traversal", RawZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "resources")), E("../../evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("absolute path", RawZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "resources")), E("C:/evil.txt", "EVIL"))),
+            new KeyValuePair<string, byte[]>("nested .mcpack with traversal", MakeZip(E("in.mcpack", RawZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "resources")), E("../evil.txt", "EVIL"))))),
+            new KeyValuePair<string, byte[]>("nested file that is not a zip", MakeZip(E("in.mcpack", "nope"))),
+            new KeyValuePair<string, byte[]>("nested .mcpack with a control character", MakeZip(E("in.mcpack", RawZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "resources")), E("a\u0001b", "x"))))),
+            new KeyValuePair<string, byte[]>("not a zip", Encoding.ASCII.GetBytes("plain text")),
+        };
+        foreach (var c in bad)
+        {
+            r = J(Upload("/api/packs/upload", c.Value, null));
+            Check(r != null && !(bool)D(r, "done"), "rejected: " + c.Key + " (" + D(r, "message") + ")", r);
+        }
+        Check(Tree(RootDir).SequenceEqual(before), "rejected files changed nothing (no folder, no world list, no evil.txt, no temp files)", Tree(RootDir).Except(before));
+        Check(TransferEmpty(), "transfer folder empty", Tree(TransferDir));
+        Check(Upload("/api/packs/upload", MakeZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "resources"))), "").StartsWith("HTTP/1.1 403"), "upload without X-Panel -> 403", null);
+
+        Console.WriteLine("== packs: world list that is not valid JSON is never overwritten");
+        Directory.CreateDirectory(Path.Combine(WorldsDir, "Gamma"));
+        File.WriteAllText(Path.Combine(WorldsDir, "Gamma", "level.dat"), "g");
+        File.WriteAllText(WorldPacks("Gamma", "resource"), "{broken");
+        r = J(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"Gamma\",\"enabled\":true}"));
+        Equal(D(r, "message"), "world_resource_packs.json geçersiz; değiştirilmedi.", "enable on a broken list -> refused", r);
+        Equal(File.ReadAllText(WorldPacks("Gamma", "resource")), "{broken", "the broken file is unchanged", null);
+        File.Delete(WorldPacks("Gamma", "resource"));
+
+        Console.WriteLine("== packs: enable / disable");
+        r = J(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"Gamma\",\"enabled\":true}"));
+        Check((bool)D(r, "done") && CountId(WorldPacks("Gamma", "resource"), U1) == 1, "enabled in another world (file created)", r);
+        Check((bool)D(PackRow(J(Get("/api/packs?world=Gamma")), U1), "enabled") && !(bool)D(PackRow(J(Get("/api/packs?world=Gamma")), U3), "enabled"), "GET /api/packs?world=Gamma: per-world state", null);
+        r = J(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"Alpha\",\"enabled\":false}"));
+        Check((bool)D(r, "done") && CountId(WorldPacks("Alpha", "resource"), U1) == 0 && CountId(WorldPacks("Alpha", "resource"), U9) == 1, "disabled in Alpha; the other entry kept", r);
+        Check(Directory.Exists(Path.Combine(PacksDir("resource"), folder)), "disabling keeps the installed folder", null);
+        r = J(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"Alpha\",\"enabled\":true}"));
+        Equal(CountId(WorldPacks("Alpha", "resource"), U1), 1, "enabled again", r);
+        Equal(Message(Post("/api/packs/enable", "{\"uuid\":\"" + U9 + "\",\"world\":\"Alpha\",\"enabled\":false}")), "Paket bulunamadı.", "a pack not installed by the panel can't be changed", null);
+        Equal(Message(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"..\",\"enabled\":true}")), "Dünya bulunamadı.", "world '..' -> not found", null);
+        Equal(Message(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"Alpha\",\"enabled\":\"yes\"}")), "Geçersiz istek.", "enabled must be a boolean", null);
+        Equal(Message(Post("/api/packs/enable", "{\"uuid\":\"../x\",\"world\":\"Alpha\",\"enabled\":true}")), "Paket bulunamadı.", "invalid uuid -> not found", null);
+
+        Console.WriteLine("== packs: server running");
+        WithServerRunning(() =>
+        {
+            Equal(Message(Upload("/api/packs/upload", MakeZip(E("manifest.json", Manifest("x", Guid.NewGuid().ToString(), "[1,0,0]", "resources"))), null)), "Paketleri değiştirmek için önce sunucuyu kapatın.", "upload refused while the server runs", null);
+            Equal(Message(Post("/api/packs/enable", "{\"uuid\":\"" + U1 + "\",\"world\":\"Alpha\",\"enabled\":false}")), "Paketleri değiştirmek için önce sunucuyu kapatın.", "enable refused while the server runs", null);
+            Equal(Message(Post("/api/packs/remove", "{\"uuid\":\"" + U1 + "\"}")), "Paketleri değiştirmek için önce sunucuyu kapatın.", "remove refused while the server runs", null);
+        });
+        Equal(CountId(WorldPacks("Alpha", "resource"), U1), 1, "nothing changed while the server ran", null);
+
+        Console.WriteLine("== packs: remove");
+        // A changed folder (manifest with another uuid) is not deleted.
+        var nestedManifest = Path.Combine(PacksDir("resource"), nf, "manifest.json");
+        var keep = File.ReadAllText(nestedManifest);
+        File.WriteAllText(nestedManifest, Manifest("Changed", "66666666-6666-4666-8666-666666666666", "[1,0,0]", "resources"));
+        r = J(Post("/api/packs/remove", "{\"uuid\":\"" + U4 + "\"}"));
+        Check(!(bool)D(r, "done") && Directory.Exists(Path.Combine(PacksDir("resource"), nf)), "changed folder -> not deleted (" + D(r, "message") + ")", r);
+        File.WriteAllText(nestedManifest, keep);
+        r = J(Post("/api/packs/remove", "{\"uuid\":\"" + U1 + "\"}"));
+        Check((bool)D(r, "done") && !Directory.Exists(Path.Combine(PacksDir("resource"), folder)), "removed: folder deleted", r);
+        Check(CountId(WorldPacks("Alpha", "resource"), U1) == 0 && CountId(WorldPacks("Gamma", "resource"), U1) == 0 && CountId(WorldPacks("Alpha", "resource"), U9) == 1, "removed: turned off in every world first; other entries kept", null);
+        Check(PackRow(J(Get("/api/packs")), U1) == null, "removed: no longer listed", null);
+        Check(Directory.Exists(vanilla) && Directory.Exists(Path.Combine(PacksDir("resource"), InstalledFolder(U3) ?? "-")), "other folders untouched", null);
+        Equal(Message(Post("/api/packs/remove", "{\"uuid\":\"" + U1 + "\"}")), "Paket bulunamadı.", "second remove -> not found", null);
+        // A tampered record pointing outside the packs folder is ignored (never deleted).
+        var reg = Path.Combine(AppDir, "installed-packs.json");
+        var regText = File.ReadAllText(reg);
+        File.WriteAllText(reg, regText.Replace("\"Folder\":\"" + bp + "\"", "\"Folder\":\"..\\\\..\\\\app\""));
+        Equal(Message(Post("/api/packs/remove", "{\"uuid\":\"" + U2 + "\"}")), "Paket bulunamadı.", "tampered record (folder ..\\..\\app) -> ignored", null);
+        Check(File.Exists(Path.Combine(AppDir, "ServerPanel.exe")) && Directory.Exists(Path.Combine(PacksDir("behavior"), bp)), "nothing deleted by the tampered record", null);
+        File.WriteAllText(reg, regText);
+        r = J(Post("/api/packs/remove", "{\"uuid\":\"" + U2 + "\"}"));
+        Check((bool)D(r, "done") && !Directory.Exists(Path.Combine(PacksDir("behavior"), bp)) && CountId(WorldPacks("Alpha", "behavior"), U2) == 0, "behavior pack removed", r);
+        Check(TransferEmpty(), "transfer folder empty at the end", Tree(TransferDir));
+    }
+}
