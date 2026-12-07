@@ -25,7 +25,7 @@ bir panelden yönetilir.
   - girenlere **hoş geldin mesajı**
   - sunucu ayarları: ad, oyun modu, zorluk, oyuncu sayısı, görüş mesafesi ve diğerleri
   - konsol ve tüm oyunculara mesaj
-  - dünyalar: dünya seçme, yeni dünya oluşturma
+  - dünyalar: dünya seçme, yeni dünya oluşturma, **dünya içe/dışa aktarma** (`.mcworld`)
   - yedekler ve **yedekten geri yükleme**; istenirse **ikinci yedek klasörü** (USB bellek ya da OneDrive klasörü)
   - Minecraft sunucusunu tek tıkla güncelleme (Microsoft imzası doğrulanır)
 - **Paneli telefondan açma (isteğe bağlı, varsayılan kapalı).** Panel, aynı Wi-Fi'daki telefonun tarayıcısından PIN ile açılabilir; ayrıntılar aşağıda.
@@ -233,6 +233,21 @@ yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyala
 - **Yedekler** kartı ikinci klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
   bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
+
+## Dünya içe ve dışa aktarma (.mcworld)
+
+- **Dışa aktarma:** panelin **Dünyalar** kartında bir dünyanın yanındaki **Dışa aktar**, dünyayı `.mcworld`
+  dosyası olarak indirir (telefonda, tablette ya da bilgisayarda açınca Minecraft dünyayı içe aktarır). Dosyalar
+  paketlenirken değişmesin diye yalnızca sunucu kapalıyken yapılabilir. Dosya `app\transfer` içinde hazırlanır ve
+  indirildikten sonra silinir (kullanılmayan indirme bağlantısı 10 dakika sonra geçersiz olur).
+- **İçe aktarma:** **Dünya içe aktar (.mcworld)** bölümünde bir `.mcworld` dosyası seçin (en fazla 1 GB). Panel önce
+  dosyayı denetler: `level.dat` dosyanın en üstünde ya da tek bir klasörün içinde olan bir zip olmalıdır; güvenli
+  olmayan yollar içeren dosyalar (`..`, tam yollar, sürücü harfleri, aygıt adları, aynı adlı öğeler) tümüyle
+  reddedilir. Dünya her zaman `bedrock\worlds` içinde **yeni** bir klasöre açılır (dünyanın adıyla; ad doluysa `-2`,
+  `-3` ...); var olan dünyaların üzerine asla yazılmaz. İçe aktarma sunucu açıkken de yapılabilir.
+- **İçe aktarınca bu dünyayı seç** kutusu işaretlenirse dünya bir sonraki açılışın dünyası olur; bu yalnızca sunucu
+  kapalıyken yapılabilir ve önce `bedrock\server.properties`, `server.properties.bak` olarak kopyalanır.
+- İçe ve dışa aktarma, panelin diğer işlemleri gibi PIN ile giriş yapılmış bir telefondan da yapılabilir.
 
 ## Kaldırma
 

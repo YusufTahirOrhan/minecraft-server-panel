@@ -317,6 +317,15 @@
         <p class="note" data-i18n="world.note">Dünya, sunucu bir sonraki başlatılışında oluşturulur. Eski dünyalar silinmez; listeden yeniden açabilirsiniz.</p>
       </form>
     </details>
+    <details id="importWorld">
+      <summary data-i18n="transfer.importTitle">Dünya içe aktar (.mcworld)</summary>
+      <form id="formImport" class="form">
+        <label class="full"><span data-i18n="transfer.file">Dosya</span><input type="file" name="file" accept=".mcworld,.zip" required></label>
+        <label class="box full"><input type="checkbox" name="activate"> <span data-i18n="transfer.activate">İçe aktarınca bu dünyayı seç (yalnızca sunucu kapalıyken)</span></label>
+        <button class="button primary" data-i18n="transfer.import">İçe aktar</button>
+        <p class="note" data-i18n="transfer.importNote">Dünya her zaman yeni bir klasöre açılır; var olan dünyalar değiştirilmez. Dosya en fazla 1 GB olabilir. Bir dünyayı indirmek için listede Dışa aktar'a basın (yalnızca sunucu kapalıyken).</p>
+      </form>
+    </details>
   </section>
 
   <section class="card" id="cardVersion" aria-labelledby="hVersion">

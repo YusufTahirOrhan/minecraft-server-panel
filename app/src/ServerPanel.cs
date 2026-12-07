@@ -64,6 +64,9 @@ namespace ServerPanel
         public bool IsLocal;             // is the connection from this computer (TCP remote end 127.0.0.1 / ::1)
         public string RemoteIp = "?";    // address of the connecting device (for the wrong-PIN limit)
         public string RenewedToken;  // if the session's last-used time was updated, the cookie is renewed too
+        public long UploadLength = -1;   // >= 0: a file upload (see IsUploadPath) whose body is read only after the checks in Route
+        public NetworkStream Stream;     // the connection, for reading an upload's body
+        public bool UploadRead;          // ReceiveUpload has read (or tried to read) the body
 
         public string Param(string name)
         {
@@ -96,6 +99,7 @@ namespace ServerPanel
         public string ContentType = "application/json; charset=utf-8";
         public byte[] Data = new byte[0];
         public List<string> ExtraHeaders = new List<string>();   // e.g. "Set-Cookie: ..." (single line)
+        public string FilePath;          // if set, the body is this file (streamed, then deleted; Data is ignored)
     }
 
     // A record in players.json (a player who has connected before).
@@ -1118,7 +1122,25 @@ namespace ServerPanel
                     // While the session is used, the cookie's lifetime is extended too (together with the session's last-used time, at most once an hour).
                     if (request.RenewedToken != null) y.ExtraHeaders.Add(Access.CookieHeader(request.RenewedToken));
                     WriteResponse(ns, y);
+                    if (request.UploadLength > 0 && !request.UploadRead) DrainRefusedUpload(c, ns);
                 }
+            }
+            catch { }
+        }
+
+        // An upload that was refused before its body was read: the answer has been sent; the sending side is closed and a little of the
+        // body is read and dropped (at most 4 MB / 2 seconds), so the browser can read the answer instead of seeing a reset connection.
+        static void DrainRefusedUpload(TcpClient c, NetworkStream ns)
+        {
+            try
+            {
+                c.Client.Shutdown(SocketShutdown.Send);
+                ns.ReadTimeout = 2000;
+                var b = new byte[65536];
+                long total = 0;
+                var duration = Stopwatch.StartNew();
+                int n;
+                while (total < 4L * 1048576 && duration.ElapsedMilliseconds < 2000 && (n = ns.Read(b, 0, b.Length)) > 0) total += n;
             }
             catch { }
         }
@@ -1281,10 +1303,21 @@ namespace ServerPanel
             }
             int length = 0;
             string cl;
+            int bodyStart = startEnd + 4;
+            if (req.Method == "POST" && IsUploadPath(req.Path))
+            {
+                // File upload: only what arrived with the headers is kept; the rest is read by ReceiveUpload after Route's checks.
+                long uploadLength;
+                if (!req.Headers.TryGetValue("Content-Length", out cl) || !long.TryParse(cl, out uploadLength) || uploadLength < 0) return null;
+                req.UploadLength = uploadLength;
+                req.Body = new byte[(int)Math.Min(all.Length - bodyStart, uploadLength)];
+                Buffer.BlockCopy(all, bodyStart, req.Body, 0, req.Body.Length);
+                req.Stream = ns;
+                return req;
+            }
             if (req.Headers.TryGetValue("Content-Length", out cl)) int.TryParse(cl, out length);
             if (length < 0 || length > BodyLimit) return null;
             var body = new MemoryStream();
-            int bodyStart = startEnd + 4;
             body.Write(all, bodyStart, all.Length - bodyStart);
             while (body.Length < length)
             {
@@ -1321,10 +1354,22 @@ namespace ServerPanel
 
         static void WriteResponse(NetworkStream ns, Response y)
         {
+            if (y.FilePath == null) { WriteResponse(ns, y, null); return; }
+            // A file body (world export): streamed from disk, then deleted (also if the download is interrupted).
+            try
+            {
+                using (var fs = new FileStream(y.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    WriteResponse(ns, y, fs);
+            }
+            finally { DeleteQuietly(y.FilePath, false); }
+        }
+
+        static void WriteResponse(NetworkStream ns, Response y, FileStream file)
+        {
             var sb = new StringBuilder();
             sb.Append("HTTP/1.1 ").Append(y.Code).Append(' ').Append(StatusText(y.Code)).Append("\r\n");
             sb.Append("Content-Type: ").Append(y.ContentType).Append("\r\n");
-            sb.Append("Content-Length: ").Append(y.Data.Length).Append("\r\n");
+            sb.Append("Content-Length: ").Append(file != null ? file.Length : y.Data.Length).Append("\r\n");
             sb.Append("Cache-Control: no-store\r\n");
             sb.Append("X-Content-Type-Options: nosniff\r\n");
             sb.Append("X-Frame-Options: DENY\r\n");
@@ -1336,7 +1381,8 @@ namespace ServerPanel
             sb.Append("Connection: close\r\n\r\n");
             var headerBytes = Encoding.ASCII.GetBytes(sb.ToString());
             ns.Write(headerBytes, 0, headerBytes.Length);
-            ns.Write(y.Data, 0, y.Data.Length);
+            if (file != null) file.CopyTo(ns, 81920);
+            else ns.Write(y.Data, 0, y.Data.Length);
             ns.Flush();
         }
 
@@ -1432,13 +1478,14 @@ namespace ServerPanel
                     case "/api/management": return JsonResponse(GetManagementInfo());
                     case "/api/allowlist": return JsonResponse(GetAllowlist());
                     case "/api/internet": return JsonResponse(GetInternetStatus(i.IsLocal));
+                    case "/api/world/export/download": return DownloadExport(i.Param("token"));
                 }
                 return NotFound();
             }
             if (i.Method == "POST")
             {
                 if (!IsPostValid(i)) return Forbidden();
-                var g = i.Json();
+                var g = i.UploadLength >= 0 ? new Dictionary<string, object>() : i.Json();   // an upload's body is the file, not JSON
                 switch (i.Path)
                 {
                     case "/api/start": return JsonResponse(StartServer());
@@ -1449,6 +1496,8 @@ namespace ServerPanel
                     case "/api/positions": return JsonResponse(RequestPositions());
                     case "/api/world/select": return JsonResponse(SelectWorld(Str(g, "folder")));
                     case "/api/world/new": return JsonResponse(CreateWorld(g));
+                    case "/api/world/export": return JsonResponse(PrepareWorldExport(Str(g, "folder")));
+                    case "/api/world/import": return JsonResponse(ImportWorld(i));
                     case "/api/update": return JsonResponse(StartUpdate());
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
@@ -2515,6 +2564,7 @@ namespace ServerPanel
             lock (operationLock)
             {
                 if (IsHostRunning()) return Result(true, T("Sunucu zaten çalışıyor.", "The server is already running."));
+                if (transferRunning != null) return Result(false, TransferBusy);
                 if (OrphanedServerCount() > 0)
                     return Result(false, T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + StopShortcutName);
                 if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince başlatabilirsiniz.", "An update is running; you can start the server when it finishes."));
@@ -2866,6 +2916,7 @@ namespace ServerPanel
             lock (operationLock)
             {
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince dünya değiştirebilirsiniz.", "A backup is being restored; you can switch worlds when it finishes."));
+                if (transferRunning != null) return Result(false, TransferBusy);
                 if (!IsServerOff() || IsUpdateRunning()) return Result(false, T("Dünya değiştirmek için önce sunucuyu kapatın.", "Stop the server before switching worlds."));
                 // The given name is compared with the folders in the worlds folder and the folder's real name is written: names that Windows
                 // resolves to another folder ("...", ". .", "World1." etc.) cannot be selected.
@@ -2910,6 +2961,7 @@ namespace ServerPanel
             lock (operationLock)
             {
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince yeni dünya oluşturabilirsiniz.", "A backup is being restored; you can create a new world when it finishes."));
+                if (transferRunning != null) return Result(false, TransferBusy);
                 if (!IsServerOff() || IsUpdateRunning()) return Result(false, T("Yeni dünya için önce sunucuyu kapatın.", "Stop the server before creating a new world."));
                 var name = Regex.Replace(FoldTurkishChars((Str(g, "name") ?? "").Trim()), @"\s+", " ");
                 if (name.Length == 0 || name.Length > 40) return Result(false, T("Dünya adı 1 ile 40 karakter arasında olmalı.", "The world name must be 1 to 40 characters long."));
@@ -2939,6 +2991,388 @@ namespace ServerPanel
                 return Result(true, T("\"" + name + "\" hazır. Sunucuyu başlattığınızda bu dünya sıfırdan oluşturulur; eski dünyalar silinmez.",
                     "\"" + name + "\" is ready. The world is generated from scratch when you start the server; your other worlds are not deleted."));
             }
+        }
+
+        // ---------------------------------------------------------------- File transfers (.mcworld import/export)
+        // Uploads are POSTs whose body is the file itself: ReadRequest does not read such a body; it is streamed to a temp file in
+        // app\transfer only after Route has checked the address, the session (PIN) and the X-Panel / Origin rules. Every zip is checked
+        // entry by entry before anything is extracted (no absolute paths, drive letters, "..", device names or duplicate names; a size
+        // and entry-count limit), and every extracted path is checked again to be inside the new folder. Nothing existing is overwritten.
+
+        static readonly string TransferDir = Path.Combine(AppDir, "transfer");     // temp files of uploads, exports and extractions
+        const long WorldUploadLimit = 1024L * 1024 * 1024;                         // .mcworld upload: at most 1 GB
+        const long WorldExtractLimit = 4L * 1024 * 1024 * 1024;                    // .mcworld contents: at most 4 GB uncompressed
+        const int ZipEntryLimit = 100000;
+        static readonly TimeSpan UploadTimeout = TimeSpan.FromMinutes(30);
+        static readonly TimeSpan ExportLifetime = TimeSpan.FromMinutes(10);
+        static readonly object transferLock = new object();                        // one import/export/pack change at a time
+        static volatile string transferRunning;                                    // set while a transfer changes or reads world/pack files
+        static readonly object exportLock = new object();
+        static readonly Dictionary<string, ExportFile> exports = new Dictionary<string, ExportFile>(StringComparer.Ordinal);
+
+        class ExportFile
+        {
+            public string Path;
+            public string Name;
+            public DateTime Expires;
+        }
+
+        static bool IsUploadPath(string path) { return path == "/api/world/import" || path == "/api/packs/upload"; }
+
+        static string TransferBusy { get { return T("Başka bir dünya ya da paket işlemi sürüyor; bitince yeniden deneyin.", "Another world or pack operation is in progress; try again when it finishes."); } }
+
+        // Expired exports and leftovers of interrupted transfers (older than 2 hours) are deleted.
+        static void CleanTransferDir()
+        {
+            var now = DateTime.UtcNow;
+            lock (exportLock)
+                foreach (var k in exports.Where(x => x.Value.Expires < now).Select(x => x.Key).ToList())
+                {
+                    try { File.Delete(exports[k].Path); } catch { }
+                    exports.Remove(k);
+                }
+            try
+            {
+                if (!Directory.Exists(TransferDir)) return;
+                foreach (var f in new DirectoryInfo(TransferDir).GetFiles())
+                    if (f.LastWriteTimeUtc < now.AddHours(-2)) try { f.Delete(); } catch { }
+                foreach (var d in new DirectoryInfo(TransferDir).GetDirectories())
+                    if (d.LastWriteTimeUtc < now.AddHours(-2)) try { d.Delete(true); } catch { }
+            }
+            catch { }
+        }
+
+        // Streams the upload's body to a new temp file; returns an error text (nothing kept) or null (path = the file).
+        static string ReceiveUpload(Request i, long limit, out string path)
+        {
+            path = null;
+            if (i.UploadLength <= 0 || i.Stream == null) return T("Dosya boş.", "The file is empty.");
+            if (i.UploadLength > limit)
+                return T("Dosya çok büyük (en fazla " + (limit / 1048576) + " MB).", "The file is too large (at most " + (limit / 1048576) + " MB).");
+            try
+            {
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(AppDir)));
+                if (drive.AvailableFreeSpace < i.UploadLength * 3 + 200L * 1048576) return T("Diskte yeterli boş yer yok.", "Not enough free disk space.");
+            }
+            catch { }
+            Directory.CreateDirectory(TransferDir);
+            i.UploadRead = true;
+            path = Path.Combine(TransferDir, "upload_" + Guid.NewGuid().ToString("N") + ".tmp");
+            bool done = false;
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                {
+                    long left = i.UploadLength;
+                    int first = (int)Math.Min(i.Body.Length, left);
+                    fs.Write(i.Body, 0, first);
+                    left -= first;
+                    var b = new byte[81920];
+                    var duration = Stopwatch.StartNew();
+                    i.Stream.ReadTimeout = 60000;
+                    while (left > 0)
+                    {
+                        if (duration.Elapsed > UploadTimeout) break;
+                        int n = i.Stream.Read(b, 0, (int)Math.Min(b.Length, left));
+                        if (n <= 0) break;
+                        fs.Write(b, 0, n);
+                        left -= n;
+                        Interlocked.Exchange(ref lastRequestTicks, DateTime.UtcNow.Ticks);   // the panel does not exit by itself during a long upload
+                    }
+                    done = left == 0;
+                }
+            }
+            catch (IOException) { }
+            if (!done)
+            {
+                try { File.Delete(path); } catch { }
+                path = null;
+                return T("Yükleme yarıda kaldı; yeniden deneyin.", "The upload was interrupted; please try again.");
+            }
+            return null;
+        }
+
+        // Is the zip entry name safe to extract? Relative, '/' or '\' separated; no empty, "." or ".." parts, no drive letter or
+        // ':' (alternate streams), no characters Windows does not allow, no part ending in a dot or space (Windows would drop it and
+        // two names could point at the same file), no device names (CON, NUL, ...), at most 400 characters.
+        internal static bool IsSafeEntryName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 400) return false;
+            var n = name.Replace('\\', '/');
+            if (n.StartsWith("/") || n.IndexOf(':') >= 0) return false;
+            if (n.EndsWith("/")) n = n.Substring(0, n.Length - 1);
+            if (n.Length == 0) return false;
+            foreach (var part in n.Split('/'))
+            {
+                if (part.Length == 0 || part == "." || part == ".." || part.EndsWith(".") || part.EndsWith(" ")) return false;
+                if (part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+                if (Regex.IsMatch(part, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return false;
+            }
+            return true;
+        }
+
+        static string ShowName(string s)
+        {
+            s = new string((s ?? "").Select(c => c < 32 ? '?' : c).ToArray());
+            return s.Length > 80 ? s.Substring(0, 80) + "…" : s;
+        }
+
+        // Checks every entry of an uploaded zip before anything is extracted; returns an error text or null.
+        internal static string CheckZip(ZipArchive zip, long maxTotal)
+        {
+            if (zip.Entries.Count == 0) return T("Dosya boş.", "The file is empty.");
+            if (zip.Entries.Count > ZipEntryLimit) return T("Dosyada çok fazla öğe var.", "The file has too many entries.");
+            long total = 0;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in zip.Entries)
+            {
+                if (!IsSafeEntryName(e.FullName))
+                    return T("Dosyada geçersiz ya da güvenli olmayan bir yol var: ", "The file contains an invalid or unsafe path: ") + ShowName(e.FullName);
+                if (!seen.Add(e.FullName.Replace('\\', '/').TrimEnd('/')))
+                    return T("Dosyada aynı adlı iki öğe var: ", "The file contains two entries with the same name: ") + ShowName(e.FullName);
+                total += e.Length;
+                if (e.Length < 0 || total > maxTotal)
+                    return T("Dosyanın içeriği çok büyük (açılınca en fazla " + (maxTotal / 1048576) + " MB).", "The file's contents are too large (at most " + (maxTotal / 1048576) + " MB unpacked).");
+            }
+            return null;
+        }
+
+        // Extracts the entries below prefix ("" or "Folder/") into target (a folder that does not exist yet). Every destination is checked
+        // to be inside target again, files are created new (never overwritten) and no entry may unpack to more bytes than it declares.
+        internal static void ExtractZip(ZipArchive zip, string prefix, string target)
+        {
+            var root = Path.GetFullPath(target).TrimEnd('\\') + "\\";
+            Directory.CreateDirectory(root);
+            var b = new byte[81920];
+            foreach (var e in zip.Entries)
+            {
+                var n = e.FullName.Replace('\\', '/');
+                if (!n.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                var rel = n.Substring(prefix.Length);
+                if (rel.Length == 0) continue;
+                if (!IsSafeEntryName(rel)) throw new InvalidDataException("unsafe path");
+                var dest = Path.GetFullPath(Path.Combine(root, rel.TrimEnd('/').Replace('/', '\\')));
+                if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("path outside the target folder");
+                if (rel.EndsWith("/")) { Directory.CreateDirectory(dest); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                long written = 0;
+                using (var src = e.Open())
+                using (var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
+                {
+                    int r;
+                    while ((r = src.Read(b, 0, b.Length)) > 0)
+                    {
+                        written += r;
+                        if (written > e.Length) throw new InvalidDataException("entry larger than declared");
+                        fs.Write(b, 0, r);
+                    }
+                }
+            }
+        }
+
+        // Opens an uploaded file as a zip; null and an error text if it is not one.
+        static ZipArchive OpenZip(string path, string what, out string error)
+        {
+            error = null;
+            ZipArchive zip = null;
+            try
+            {
+                zip = ZipFile.OpenRead(path);
+                if (zip.Entries.Count >= 0) return zip;   // reads the whole table of contents now
+            }
+            catch (ArgumentException)
+            {
+                // .NET refuses some entry names (e.g. with control characters) while reading the table of contents.
+                if (zip != null) zip.Dispose();
+                error = T("Dosyada geçersiz ya da güvenli olmayan bir yol var.", "The file contains an invalid or unsafe path.");
+                return null;
+            }
+            catch (Exception)
+            {
+                if (zip != null) zip.Dispose();
+                error = T("Dosya geçerli bir " + what + " dosyası değil (zip olarak açılamadı).", "The file is not a valid " + what + " file (it could not be opened as a zip).");
+                return null;
+            }
+            return zip;
+        }
+
+        static void DeleteQuietly(string path, bool folder)
+        {
+            if (path == null) return;
+            try
+            {
+                if (folder) { if (Directory.Exists(path)) Directory.Delete(path, true); }
+                else if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception e) { LogError(e); }
+        }
+
+        // Folder name for a new world from a free text: Turkish letters folded, only letters, digits, spaces, - and _; at most 40
+        // characters; a number is added if the name is taken ("Name-2", "Name-3", ...). Never an existing folder.
+        static string NewWorldFolderName(string wanted)
+        {
+            var name = Regex.Replace(FoldTurkishChars(wanted ?? ""), @"[^A-Za-z0-9 _\-]", "");
+            name = Regex.Replace(name, @"\s+", " ").Trim(' ', '-', '_');
+            if (name.Length > 40) name = name.Substring(0, 40).TrimEnd(' ', '-', '_');
+            if (name.Length == 0) name = "Imported world";
+            var candidate = name;
+            for (int n = 2; Directory.Exists(Path.Combine(WorldsDir, candidate)) || File.Exists(Path.Combine(WorldsDir, candidate)); n++)
+            {
+                if (n > 999) return null;
+                candidate = name + "-" + n;
+            }
+            return candidate;
+        }
+
+        // level.dat at the top of the zip ("") or exactly one folder deep ("Folder/"); null if neither (or more than one such folder).
+        internal static string FindWorldPrefix(ZipArchive zip)
+        {
+            var names = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).ToList();
+            if (names.Any(x => string.Equals(x, "level.dat", StringComparison.OrdinalIgnoreCase))) return "";
+            var deeper = names.Where(x => { var p = x.Split('/'); return p.Length == 2 && string.Equals(p[1], "level.dat", StringComparison.OrdinalIgnoreCase); }).ToList();
+            return deeper.Count == 1 ? deeper[0].Substring(0, deeper[0].Length - "level.dat".Length) : null;
+        }
+
+        // POST /api/world/import?activate=1&name=...: the body is the .mcworld file. The world goes into a new folder in bedrock\worlds
+        // (never over an existing one). With activate=1 it is also selected for the next start - only while the server is stopped;
+        // server.properties is copied to server.properties.bak first.
+        static Dictionary<string, object> ImportWorld(Request i)
+        {
+            bool activate = i.Param("activate") == "1";
+            if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
+            string upload = null, staging = null;
+            try
+            {
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince içe aktarabilirsiniz.", "A backup is being restored; you can import when it finishes."));
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince içe aktarabilirsiniz.", "An update is running; you can import when it finishes."));
+                if (activate && !IsServerOff())
+                    return Result(false, T("Sunucu açıkken içe aktarılan dünya seçilemez. Önce sunucuyu kapatın ya da kutuyu işaretlemeden içe aktarın.",
+                        "An imported world can't be selected while the server is running. Stop the server first, or import without ticking the box."));
+                CleanTransferDir();
+                var error = ReceiveUpload(i, WorldUploadLimit, out upload);
+                if (error != null) return Result(false, error);
+                transferRunning = "import";
+                string folder;
+                var zip = OpenZip(upload, ".mcworld", out error);
+                if (zip == null) return Result(false, error);
+                using (zip)
+                {
+                    error = CheckZip(zip, WorldExtractLimit);
+                    if (error != null) return Result(false, error);
+                    var prefix = FindWorldPrefix(zip);
+                    if (prefix == null)
+                        return Result(false, T("Bu bir Minecraft dünyası değil: level.dat dosyanın en üstünde ya da tek bir klasörün içinde olmalı.",
+                            "This is not a Minecraft world: level.dat must be at the top of the file or inside a single folder."));
+                    string wanted = i.Param("name");
+                    if (string.IsNullOrWhiteSpace(wanted))
+                    {
+                        var lt = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), prefix + "levelname.txt", StringComparison.OrdinalIgnoreCase));
+                        if (lt != null && lt.Length <= 1024)
+                            using (var sr = new StreamReader(lt.Open(), Encoding.UTF8, true)) wanted = sr.ReadToEnd().Trim();
+                    }
+                    if (string.IsNullOrWhiteSpace(wanted) && prefix.Length > 0) wanted = prefix.TrimEnd('/');
+                    staging = Path.Combine(TransferDir, "world_" + Guid.NewGuid().ToString("N"));
+                    ExtractZip(zip, prefix, staging);
+                    lock (operationLock)
+                    {
+                        Directory.CreateDirectory(WorldsDir);
+                        folder = NewWorldFolderName(wanted);
+                        if (folder == null) return Result(false, T("Uygun bir klasör adı bulunamadı.", "No free folder name was found."));
+                        Directory.Move(staging, Path.Combine(WorldsDir, folder));   // same drive: one step; fails instead of overwriting
+                        staging = null;
+                    }
+                }
+                transferRunning = null;   // the world is in place; selecting it below must not be blocked by this import
+                var r = Result(true, T("\"" + folder + "\" içe aktarıldı.", "\"" + folder + "\" imported."));
+                r["folder"] = folder;
+                if (activate)
+                {
+                    lock (operationLock)
+                    {
+                        if (!IsServerOff() || IsUpdateRunning() || IsMaintenanceRunning())
+                        {
+                            r["message"] = (string)r["message"] + T(" Sunucu bu sırada başlatıldığı için seçilmedi; listeden seçebilirsiniz.", " It was not selected because the server was started meanwhile; you can select it from the list.");
+                            return r;
+                        }
+                        if (File.Exists(PropertiesFile)) File.Copy(PropertiesFile, PropertiesFile + ".bak", true);
+                        var s = SelectWorld(folder);
+                        r["message"] = (string)r["message"] + " " + (string)s["message"];
+                        r["selected"] = s["done"];
+                    }
+                }
+                return r;
+            }
+            catch (InvalidDataException) { return Result(false, T("Dosya bozuk ya da güvenli değil; içe aktarılmadı.", "The file is damaged or unsafe; nothing was imported.")); }
+            finally
+            {
+                transferRunning = null;
+                DeleteQuietly(staging, true);
+                DeleteQuietly(upload, false);
+                Monitor.Exit(transferLock);
+            }
+        }
+
+        // POST /api/world/export {folder}: packs the world folder into a .mcworld in app\transfer (server stopped: the files do not change
+        // meanwhile) and returns a one-time token; GET /api/world/export/download?token=... sends it once (within 10 minutes) and deletes it.
+        static Dictionary<string, object> PrepareWorldExport(string folder)
+        {
+            if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
+            string temp = null;
+            try
+            {
+                if (IsMaintenanceRunning() || IsUpdateRunning() || !IsServerOff())
+                    return Result(false, T("Dünyayı dışa aktarmak için önce sunucuyu kapatın.", "Stop the server before exporting a world."));
+                DirectoryInfo found = null;
+                if (IsValidFolderName(folder) && Directory.Exists(WorldsDir))
+                {
+                    var folders = new DirectoryInfo(WorldsDir).GetDirectories();
+                    found = folders.FirstOrDefault(x => x.Name == folder) ?? folders.FirstOrDefault(x => string.Equals(x.Name, folder, StringComparison.OrdinalIgnoreCase));
+                }
+                if (found == null) return Result(false, T("Dünya bulunamadı.", "World not found."));
+                if (!File.Exists(Path.Combine(found.FullName, "level.dat"))) return Result(false, T("Bu klasörde bir dünya yok (level.dat bulunamadı).", "This folder holds no world (level.dat not found)."));
+                CleanTransferDir();
+                Directory.CreateDirectory(TransferDir);
+                transferRunning = "export";
+                var token = Access.NewToken();
+                var file = Path.Combine(TransferDir, "export_" + Guid.NewGuid().ToString("N") + ".mcworld");
+                temp = file + ".tmp";
+                var root = found.FullName.TrimEnd('\\') + "\\";
+                using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
+                    foreach (var f in found.EnumerateFiles("*", SearchOption.AllDirectories))
+                        zip.CreateEntryFromFile(f.FullName, f.FullName.Substring(root.Length).Replace('\\', '/'), CompressionLevel.Optimal);
+                File.Move(temp, file);
+                temp = null;
+                var name = Regex.Replace(FoldTurkishChars(found.Name), @"[^A-Za-z0-9 _\-]", "_") + ".mcworld";
+                lock (exportLock) exports[token] = new ExportFile { Path = file, Name = name, Expires = DateTime.UtcNow + ExportLifetime };
+                var r = Result(true, T("Dünya hazır; indirme başlıyor.", "The world is ready; the download is starting."));
+                r["token"] = token;
+                r["fileName"] = name;
+                r["bytes"] = new FileInfo(file).Length;
+                return r;
+            }
+            finally
+            {
+                transferRunning = null;
+                DeleteQuietly(temp, false);
+                Monitor.Exit(transferLock);
+            }
+        }
+
+        static Response DownloadExport(string token)
+        {
+            ExportFile f = null;
+            lock (exportLock)
+                if (token != null && exports.TryGetValue(token, out f)) exports.Remove(token);
+            if (f == null || f.Expires < DateTime.UtcNow || !File.Exists(f.Path))
+            {
+                if (f != null) DeleteQuietly(f.Path, false);
+                return TextResponse(404, T("İndirme bağlantısının süresi doldu; dünyayı yeniden dışa aktarın.", "The download link has expired; export the world again."));
+            }
+            var y = new Response();
+            y.ContentType = "application/octet-stream";
+            y.FilePath = f.Path;
+            y.ExtraHeaders.Add("Content-Disposition: attachment; filename=\"" + f.Name + "\"");
+            return y;
         }
 
         // ---------------------------------------------------------------- Server settings and game rules
@@ -4352,6 +4786,7 @@ namespace ServerPanel
             lock (operationLock)
             {
                 if (IsUpdateRunning()) return Result(true, T("Güncelleme zaten sürüyor.", "An update is already running."));
+                if (transferRunning != null) return Result(false, TransferBusy);
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince güncelleyebilirsiniz.", "A backup is being restored; you can update when it finishes."));
                 if (!IsServerOff()) return Result(false, T("Güncellemek için önce sunucuyu kapatın.", "Stop the server before updating."));
                 if (!File.Exists(UpdateScript)) return Result(false, T("Güncelleme betiği bulunamadı.", "The update script was not found."));
@@ -4509,6 +4944,7 @@ namespace ServerPanel
             lock (operationLock)
             {
                 if (IsMaintenanceRunning()) return Result(false, T("Bir geri yükleme zaten sürüyor.", "A restore is already running."));
+                if (transferRunning != null) return Result(false, TransferBusy);
                 if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince geri yükleyebilirsiniz.", "An update is running; you can restore when it finishes."));
                 if (!IsServerOff()) return Result(false, T("Geri yüklemek için önce sunucuyu kapatın.", "Stop the server before restoring."));
                 var file = new FileInfo(Path.Combine(BackupsDir, name));

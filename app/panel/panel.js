@@ -403,6 +403,18 @@
       'world.none': 'Henüz dünya yok.',
       'world.selectQuestion': '"{name}" seçilsin mi?',
       'world.selectQuestionText': 'Sunucu bir sonraki başlatılışında bu dünyayı açar. Şu anki dünya silinmez; istediğiniz zaman yeniden seçebilirsiniz.',
+      'transfer.export': 'Dışa aktar',
+      'transfer.exportTitle': 'Bu dünyayı .mcworld dosyası olarak indir',
+      'transfer.exporting': 'Hazırlanıyor…',
+      'transfer.exported': '"{name}" indiriliyor.',
+      'transfer.importTitle': 'Dünya içe aktar (.mcworld)',
+      'transfer.file': 'Dosya',
+      'transfer.activate': 'İçe aktarınca bu dünyayı seç (yalnızca sunucu kapalıyken)',
+      'transfer.import': 'İçe aktar',
+      'transfer.importing': 'Yükleniyor…',
+      'transfer.importNote': "Dünya her zaman yeni bir klasöre açılır; var olan dünyalar değiştirilmez. Dosya en fazla 1 GB olabilir. Bir dünyayı indirmek için listede Dışa aktar'a basın (yalnızca sunucu kapalıyken).",
+      'transfer.tooLarge': 'Dosya çok büyük (en fazla 1 GB).',
+      'transfer.chooseFile': 'Önce bir dosya seçin.',
 
       'version.title': 'Sürüm',
       'version.check': 'Şimdi kontrol et',
@@ -944,6 +956,18 @@
       'world.none': 'No worlds yet.',
       'world.selectQuestion': 'Select "{name}"?',
       'world.selectQuestionText': 'The server opens this world the next time it starts. The current world is not deleted; you can select it again at any time.',
+      'transfer.export': 'Export',
+      'transfer.exportTitle': 'Download this world as a .mcworld file',
+      'transfer.exporting': 'Preparing…',
+      'transfer.exported': 'Downloading "{name}".',
+      'transfer.importTitle': 'Import a world (.mcworld)',
+      'transfer.file': 'File',
+      'transfer.activate': 'Select this world after importing (only while the server is stopped)',
+      'transfer.import': 'Import',
+      'transfer.importing': 'Uploading…',
+      'transfer.importNote': 'The world always goes into a new folder; existing worlds are never changed. The file can be at most 1 GB. To download a world, press Export in the list (only while the server is stopped).',
+      'transfer.tooLarge': 'The file is too large (at most 1 GB).',
+      'transfer.chooseFile': 'Choose a file first.',
 
       'version.title': 'Version',
       'version.check': 'Check now',
@@ -2535,7 +2559,8 @@
     const on = connected() && ['running', 'starting', 'stopping'].includes(state.status.status);
     const ul = $('worldList');
     refreshTimes(ul);
-    const signature = JSON.stringify([w, off, on]);
+    renderImport();
+    const signature = JSON.stringify([w, off, on, state.exporting || null, state.busy.has('transfer')]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
     renderKeepingFocus([ul], () => {
@@ -2550,7 +2575,7 @@
       }
       for (const x of array(w.worlds)) {
         const setting = x.active ? { mode: w.mode, difficulty: w.difficulty } : x.setting;
-        const right = x.active
+        const choice = x.active
           ? el('span', { class: 'label on' }, on ? t('world.current') : t('world.selected'))
           : el('button', {
             class: 'button secondary small',
@@ -2559,6 +2584,15 @@
             'data-key': x.folder,
             onclick: () => selectWorld(x)
           }, t('world.select'));
+        const exportButton = el('button', {
+          type: 'button',
+          class: 'button secondary small',
+          disabled: !off || state.busy.has('transfer'),
+          title: off ? t('transfer.exportTitle') : t('world.stopServerFirst'),
+          'data-key': 'export:' + x.folder,
+          onclick: () => exportWorld(x)
+        }, state.exporting === x.folder ? t('transfer.exporting') : t('transfer.export'));
+        const right = el('span', { class: 'button-line' }, exportButton, choice);
         ul.append(el('li', { class: 'world' + (x.active ? ' active' : '') },
           el('div', { class: 'body' },
             el('div', { class: 'name' }, x.name, x.name !== x.folder ? el('span', { class: 'alt' }, t('world.folder', { folder: x.folder })) : null),
@@ -2576,6 +2610,57 @@
     if (!done) return;
     await action('/api/world/select', { folder: x.folder });
     worldTask.now();
+  }
+
+  // ------------------------------------------------------------ World import/export (.mcworld)
+
+  const WORLD_UPLOAD_LIMIT = 1024 * 1024 * 1024;   // the panel accepts at most 1 GB (ServerPanel.cs WorldUploadLimit)
+
+  // Sends a file as the request body (uploads are not JSON); the response is the usual { done, message }.
+  async function uploadFile(path, file) {
+    const r = await fetch(path, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'X-Panel': '1', 'Content-Type': 'application/octet-stream' },
+      body: file
+    });
+    if (r.status === 401) throw httpError(r);
+    let data = null;
+    try { data = await r.json(); } catch (e) { /* non-JSON response */ }
+    if (!data) throw httpError(r);
+    return data;
+  }
+
+  // Export: the panel packs the world (server stopped) and returns a one-time link that the browser downloads.
+  async function exportWorld(x) {
+    if (!serverOff() || state.busy.has('transfer')) return;
+    state.busy.add('transfer');
+    state.exporting = x.folder;
+    renderWorld();
+    try {
+      const s = await action('/api/world/export', { folder: x.folder }, true);
+      if (s.done && s.token) {
+        const a = el('a', { href: '/api/world/export/download?token=' + encodeURIComponent(s.token), download: s.fileName || 'world-export.mcworld', class: 'hidden' });
+        document.body.append(a);
+        a.click();
+        a.remove();
+        report(t('transfer.exported', { name: x.name }));
+      }
+    } finally {
+      state.busy.delete('transfer');
+      state.exporting = null;
+      renderWorld();
+    }
+  }
+
+  function renderImport() {
+    const f = $('formImport');
+    const busy = state.busy.has('transfer');
+    const activate = f.elements.namedItem('activate');
+    f.querySelector('button').disabled = busy || !connected();
+    f.querySelector('button').textContent = state.busy.has('importing') ? t('transfer.importing') : t('transfer.import');
+    activate.disabled = !serverOff();
+    if (activate.disabled) activate.checked = false;
   }
 
   // ------------------------------------------------------------ Version
@@ -3435,6 +3520,40 @@
       state.busy.delete('world');
       renderWorld();
       worldTask.now();
+    }
+  });
+
+  $('formImport').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const file = f.elements.namedItem('file').files[0];
+    if (!file) {
+      report(t('transfer.chooseFile'), true);
+      return;
+    }
+    if (file.size > WORLD_UPLOAD_LIMIT) {
+      report(t('transfer.tooLarge'), true);
+      return;
+    }
+    const activate = f.elements.namedItem('activate').checked && serverOff();
+    state.busy.add('transfer');
+    state.busy.add('importing');
+    renderWorld();
+    try {
+      const s = await uploadFile('/api/world/import' + (activate ? '?activate=1' : ''), file);
+      report(s.message, !s.done);
+      if (s.done) {
+        f.reset();
+        $('importWorld').open = false;
+      }
+    } catch (err) {
+      if (!err.loginRequired) report(t('common.requestError'), true);
+    } finally {
+      state.busy.delete('transfer');
+      state.busy.delete('importing');
+      renderWorld();
+      worldTask.now();
+      statusTask.now();
     }
   });
 

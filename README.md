@@ -25,7 +25,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - **welcome message** for players who join
   - server settings: name, game mode, difficulty, player count, view distance and more
   - console and messages to all players
-  - worlds: choose a world, create a new world
+  - worlds: choose a world, create a new world, **import and export worlds** (`.mcworld`)
   - backups and **restore from backup**, optionally with a **second backup folder** (USB drive or OneDrive folder)
   - one-click Minecraft server updates (Microsoft's signature is verified)
 - **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
@@ -244,6 +244,21 @@ copies are kept there as well; only files named `backup_<date>.zip` are ever del
 - The **Backups** card shows the second folder and how many copies it holds (read-only). Restores always use
   the backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
+
+## Importing and exporting worlds (.mcworld)
+
+- **Export:** in the panel's **Worlds** card, **Export** next to a world downloads it as a `.mcworld` file
+  (open it on a phone, tablet or PC and Minecraft imports it). Only while the server is stopped, so the files
+  do not change while they are packed. The file is prepared in `app\transfer` and deleted after the download
+  (an unused download link expires after 10 minutes).
+- **Import:** under **Import a world (.mcworld)** choose a `.mcworld` file (at most 1 GB). The panel checks it
+  first: it must be a zip with `level.dat` at the top or inside a single folder; files with unsafe paths
+  (`..`, absolute paths, drive letters, device names, duplicate names) are refused as a whole. The world always
+  goes into a **new** folder in `bedrock\worlds` (named after the world, `-2`, `-3` ... if taken); existing worlds
+  are never overwritten. Importing works while the server is running too.
+- Tick **Select this world after importing** to make it the world of the next start; this is only possible while
+  the server is stopped, and `bedrock\server.properties` is copied to `server.properties.bak` first.
+- Import and export are allowed from a phone that is signed in with the PIN, like the panel's other actions.
 
 ## Uninstalling
 
