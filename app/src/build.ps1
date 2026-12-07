@@ -82,6 +82,8 @@ foreach ($dimension in 180, 192, 512) {
   [IO.File]::WriteAllBytes((Join-Path $webRoot ('icon-' + $dimension + '.png')), (New-IconBitmap $dimension $true))
 }
 
+# Sources: every .cs file in this folder (ServerPanel.cs, Minimap.cs; setup.ps1 copies src\*.cs).
+$sources = @(Get-ChildItem -LiteralPath $src -File | Where-Object { $_.Extension -ieq '.cs' } | Sort-Object Name | ForEach-Object { $_.FullName })
 # The version attributes are compiled from a temporary file (deleted right after), so nothing is written into the source folder.
 $versionSource = Join-Path ([IO.Path]::GetTempPath()) ('ServerPanel-version-' + [Guid]::NewGuid().ToString('N') + '.cs')
 [IO.File]::WriteAllText($versionSource, ('[assembly: System.Reflection.AssemblyVersion("' + $appVersion + '.0")]' + "`r`n" +
@@ -90,7 +92,7 @@ $versionSource = Join-Path ([IO.Path]::GetTempPath()) ('ServerPanel-version-' + 
 try {
   & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:$ico /out:$exe `
     /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-    (Join-Path $src 'ServerPanel.cs') $versionSource
+    $sources $versionSource
 } finally {
   Remove-Item -LiteralPath $versionSource -Force -ErrorAction SilentlyContinue
 }

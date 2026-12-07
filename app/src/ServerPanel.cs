@@ -1003,6 +1003,12 @@ namespace ServerPanel
         [STAThread]
         static int Main(string[] args)
         {
+            // Minimap tools (app\src\Minimap.cs) run without the panel and before its mutex: they never open a window or a port.
+            if (args.Length > 0 && args[0] == "--minimap-inspect")
+            {
+                MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
+                return MinecraftServerPanel.Minimap.MinimapInspect.Run(args, Console.Out);
+            }
             RefreshLanguage();
             bool browser = !args.Contains("--no-browser") && !args.Contains("--tarayici-yok");   // also accept the 2.x flag (old startup shortcuts)
             bool createdNew;

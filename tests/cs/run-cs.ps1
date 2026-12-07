@@ -1,5 +1,6 @@
 ﻿# Builds ServerPanel.exe from a COPY of the repo's app folder (never in place) inside the test work folder,
-# then runs Probe.exe against k1\app\ServerPanel.exe and ProbeFeatures.exe against k2\app\ServerPanel.exe.
+# then runs Probe.exe against k1\app\ServerPanel.exe and ProbeFeatures.exe against k2\app\ServerPanel.exe,
+# and ProbeMinimap.exe (app\src\Minimap.cs compiled with LevelDbFixture.cs; synthetic worlds only).
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'test-paths.ps1')
 $t = $PSScriptRoot
@@ -36,6 +37,12 @@ Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
-Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second)
+# Minimap reader/renderer (app\src\Minimap.cs): compiled directly with the synthetic LevelDB fixture; writes only below minimap-work.
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeMinimap.exe')) /r:System.Drawing.dll (Join-Path $src 'src\Minimap.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeMinimap.cs')
+if ($LASTEXITCODE -ne 0) { throw 'minimap probe compile failed' }
+& (Join-Path $w 'ProbeMinimap.exe') (Join-Path $w 'minimap-work')
+$third = $LASTEXITCODE
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third)
 if ($first -ne 0) { exit $first }
-exit $second
+if ($second -ne 0) { exit $second }
+exit $third
