@@ -16,12 +16,12 @@ jobs:
         shell: powershell
     steps:
       - name: Check out (full history; some tests read old versions from it)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Set up Node.js (UI check)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '20'
 
@@ -54,7 +54,7 @@ jobs:
 
       - name: Keep the suite outputs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-output
           path: ${{ runner.temp }}/msp-tests/out/
