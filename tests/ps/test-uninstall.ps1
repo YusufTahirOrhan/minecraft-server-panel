@@ -18,17 +18,17 @@ $Src = $RepoRoot
 $W = [IO.Path]::Combine($S, 'work\uninstall')
 if ([IO.Directory]::Exists($W)) { [IO.Directory]::Delete($W, $true) }
 [void][IO.Directory]::CreateDirectory($W)
-function Scratch-Mi([string]$p) { $p -and [IO.Path]::GetFullPath($p).StartsWith($W + '\', [StringComparison]::OrdinalIgnoreCase) }
+function Test-ScratchPath([string]$p) { $p -and [IO.Path]::GetFullPath($p).StartsWith($W + '\', [StringComparison]::OrdinalIgnoreCase) }
 $RealLad = [IO.Path]::Combine([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData), 'MinecraftServerPanel')
 $RealLadBefore = [IO.Directory]::Exists($RealLad)
 function Lnk-Listing([string]$d) { if (-not [IO.Directory]::Exists($d)) { return 'MISSING' }; (@([IO.Directory]::GetFiles($d, '*.lnk') | ForEach-Object { $i = New-Object IO.FileInfo($_); $_ + '|' + $i.Length + '|' + $i.LastWriteTimeUtc.Ticks }) | Sort-Object) -join "`n" }
 $RealDesktopBefore = Lnk-Listing ([Environment]::GetFolderPath('Desktop'))
 $RealStartupBefore = Lnk-Listing ([Environment]::GetFolderPath('Startup'))
 
-$script:gecen = 0; $script:kalan = 0
-function Kontrol([bool]$kosul, [string]$ad, [string]$ayrinti) {
-  if ($kosul) { $script:gecen++; Write-Host ('PASS  ' + $ad) }
-  else { $script:kalan++; Write-Host ('FAIL  ' + $ad + $(if ($ayrinti) { '  >> ' + $ayrinti } else { '' })) -ForegroundColor Red }
+$script:elapsed = 0; $script:restLeft = 0
+function Check([bool]$cond, [string]$itemName, [string]$detailText) {
+  if ($cond) { $script:elapsed++; Write-Host ('PASS  ' + $itemName) }
+  else { $script:restLeft++; Write-Host ('FAIL  ' + $itemName + $(if ($detailText) { '  >> ' + $detailText } else { '' })) -ForegroundColor Red }
 }
 $u8 = New-Object Text.UTF8Encoding($false)
 function Write-Text([string]$p, [string]$t) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)); [IO.File]::WriteAllText($p, $t, $u8) }
@@ -38,24 +38,24 @@ $U = [IO.Path]::Combine($Src, 'app\uninstall.ps1')
 $C = [IO.Path]::Combine($Src, 'Uninstall.cmd')
 $t = $null; $e = $null
 [void][Management.Automation.Language.Parser]::ParseFile($U, [ref]$t, [ref]$e)
-Kontrol (@($e).Count -eq 0) '0 uninstall.ps1 parses with 0 errors'
+Check (@($e).Count -eq 0) '0 uninstall.ps1 parses with 0 errors'
 $b = [IO.File]::ReadAllBytes($U)
 $txt = [IO.File]::ReadAllText($U, [Text.Encoding]::UTF8)
-Kontrol ($b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF -and -not [regex]::IsMatch($txt, '[^\r]\n')) '0 uninstall.ps1: UTF-8 BOM, CRLF only'
+Check ($b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF -and -not [regex]::IsMatch($txt, '[^\r]\n')) '0 uninstall.ps1: UTF-8 BOM, CRLF only'
 $code = @(($txt -split "`r`n") | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
-Kontrol ([regex]::Matches($code, 'Start-Process\s').Count -eq 1 -and $code.Contains('-Verb RunAs -WindowStyle Hidden -WorkingDirectory $env:SystemRoot -PassThru')) '0 one Start-Process (the elevated firewall step), with -WorkingDirectory $env:SystemRoot'
+Check ([regex]::Matches($code, 'Start-Process\s').Count -eq 1 -and $code.Contains('-Verb RunAs -WindowStyle Hidden -WorkingDirectory $env:SystemRoot -PassThru')) '0 one Start-Process (the elevated firewall step), with -WorkingDirectory $env:SystemRoot'
 $codeNoText = [regex]::Replace($code, "'(?:[^']|'')*'", "''")   # without string literals (the manual fallback command is only shown as text)
-Kontrol (-not [regex]::IsMatch($codeNoText, '(?i)Stop-Process|\.Kill\(|Remove-NetFirewallRule -Group|Get-NetFirewallRule -Group') -and [regex]::Matches($code, 'Remove-NetFirewallRule -Group').Count -ge 2) '0 nothing is stopped; rules are never removed by group (only by id after a program check)'
+Check (-not [regex]::IsMatch($codeNoText, '(?i)Stop-Process|\.Kill\(|Remove-NetFirewallRule -Group|Get-NetFirewallRule -Group') -and [regex]::Matches($code, 'Remove-NetFirewallRule -Group').Count -ge 2) '0 nothing is stopped; rules are never removed by group (only by id after a program check)'
 $cb = [IO.File]::ReadAllBytes($C)
 $ct = [Text.Encoding]::ASCII.GetString($cb)
-Kontrol (@($cb | Where-Object { $_ -gt 127 }).Count -eq 0 -and -not [regex]::IsMatch($ct, '[^\r]\n') -and $ct.Contains('-File "%~dp0app\uninstall.ps1" -FromCmd %*') -and $ct.Contains('cd /d "%TEMP%"') -and $ct.Contains('(goto) 2>nul & del "%~f0"')) 'Uninstall.cmd: ASCII, CRLF, runs app\uninstall.ps1 -FromCmd from %TEMP%, removes itself only after the app is gone'
+Check (@($cb | Where-Object { $_ -gt 127 }).Count -eq 0 -and -not [regex]::IsMatch($ct, '[^\r]\n') -and $ct.Contains('-File "%~dp0app\uninstall.ps1" -FromCmd %*') -and $ct.Contains('cd /d "%TEMP%"') -and $ct.Contains('(goto) 2>nul & del "%~f0"')) 'Uninstall.cmd: ASCII, CRLF, runs app\uninstall.ps1 -FromCmd from %TEMP%, removes itself only after the app is gone'
 
 # ------------------------------------------------------------------ fixtures
 $Pin = 'pbkdf2$1$QQ==$QQ=='
 # A fake 3.x installation with worlds, backups, java\, data folder, desktop and Startup shortcuts.
 function New-Install([string]$name, [string]$language = 'tr') {
   $root = [IO.Path]::Combine($W, $name)
-  if (-not (Scratch-Mi $root)) { throw 'SAFETY: fixture' }
+  if (-not (Test-ScratchPath $root)) { throw 'SAFETY: fixture' }
   $i = [pscustomobject]@{ Root = $root; App = [IO.Path]::Combine($root, 'app'); Desktop = ($root + '-desktop'); Startup = ($root + '-startup'); Lad = ($root + '-lad') }
   foreach ($d in @($i.App, $i.Desktop, $i.Startup, $i.Lad)) { [void][IO.Directory]::CreateDirectory($d) }
   foreach ($f in @('common.ps1', 'uninstall.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1')) { [IO.File]::Copy([IO.Path]::Combine($Src, 'app\' + $f), [IO.Path]::Combine($i.App, $f)) }
@@ -77,7 +77,7 @@ function New-Install([string]$name, [string]$language = 'tr') {
   $ps = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
   $sh = New-Object -ComObject WScript.Shell
   try {
-    $mk = { param($p, $target, $arg) if (-not (Scratch-Mi $p)) { throw 'SAFETY: lnk' }; $l = $sh.CreateShortcut($p); $l.TargetPath = $target; $l.Arguments = $arg; $l.Save() }
+    $mk = { param($p, $target, $arg) if (-not (Test-ScratchPath $p)) { throw 'SAFETY: lnk' }; $l = $sh.CreateShortcut($p); $l.TargetPath = $target; $l.Arguments = $arg; $l.Save() }
     & $mk ([IO.Path]::Combine($i.Desktop, 'Sunucu Paneli.lnk')) ([IO.Path]::Combine($i.App, 'ServerPanel.exe')) ''
     & $mk ([IO.Path]::Combine($i.Desktop, 'Sunucuyu Başlat.lnk')) $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + [IO.Path]::Combine($i.App, 'start.ps1') + '"')
     & $mk ([IO.Path]::Combine($i.Desktop, 'renamed stop.lnk')) $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + [IO.Path]::Combine($i.App, 'stop.ps1') + '"')
@@ -171,40 +171,40 @@ $i = New-Install 'a'
 $script:inst = $i
 . ([IO.Path]::Combine($i.App, 'uninstall.ps1'))
 Apply-Mocks
-Kontrol ((Get-DataFolder) -eq [IO.Path]::Combine($i.Lad, 'MinecraftServerPanel') -and (Scratch-Mi (Get-DesktopFolder)) -and (Scratch-Mi (Get-StartupFolder))) 'A mocks in place: desktop, Startup and data folders are scratch folders'
-Kontrol ($RootDir -eq $i.Root -and $AppDir -eq $i.App) 'A dot-sourced from the fake install: root and app folder are the fake ones'
+Check ((Get-DataFolder) -eq [IO.Path]::Combine($i.Lad, 'MinecraftServerPanel') -and (Test-ScratchPath (Get-DesktopFolder)) -and (Test-ScratchPath (Get-StartupFolder))) 'A mocks in place: desktop, Startup and data folders are scratch folders'
+Check ($RootDir -eq $i.Root -and $AppDir -eq $i.App) 'A dot-sourced from the fake install: root and app folder are the fake ones'
 Fill-Rules $i
 $before = Snap $i
 foreach ($k in @('host', 'server', 'update', 'restore', 'internet', 'playitd', 'panelMutex', 'panelProcess')) {
   Reset-Run; $Silent = $true; $script:running[$k] = $true
   $r = Run { Invoke-Uninstall }
-  Kontrol ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:fwCalls.Count -eq 0 -and $r.Out.Contains('Kaldırma yapılmadı; hiçbir şey değiştirilmedi ve hiçbir şey durdurulmadı:')) ('A running ' + $k + ': refused (exit 1), nothing changed, no firewall step') $r.Out
+  Check ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:fwCalls.Count -eq 0 -and $r.Out.Contains('Kaldırma yapılmadı; hiçbir şey değiştirilmedi ve hiçbir şey durdurulmadı:')) ('A running ' + $k + ': refused (exit 1), nothing changed, no firewall step') $r.Out
 }
 Reset-Run; $Silent = $true; $script:running.panelProcess = $true; $script:running.server = $true
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Out.Contains('Minecraft sunucusu çalışıyor') -and $r.Out.Contains('Sunucu Paneli açık') -and $r.Out.Contains('ServerPanel.exe')) 'A every blocking reason is listed, with what to do'
+Check ($r.Out.Contains('Minecraft sunucusu çalışıyor') -and $r.Out.Contains('Sunucu Paneli açık') -and $r.Out.Contains('ServerPanel.exe')) 'A every blocking reason is listed, with what to do'
 Reset-Run; $Silent = $true; $RemoveWorlds = $true
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $r.Out.Contains('-Silent ile birlikte kullanılamaz')) 'A -Silent -RemoveWorlds: refused, nothing changed'
+Check ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $r.Out.Contains('-Silent ile birlikte kullanılamaz')) 'A -Silent -RemoveWorlds: refused, nothing changed'
 # cancelled at the first question (empty answer = No), also with an unknown answer first
 Reset-Run; $script:answers.Enqueue('belki'); $script:answers.Enqueue('')
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:prompts.Count -eq 2 -and $script:prompts[0] -ceq '  Kaldırılsın mı? (e/H)' -and $r.Out.Contains('İptal edildi; hiçbir şey değiştirilmedi.')) 'A interactive: unknown answer asked again, empty answer cancels; nothing changed' (($script:prompts -join ' | ') + ' || ' + $r.Out)
-Kontrol ($r.Out.Contains('Korunacaklar (silinmez):') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\worlds')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\backups')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'java'))) 'A the plan names what is kept: bedrock\worlds, bedrock\backups, java\'
-Kontrol ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.Contains('renamed stop, Sunucu Paneli, Sunucuyu Başlat, Minecraft Server Panel (phone)') -and $r.Out.Contains([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'A the plan lists 4 firewall rules, the 4 shortcuts of this install (even a renamed one) and the data folder' $r.Out
+Check ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:prompts.Count -eq 2 -and $script:prompts[0] -ceq '  Kaldırılsın mı? (e/H)' -and $r.Out.Contains('İptal edildi; hiçbir şey değiştirilmedi.')) 'A interactive: unknown answer asked again, empty answer cancels; nothing changed' (($script:prompts -join ' | ') + ' || ' + $r.Out)
+Check ($r.Out.Contains('Korunacaklar (silinmez):') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\worlds')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\backups')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'java'))) 'A the plan names what is kept: bedrock\worlds, bedrock\backups, java\'
+Check ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.Contains('renamed stop, Sunucu Paneli, Sunucuyu Başlat, Minecraft Server Panel (phone)') -and $r.Out.Contains([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'A the plan lists 4 firewall rules, the 4 shortcuts of this install (even a renamed one) and the data folder' $r.Out
 
 # ------------------------------------------------------------------ R. which rules and shortcuts belong to the install
 $rules = @(Get-InstallFirewallRules $i.Root)
-Kontrol (((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',') -ceq $OwnIds) 'R firewall: own group, 2.x group and ungrouped rules of programs inside the install; not another group, not root2 (same prefix), not another drive' ((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',')
+Check (((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',') -ceq $OwnIds) 'R firewall: own group, 2.x group and ungrouped rules of programs inside the install; not another group, not root2 (same prefix), not another drive' ((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',')
 $sc = @(Get-InstallShortcuts $i.Desktop $i.Root) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object
-Kontrol ((@($sc) -join ',') -ceq 'renamed stop.lnk,Sunucu Paneli.lnk,Sunucuyu Başlat.lnk') 'R desktop shortcuts matched by target (exe inside the install, or powershell -File with a script inside it); notepad, root2 exe and root2 script are not' (@($sc) -join ',')
-Kontrol ((Test-ShortcutBelongs @{ Target = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; Arg = ('-File ' + $i.App + '\start.ps1') } $i.Root) -and -not (Test-ShortcutBelongs @{ Target = 'C:\Windows\notepad.exe'; Arg = ('"' + $i.App + '\start.ps1"') } $i.Root) -and -not (Test-ShortcutBelongs $null $i.Root)) 'R unquoted -File path matches; another program with an install path as argument does not'
-Kontrol ((Test-PathUnder ($i.Root + '\app') $i.Root) -and -not (Test-PathUnder ($i.Root + '2\app') $i.Root) -and (Test-PathUnder $i.Root ($i.Root + '\'))) 'R Test-PathUnder: inside / same prefix / trailing backslash'
+Check ((@($sc) -join ',') -ceq 'renamed stop.lnk,Sunucu Paneli.lnk,Sunucuyu Başlat.lnk') 'R desktop shortcuts matched by target (exe inside the install, or powershell -File with a script inside it); notepad, root2 exe and root2 script are not' (@($sc) -join ',')
+Check ((Test-ShortcutBelongs @{ Target = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; Arg = ('-File ' + $i.App + '\start.ps1') } $i.Root) -and -not (Test-ShortcutBelongs @{ Target = 'C:\Windows\notepad.exe'; Arg = ('"' + $i.App + '\start.ps1"') } $i.Root) -and -not (Test-ShortcutBelongs $null $i.Root)) 'R unquoted -File path matches; another program with an install path as argument does not'
+Check ((Test-PathUnder ($i.Root + '\app') $i.Root) -and -not (Test-PathUnder ($i.Root + '2\app') $i.Root) -and (Test-PathUnder $i.Root ($i.Root + '\'))) 'R Test-PathUnder: inside / same prefix / trailing backslash'
 $thrown = $null
 try { Remove-Path ($i.Root + '2') @($i.Root) } catch { $thrown = $_.Exception.Message }
 $thrown2 = $null
 try { Remove-Path $i.Root @($i.Root) } catch { $thrown2 = $_.Exception.Message }
-Kontrol ($thrown -like 'SAFETY*' -and $thrown2 -like 'SAFETY*') 'R Remove-Path refuses a path outside the allowed folder and the folder itself'
+Check ($thrown -like 'SAFETY*' -and $thrown2 -like 'SAFETY*') 'R Remove-Path refuses a path outside the allowed folder and the folder itself'
 
 # ------------------------------------------------------------------ B. default uninstall (-Silent, English): worlds and backups kept
 $i = New-Install 'b' 'en'
@@ -216,16 +216,16 @@ $bedrockBefore = Tree ([IO.Path]::Combine($i.Root, 'bedrock'))
 $javaBefore = Tree ([IO.Path]::Combine($i.Root, 'java'))
 Reset-Run; $Silent = $true
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 0 -and $script:prompts.Count -eq 0) 'B -Silent: exit 0, no question' $r.Out
-Kontrol ($script:fwCalls.Count -eq 1 -and $script:fwCalls[0].Ids -ceq $OwnIds -and $script:fwCalls[0].Root -eq $i.Root) 'B one elevated firewall step, with exactly this install''s rules' (($script:fwCalls | ForEach-Object { $_.Ids }) -join ' / ')
-Kontrol (((@($script:fw | ForEach-Object { $_.Name }) | Sort-Object) -join ',') -ceq 'any,other-drive,other-prefix,user-group') 'B other rules are still there'
-Kontrol ((Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and (Names $i.Startup) -ceq 'Something else.lnk') 'B this install''s desktop and Startup shortcuts removed; others kept'
-Kontrol (-not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel')) -and [IO.File]::Exists([IO.Path]::Combine($i.Lad, 'Other App\keep.txt'))) 'B %LOCALAPPDATA%\MinecraftServerPanel removed; other app data kept'
-Kontrol (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'B app\ and Uninstall.cmd removed'
-Kontrol ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and (Tree ([IO.Path]::Combine($i.Root, 'java'))) -ceq $javaBefore -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'benim notum.txt'))) 'B bedrock\ (server, worlds, backups) and java\ byte for byte unchanged; the user''s own file at the root kept'
-Kontrol ($r.Out.Contains('Uninstall complete.') -and $r.Out.Contains('Kept:') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock') + ' (Minecraft server, worlds and backups)') -and $r.Out.Contains('Removed:') -and $r.Out.Contains('4 firewall rules')) 'B English summary: removed and kept lists' $r.Out
-Kontrol ($r.Out -cnotmatch '[çğıöşüÇĞİÖŞÜ]' -or ($r.Out -replace 'Sunucuyu Başlat|İkinci Dünya', '') -cnotmatch '[çğıöşüÇĞİÖŞÜ]') 'B no Turkish text in the English run (names of shortcuts and worlds aside)'
-Kontrol ($r.Out.Contains('Things to check:') -eq $false) 'B no warnings'
+Check ($r.Ret[-1] -eq 0 -and $script:prompts.Count -eq 0) 'B -Silent: exit 0, no question' $r.Out
+Check ($script:fwCalls.Count -eq 1 -and $script:fwCalls[0].Ids -ceq $OwnIds -and $script:fwCalls[0].Root -eq $i.Root) 'B one elevated firewall step, with exactly this install''s rules' (($script:fwCalls | ForEach-Object { $_.Ids }) -join ' / ')
+Check (((@($script:fw | ForEach-Object { $_.Name }) | Sort-Object) -join ',') -ceq 'any,other-drive,other-prefix,user-group') 'B other rules are still there'
+Check ((Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and (Names $i.Startup) -ceq 'Something else.lnk') 'B this install''s desktop and Startup shortcuts removed; others kept'
+Check (-not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel')) -and [IO.File]::Exists([IO.Path]::Combine($i.Lad, 'Other App\keep.txt'))) 'B %LOCALAPPDATA%\MinecraftServerPanel removed; other app data kept'
+Check (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'B app\ and Uninstall.cmd removed'
+Check ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and (Tree ([IO.Path]::Combine($i.Root, 'java'))) -ceq $javaBefore -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'benim notum.txt'))) 'B bedrock\ (server, worlds, backups) and java\ byte for byte unchanged; the user''s own file at the root kept'
+Check ($r.Out.Contains('Uninstall complete.') -and $r.Out.Contains('Kept:') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock') + ' (Minecraft server, worlds and backups)') -and $r.Out.Contains('Removed:') -and $r.Out.Contains('4 firewall rules')) 'B English summary: removed and kept lists' $r.Out
+Check ($r.Out -cnotmatch '[çğıöşüÇĞİÖŞÜ]' -or ($r.Out -replace 'Sunucuyu Başlat|İkinci Dünya', '') -cnotmatch '[çğıöşüÇĞİÖŞÜ]') 'B no Turkish text in the English run (names of shortcuts and worlds aside)'
+Check ($r.Out.Contains('Things to check:') -eq $false) 'B no warnings'
 
 # ------------------------------------------------------------------ C. -FromCmd: Uninstall.cmd is left for itself to remove; UAC declined
 $i = New-Install 'c'
@@ -235,8 +235,8 @@ Apply-Mocks
 Fill-Rules $i
 Reset-Run; $Silent = $true; $FromCmd = $true; $script:uacAccept = $false
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 0 -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd')) -and -not [IO.Directory]::Exists($i.App)) 'C -FromCmd: app\ removed, Uninstall.cmd left (it removes itself)'
-Kontrol ($script:fwCalls.Count -eq 1 -and $script:fw.Count -eq 8 -and $r.Out.Contains('Yönetici izni verilmedi; güvenlik duvarı kuralları silinmedi') -and $r.Out.Contains("Remove-NetFirewallRule -Group 'Minecraft Server Panel'")) 'C UAC declined: rules unchanged, warning with the manual command; the rest is still removed' $r.Out
+Check ($r.Ret[-1] -eq 0 -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd')) -and -not [IO.Directory]::Exists($i.App)) 'C -FromCmd: app\ removed, Uninstall.cmd left (it removes itself)'
+Check ($script:fwCalls.Count -eq 1 -and $script:fw.Count -eq 8 -and $r.Out.Contains('Yönetici izni verilmedi; güvenlik duvarı kuralları silinmedi') -and $r.Out.Contains("Remove-NetFirewallRule -Group 'Minecraft Server Panel'")) 'C UAC declined: rules unchanged, warning with the manual command; the rest is still removed' $r.Out
 # no rules at all: no prompt
 $i = New-Install 'c2'
 $script:inst = $i
@@ -245,7 +245,7 @@ Apply-Mocks
 $script:fw.Clear()
 Reset-Run; $Silent = $true
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 0 -and $script:fwCalls.Count -eq 0 -and $r.Out.Contains('güvenlik duvarı kuralı yok')) 'C no rules of this install: no administrator prompt'
+Check ($r.Ret[-1] -eq 0 -and $script:fwCalls.Count -eq 0 -and $r.Out.Contains('güvenlik duvarı kuralı yok')) 'C no rules of this install: no administrator prompt'
 
 # ------------------------------------------------------------------ D. -RemoveWorlds (interactive)
 # D1: yes, then any answer but the word -> worlds kept
@@ -257,9 +257,9 @@ Fill-Rules $i
 $bedrockBefore = Tree ([IO.Path]::Combine($i.Root, 'bedrock'))
 Reset-Run; $RemoveWorlds = $true; $script:answers.Enqueue('e'); $script:answers.Enqueue('evet')
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 0 -and $script:prompts.Count -eq 2 -and $script:prompts[1] -ceq '  Dünyaları ve yedekleri de silmek için "sil" yazın (başka her yanıt onları korur)') 'D1 second, explicit question asked' ($script:prompts -join ' | ')
-Kontrol ($r.Out.Contains('DİKKAT: şu klasörler KALICI olarak silinecek (geri alınamaz):') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\worlds') + ' (dünyalar)') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\backups') + ' (yedekler)') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'java'))) 'D1 the second question names bedrock\worlds, bedrock\backups, bedrock\ and java\' $r.Out
-Kontrol ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and -not [IO.Directory]::Exists($i.App) -and $r.Out.Contains('Dünyalar ve yedekler korunacak.') -and $r.Out.Contains('Korunanlar:')) 'D1 "evet" is not the word: worlds, backups and java\ kept, the rest uninstalled, summary says kept'
+Check ($r.Ret[-1] -eq 0 -and $script:prompts.Count -eq 2 -and $script:prompts[1] -ceq '  Dünyaları ve yedekleri de silmek için "sil" yazın (başka her yanıt onları korur)') 'D1 second, explicit question asked' ($script:prompts -join ' | ')
+Check ($r.Out.Contains('DİKKAT: şu klasörler KALICI olarak silinecek (geri alınamaz):') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\worlds') + ' (dünyalar)') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\backups') + ' (yedekler)') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'java'))) 'D1 the second question names bedrock\worlds, bedrock\backups, bedrock\ and java\' $r.Out
+Check ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and -not [IO.Directory]::Exists($i.App) -and $r.Out.Contains('Dünyalar ve yedekler korunacak.') -and $r.Out.Contains('Korunanlar:')) 'D1 "evet" is not the word: worlds, backups and java\ kept, the rest uninstalled, summary says kept'
 # D2: English, yes + "DELETE" -> bedrock\ and java\ removed, root folder and the user's file stay
 $i = New-Install 'd2' 'en'
 $script:inst = $i
@@ -268,8 +268,8 @@ Apply-Mocks
 Fill-Rules $i
 Reset-Run; $RemoveWorlds = $true; $script:answers.Enqueue('y'); $script:answers.Enqueue(' DELETE ')
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 0 -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'bedrock')) -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and -not [IO.Directory]::Exists($i.App) -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'benim notum.txt'))) 'D2 confirmed with the word: bedrock\ and java\ removed too; the user''s own file at the root kept'
-Kontrol ($r.Out.Contains('   - ' + [IO.Path]::Combine($i.Root, 'bedrock')) -and $r.Out.Contains('   - ' + [IO.Path]::Combine($i.Root, 'java')) -and -not $r.Out.Contains('Kept:')) 'D2 summary lists bedrock\ and java\ as removed' $r.Out
+Check ($r.Ret[-1] -eq 0 -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'bedrock')) -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and -not [IO.Directory]::Exists($i.App) -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'benim notum.txt'))) 'D2 confirmed with the word: bedrock\ and java\ removed too; the user''s own file at the root kept'
+Check ($r.Out.Contains('   - ' + [IO.Path]::Combine($i.Root, 'bedrock')) -and $r.Out.Contains('   - ' + [IO.Path]::Combine($i.Root, 'java')) -and -not $r.Out.Contains('Kept:')) 'D2 summary lists bedrock\ and java\ as removed' $r.Out
 # D3: declined at the first question with -RemoveWorlds: nothing changed, second question never asked
 $i = New-Install 'd3'
 $script:inst = $i
@@ -279,7 +279,7 @@ Fill-Rules $i
 $before = Snap $i
 Reset-Run; $RemoveWorlds = $true; $script:answers.Enqueue('h'); $script:answers.Enqueue('sil')
 $r = Run { Invoke-Uninstall }
-Kontrol ($r.Ret[-1] -eq 1 -and $script:prompts.Count -eq 1 -and (Snap $i) -eq $before) 'D3 "no" to the first question: the world question is never asked, nothing changed'
+Check ($r.Ret[-1] -eq 1 -and $script:prompts.Count -eq 1 -and (Snap $i) -eq $before) 'D3 "no" to the first question: the world question is never asked, nothing changed'
 
 # ------------------------------------------------------------------ F. the generated elevated script (child powershell.exe, mocked cmdlets on a JSON file)
 $i = New-Install 'f'
@@ -311,8 +311,8 @@ $out = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -Execut
 $code = $LASTEXITCODE
 $left = (@(ConvertFrom-Json ([IO.File]::ReadAllText($fwFile)) | ForEach-Object { $_.Name }) | Sort-Object) -join ','
 $res = @(); if ([IO.File]::Exists($resultFile)) { $res = @([IO.File]::ReadAllLines($resultFile)) }
-Kontrol ($code -eq 0 -and $left -ceq 'moved,regrouped,untouched' -and ($res -join ',') -ceq 'removed own,removed legacy,removed none') 'F elevated script: removes only the listed rules whose program is (still) inside the install and whose group is the app''s, the 2.x one or none (env vars expanded); a missing id is skipped' ($left + ' || ' + ($res -join ',') + ' || ' + ($out -join ' '))
-Kontrol (-not $scriptText.Contains($i.Root) -and $scriptText.Contains('FromBase64String')) 'F paths are embedded as Base64 (no quoting problems)'
+Check ($code -eq 0 -and $left -ceq 'moved,regrouped,untouched' -and ($res -join ',') -ceq 'removed own,removed legacy,removed none') 'F elevated script: removes only the listed rules whose program is (still) inside the install and whose group is the app''s, the 2.x one or none (env vars expanded); a missing id is skipped' ($left + ' || ' + ($res -join ',') + ' || ' + ($out -join ' '))
+Check (-not $scriptText.Contains($i.Root) -and $scriptText.Contains('FromBase64String')) 'F paths are embedded as Base64 (no quoting problems)'
 
 # ------------------------------------------------------------------ E. end to end: Uninstall.cmd -Silent on a fake install (patched copies)
 $i = New-Install 'e kurulum'
@@ -338,15 +338,15 @@ if ($ut.Contains("GetFolderPath('Desktop')") -or $ut.Contains("GetFolderPath('St
 [IO.File]::WriteAllText($up, $ut, (New-Object Text.UTF8Encoding($true)))
 $bedrockBefore = Tree ([IO.Path]::Combine($i.Root, 'bedrock'))
 $cmdOut = & cmd.exe /c ('"' + [IO.Path]::Combine($i.Root, 'Uninstall.cmd') + '" -Silent') 2>&1
-Kontrol (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'E Uninstall.cmd: the running script removed its own app\ folder, then Uninstall.cmd removed itself' (($cmdOut | ForEach-Object { [string]$_ }) -join ' | ')
-Kontrol ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and (Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'E end to end: shortcuts and data removed, bedrock\ and java\ kept'
-Kontrol (-not (($cmdOut | ForEach-Object { [string]$_ }) -join ' ').Contains('cannot be found')) 'E no "batch file cannot be found" message'
+Check (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'E Uninstall.cmd: the running script removed its own app\ folder, then Uninstall.cmd removed itself' (($cmdOut | ForEach-Object { [string]$_ }) -join ' | ')
+Check ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and [IO.Directory]::Exists([IO.Path]::Combine($i.Root, 'java')) -and (Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'E end to end: shortcuts and data removed, bedrock\ and java\ kept'
+Check (-not (($cmdOut | ForEach-Object { [string]$_ }) -join ' ').Contains('cannot be found')) 'E no "batch file cannot be found" message'
 # Uninstall.cmd without app\uninstall.ps1: message, nothing else
 $cmdOut2 = 'x' | & cmd.exe /c ('"' + [IO.Path]::Combine($W, 'c\Uninstall.cmd') + '"') 2>&1
-Kontrol ((($cmdOut2 | ForEach-Object { [string]$_ }) -join ' ').Contains('not found') -and [IO.File]::Exists([IO.Path]::Combine($W, 'c\Uninstall.cmd'))) 'E Uninstall.cmd in a folder without app\uninstall.ps1: explains and keeps itself'
+Check ((($cmdOut2 | ForEach-Object { [string]$_ }) -join ' ').Contains('not found') -and [IO.File]::Exists([IO.Path]::Combine($W, 'c\Uninstall.cmd'))) 'E Uninstall.cmd in a folder without app\uninstall.ps1: explains and keeps itself'
 
 # ------------------------------------------------------------------ Z. live guards
-Kontrol ([IO.Directory]::Exists($RealLad) -eq $RealLadBefore) 'Z real %LOCALAPPDATA%\MinecraftServerPanel untouched'
-Kontrol ((Lnk-Listing ([Environment]::GetFolderPath('Desktop'))) -ceq $RealDesktopBefore -and (Lnk-Listing ([Environment]::GetFolderPath('Startup'))) -ceq $RealStartupBefore) 'Z real Desktop and Startup *.lnk unchanged (listing only)'
+Check ([IO.Directory]::Exists($RealLad) -eq $RealLadBefore) 'Z real %LOCALAPPDATA%\MinecraftServerPanel untouched'
+Check ((Lnk-Listing ([Environment]::GetFolderPath('Desktop'))) -ceq $RealDesktopBefore -and (Lnk-Listing ([Environment]::GetFolderPath('Startup'))) -ceq $RealStartupBefore) 'Z real Desktop and Startup *.lnk unchanged (listing only)'
 Write-Host ''
-Write-Host ('RESULT: ' + $script:gecen + ' passed, ' + $script:kalan + ' failed')
+Write-Host ('RESULT: ' + $script:elapsed + ' passed, ' + $script:restLeft + ' failed')

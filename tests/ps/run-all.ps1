@@ -13,22 +13,22 @@ foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'sta
   $crlf = 0; for ($i = 1; $i -lt $b.Length; $i++) { if ($b[$i] -eq 10 -and $b[$i - 1] -eq 13) { $crlf++ } }
   Write-Host ('{0,-16} parse errors={1} BOM={2} CRLF={3} bytes={4}' -f $f, @($e).Count, $bom, $crlf, $b.Length)
 }
-$toplamGecen = 0; $toplamKalan = 0
+$totalElapsed = 0; $totalRemaining = 0
 foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.ps1', 'test-host.ps1', 'test-host-notloaded.ps1', 'test-fake-playitd.ps1', 'test-power.ps1', 'test-session-job.ps1', 'test-maintenance.ps1', 'test-language.ps1', 'test-schedule.ps1', 'test-uninstall.ps1', 'test-second-backup.ps1', 'test-app-update.ps1') {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   # A child's stderr line must not abort the whole run ($ErrorActionPreference = 'Stop' turns it into an error).
   $ErrorActionPreference = 'Continue'
-  $cikti = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $s $test) 2>&1 | ForEach-Object { [string]$_ }
+  $outputText = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $s $test) 2>&1 | ForEach-Object { [string]$_ }
   $ErrorActionPreference = 'Stop'
   $sw.Stop()
-  $sonuc = @($cikti | Where-Object { $_ -match '^RESULT: (\d+) passed, (\d+) failed' })
-  $kalanlar = @($cikti | Where-Object { $_ -like 'FAIL *' -or ($_ -notlike 'PASS *' -and $_ -match 'Exception|error') })
-  if ($sonuc.Count -eq 1 -and $sonuc[0] -match '^RESULT: (\d+) passed, (\d+) failed') { $toplamGecen += [int]$Matches[1]; $toplamKalan += [int]$Matches[2]; $summary = $sonuc[0] }
-  else { $toplamKalan++; $summary = 'NO SUMMARY (script failed)' }
+  $outcome = @($outputText | Where-Object { $_ -match '^RESULT: (\d+) passed, (\d+) failed' })
+  $leftovers = @($outputText | Where-Object { $_ -like 'FAIL *' -or ($_ -notlike 'PASS *' -and $_ -match 'Exception|error') })
+  if ($outcome.Count -eq 1 -and $outcome[0] -match '^RESULT: (\d+) passed, (\d+) failed') { $totalElapsed += [int]$Matches[1]; $totalRemaining += [int]$Matches[2]; $summary = $outcome[0] }
+  else { $totalRemaining++; $summary = 'NO SUMMARY (script failed)' }
   Write-Host ('{0,-26} {1}  ({2:N1} s)' -f $test, $summary, $sw.Elapsed.TotalSeconds)
-  foreach ($k in $kalanlar) { Write-Host ('    ' + $k) -ForegroundColor Red }
+  foreach ($k in $leftovers) { Write-Host ('    ' + $k) -ForegroundColor Red }
 }
-Write-Host ('TOTAL: ' + $toplamGecen + ' passed, ' + $toplamKalan + ' failed')
-$gercek = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'MinecraftServerPanel'
-Write-Host ('real %LOCALAPPDATA%\MinecraftServerPanel exists: ' + (Test-Path -LiteralPath $gercek))
+Write-Host ('TOTAL: ' + $totalElapsed + ' passed, ' + $totalRemaining + ' failed')
+$realOne = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'MinecraftServerPanel'
+Write-Host ('real %LOCALAPPDATA%\MinecraftServerPanel exists: ' + (Test-Path -LiteralPath $realOne))
 Write-Host ('leftover playitd processes: ' + @(Get-Process -Name 'playitd' -ErrorAction SilentlyContinue).Count)
