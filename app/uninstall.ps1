@@ -117,10 +117,27 @@ function Get-RunningProblems {
 
 # ---------------------------------------------------------------- Shortcuts
 
+# Can the file name be written in the system ANSI code page? WScript.Shell opens shortcuts under that code page: on an
+# English Windows "Sunucuyu Başlat.lnk" would be opened as "Sunucuyu Baslat.lnk".
+function Test-AnsiFileName([string]$path) {
+  $e = [Text.Encoding]::GetEncoding([Text.Encoding]::Default.CodePage, (New-Object Text.EncoderExceptionFallback), (New-Object Text.DecoderExceptionFallback))
+  try { [void]$e.GetBytes([IO.Path]::GetFileName($path)); return $true } catch { return $false }
+}
+
 # Target and arguments of a shortcut. Throws if it cannot be read.
 function Read-ShortcutTarget($sh, [string]$path) {
-  $l = $sh.CreateShortcut($path)
-  return @{ Target = [string]$l.TargetPath; Arg = [string]$l.Arguments }
+  if (Test-AnsiFileName $path) {
+    $l = $sh.CreateShortcut($path)
+    return @{ Target = [string]$l.TargetPath; Arg = [string]$l.Arguments }
+  }
+  # Shell.Application reads the file by its Unicode name.
+  $app = New-Object -ComObject Shell.Application
+  try {
+    $item = $app.NameSpace([IO.Path]::GetDirectoryName($path)).ParseName([IO.Path]::GetFileName($path))
+    if (-not $item -or -not $item.IsLink) { throw ('Not a shortcut: ' + $path) }
+    $k = $item.GetLink
+    return @{ Target = [string]$k.Path; Arg = [string]$k.Arguments }
+  } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
 }
 
 # Does a shortcut belong to this installation? Its target is inside the install folder, or it starts powershell.exe with

@@ -78,10 +78,11 @@ Write-Text ([IO.Path]::Combine($i.App, 'minimap\640ab2bae07b\snapshot\CURRENT'))
   $ps = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
   $sh = New-Object -ComObject WScript.Shell
   try {
-    $mk = { param($p, $target, $arg) if (-not (Test-ScratchPath $p)) { throw 'SAFETY: lnk' }; $l = $sh.CreateShortcut($p); $l.TargetPath = $target; $l.Arguments = $arg; $l.Save() }
+    # Saved under an ASCII name, then copied: WScript.Shell writes the name in the system ANSI code page.
+    $mk = { param($p, $target, $arg) if (-not (Test-ScratchPath $p)) { throw 'SAFETY: lnk' }; $tmp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($p), 'tmp-lnk.lnk'); $l = $sh.CreateShortcut($tmp); $l.TargetPath = $target; $l.Arguments = $arg; $l.Save(); [IO.File]::Copy($tmp, $p, $true); [IO.File]::Delete($tmp) }
     & $mk ([IO.Path]::Combine($i.Desktop, 'Sunucu Paneli.lnk')) ([IO.Path]::Combine($i.App, 'ServerPanel.exe')) ''
     & $mk ([IO.Path]::Combine($i.Desktop, 'Sunucuyu Başlat.lnk')) $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + [IO.Path]::Combine($i.App, 'start.ps1') + '"')
-    & $mk ([IO.Path]::Combine($i.Desktop, 'renamed stop.lnk')) $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + [IO.Path]::Combine($i.App, 'stop.ps1') + '"')
+    & $mk ([IO.Path]::Combine($i.Desktop, 'renamed stop Ж.lnk')) $ps ('-NoProfile -ExecutionPolicy Bypass -File "' + [IO.Path]::Combine($i.App, 'stop.ps1') + '"')
     & $mk ([IO.Path]::Combine($i.Desktop, 'Notepad.lnk')) ([IO.Path]::Combine($env:SystemRoot, 'notepad.exe')) ''
     & $mk ([IO.Path]::Combine($i.Desktop, 'Other install.lnk')) ($root + '2\app\ServerPanel.exe') ''
     & $mk ([IO.Path]::Combine($i.Desktop, 'Other script.lnk')) $ps ('-File "' + $root + '2\app\start.ps1"')
@@ -192,13 +193,13 @@ Reset-Run; $script:answers.Enqueue('belki'); $script:answers.Enqueue('')
 $r = Run { Invoke-Uninstall }
 Check ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:prompts.Count -eq 2 -and $script:prompts[0] -ceq '  Kaldırılsın mı? (e/H)' -and $r.Out.Contains('İptal edildi; hiçbir şey değiştirilmedi.')) 'A interactive: unknown answer asked again, empty answer cancels; nothing changed' (($script:prompts -join ' | ') + ' || ' + $r.Out)
 Check ($r.Out.Contains('Korunacaklar (silinmez):') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\worlds')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock\backups')) -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'java'))) 'A the plan names what is kept: bedrock\worlds, bedrock\backups, java\'
-Check ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.Contains('renamed stop, Sunucu Paneli, Sunucuyu Başlat, Minecraft Server Panel (phone)') -and $r.Out.Contains([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'A the plan lists 4 firewall rules, the 4 shortcuts of this install (even a renamed one) and the data folder' $r.Out
+Check ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.Contains('renamed stop Ж, Sunucu Paneli, Sunucuyu Başlat, Minecraft Server Panel (phone)') -and $r.Out.Contains([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'A the plan lists 4 firewall rules, the 4 shortcuts of this install (even a renamed one) and the data folder' $r.Out
 
 # ------------------------------------------------------------------ R. which rules and shortcuts belong to the install
 $rules = @(Get-InstallFirewallRules $i.Root)
 Check (((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',') -ceq $OwnIds) 'R firewall: own group, 2.x group and ungrouped rules of programs inside the install; not another group, not root2 (same prefix), not another drive' ((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',')
 $sc = @(Get-InstallShortcuts $i.Desktop $i.Root) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object
-Check ((@($sc) -join ',') -ceq 'renamed stop.lnk,Sunucu Paneli.lnk,Sunucuyu Başlat.lnk') 'R desktop shortcuts matched by target (exe inside the install, or powershell -File with a script inside it); notepad, root2 exe and root2 script are not' (@($sc) -join ',')
+Check ((@($sc) -join ',') -ceq 'renamed stop Ж.lnk,Sunucu Paneli.lnk,Sunucuyu Başlat.lnk') 'R desktop shortcuts matched by target (exe inside the install, or powershell -File with a script inside it); notepad, root2 exe and root2 script are not' (@($sc) -join ',')
 Check ((Test-ShortcutBelongs @{ Target = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; Arg = ('-File ' + $i.App + '\start.ps1') } $i.Root) -and -not (Test-ShortcutBelongs @{ Target = 'C:\Windows\notepad.exe'; Arg = ('"' + $i.App + '\start.ps1"') } $i.Root) -and -not (Test-ShortcutBelongs $null $i.Root)) 'R unquoted -File path matches; another program with an install path as argument does not'
 Check ((Test-PathUnder ($i.Root + '\app') $i.Root) -and -not (Test-PathUnder ($i.Root + '2\app') $i.Root) -and (Test-PathUnder $i.Root ($i.Root + '\'))) 'R Test-PathUnder: inside / same prefix / trailing backslash'
 $thrown = $null
@@ -288,7 +289,7 @@ $fwFile = [IO.Path]::Combine($W, 'f-rules.json')
 $ruleList = @(
   @{ Name = 'own'; Group = 'Minecraft Server Panel'; Program = [IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe') },
   @{ Name = 'legacy'; Group = 'Minecraft Sunucu Paneli'; Program = [IO.Path]::Combine($i.Root, 'app\ServerPanel.exe') },
-  @{ Name = 'none'; Group = ''; Program = ('%SystemDrive%' + $i.Root.Substring(2) + '\bedrock\bedrock_server.exe') },
+  @{ Name = 'none'; Group = ''; Program = '%MSP_TEST_FW_ROOT%\bedrock\bedrock_server.exe' },   # set below; the child inherits it
   @{ Name = 'moved'; Group = 'Minecraft Server Panel'; Program = ($i.Root + '2\bedrock\bedrock_server.exe') },
   @{ Name = 'regrouped'; Group = 'My rules'; Program = [IO.Path]::Combine($i.Root, 'bedrock\bedrock_server.exe') },
   @{ Name = 'untouched'; Group = 'Minecraft Server Panel'; Program = 'D:\x\bedrock_server.exe' }
@@ -308,7 +309,9 @@ function Set-NetConnectionProfile { throw 'not allowed' }
 '@
 $child = [IO.Path]::Combine($W, 'f-child.ps1')
 [IO.File]::WriteAllText($child, ($mocks.Replace('<FW>', $fwFile) + "`r`n" + $scriptText), (New-Object Text.UTF8Encoding($true)))
+$env:MSP_TEST_FW_ROOT = $i.Root   # not %SystemDrive%: on CI the work folder is on another drive
 $out = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $child 2>&1
+Remove-Item Env:MSP_TEST_FW_ROOT
 $code = $LASTEXITCODE
 $left = (@(ConvertFrom-Json ([IO.File]::ReadAllText($fwFile)) | ForEach-Object { $_.Name }) | Sort-Object) -join ','
 $res = @(); if ([IO.File]::Exists($resultFile)) { $res = @([IO.File]::ReadAllLines($resultFile)) }

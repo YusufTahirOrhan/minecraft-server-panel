@@ -1069,21 +1069,43 @@ function Update-StartupShortcut([string]$target, [bool]$phoneAccess) {
   } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh) }
 }
 
-# Target and arguments of a shortcut (does not write the file). Throws if it cannot be read.
-function Read-Shortcut($sh, [string]$path) {
-  $l = $sh.CreateShortcut($path)
-  return @{ Target = [string]$l.TargetPath; Arg = [string]$l.Arguments }
+# Can the file name be written in the system ANSI code page? WScript.Shell opens and saves shortcuts under that code
+# page: on an English Windows "Sunucuyu Başlat.lnk" would be read and written as "Sunucuyu Baslat.lnk".
+function Test-AnsiFileName([string]$path) {
+  $e = [Text.Encoding]::GetEncoding([Text.Encoding]::Default.CodePage, (New-Object Text.EncoderExceptionFallback), (New-Object Text.DecoderExceptionFallback))
+  try { [void]$e.GetBytes([IO.Path]::GetFileName($path)); return $true } catch { return $false }
 }
 
+# Target and arguments of a shortcut (does not write the file). Throws if it cannot be read.
+function Read-Shortcut($sh, [string]$path) {
+  if (Test-AnsiFileName $path) {
+    $l = $sh.CreateShortcut($path)
+    return @{ Target = [string]$l.TargetPath; Arg = [string]$l.Arguments }
+  }
+  # Shell.Application reads the file by its Unicode name.
+  $app = New-Object -ComObject Shell.Application
+  try {
+    $item = $app.NameSpace([IO.Path]::GetDirectoryName($path)).ParseName([IO.Path]::GetFileName($path))
+    if (-not $item -or -not $item.IsLink) { throw ('Not a shortcut: ' + $path) }
+    $k = $item.GetLink
+    return @{ Target = [string]$k.Path; Arg = [string]$k.Arguments }
+  } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
+}
+
+# Saved under an ASCII name in the same folder, then copied to its real name (see Test-AnsiFileName).
 function Write-Shortcut($sh, [string]$path, $t) {
-  $l = $sh.CreateShortcut($path)
-  $l.TargetPath = $t.Target
-  $l.Arguments = $t.Arg
-  $l.WorkingDirectory = $t.Folder
-  $l.IconLocation = $t.Icon
-  $l.Description = $t.Description
-  $l.WindowStyle = 1
-  $l.Save()
+  $tmp = Join-PathString ([IO.Path]::GetDirectoryName($path)) ('msp-' + [guid]::NewGuid().ToString('N') + '.lnk')
+  try {
+    $l = $sh.CreateShortcut($tmp)
+    $l.TargetPath = $t.Target
+    $l.Arguments = $t.Arg
+    $l.WorkingDirectory = $t.Folder
+    $l.IconLocation = $t.Icon
+    $l.Description = $t.Description
+    $l.WindowStyle = 1
+    $l.Save()
+    [IO.File]::Copy($tmp, $path, $true)
+  } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
 }
 
 function Format-ShortcutArguments([string]$a) { ([regex]::Replace(([string]$a).Trim(), '\s+', ' ')).ToLowerInvariant() }

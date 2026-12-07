@@ -248,13 +248,20 @@ function Stop-Sleeper($p, [byte[]]$restoreBytes = $null) {
 }
 function New-Lnk([string]$path, [string]$target, [string]$arguments, [string]$workDir) {
   $sh = New-Object -ComObject WScript.Shell
-  try { $l = $sh.CreateShortcut($path); $l.TargetPath = $target; $l.Arguments = $arguments; if ($workDir) { $l.WorkingDirectory = $workDir }; $l.Save() }
-  finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh) }
+  # Saved under an ASCII name, then copied: WScript.Shell writes the name in the system ANSI code page ("ş" -> "s" on an English Windows).
+  $tmp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($path), 'tmp-lnk.lnk')
+  try { $l = $sh.CreateShortcut($tmp); $l.TargetPath = $target; $l.Arguments = $arguments; if ($workDir) { $l.WorkingDirectory = $workDir }; $l.Save(); [IO.File]::Copy($tmp, $path, $true) }
+  finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }; [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh) }
 }
+# Read by the Unicode name (Shell.Application); a missing file gives empty values.
 function Read-Lnk([string]$path) {
-  $sh = New-Object -ComObject WScript.Shell
-  try { $l = $sh.CreateShortcut($path); return [pscustomobject]@{ Target = [string]$l.TargetPath; Arg = [string]$l.Arguments; Dir = [string]$l.WorkingDirectory } }
-  finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sh) }
+  $app = New-Object -ComObject Shell.Application
+  try {
+    $item = $null; if ([IO.File]::Exists($path)) { $item = $app.NameSpace([IO.Path]::GetDirectoryName($path)).ParseName([IO.Path]::GetFileName($path)) }
+    if (-not $item) { return [pscustomobject]@{ Target = ''; Arg = ''; Dir = '' } }
+    $k = $item.GetLink
+    return [pscustomobject]@{ Target = [string]$k.Path; Arg = [string]$k.Arguments; Dir = [string]$k.WorkingDirectory }
+  } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($app) }
 }
 Add-Type -AssemblyName System.Web.Extensions
 $Ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
