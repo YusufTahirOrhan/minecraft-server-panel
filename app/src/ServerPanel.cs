@@ -4045,8 +4045,11 @@ namespace ServerPanel
         const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
-            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled"
+            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes"
         };
+        // World map refresh interval in minutes (MinimapIntervalMinutes; the same list as common.ps1 $MinimapIntervalOptions).
+        internal static readonly int[] MinimapIntervalOptions = { 1, 5, 15, 30, 60 };
+        const int DefaultMinimapInterval = 15;
 
         // Second backup folder (SecondBackupFolder; "" = off): an absolute path on a drive letter (D:\Backups, E:\ - a drive root is allowed),
         // at most 200 characters; no network (\\server) or relative paths, no "." / ".." / empty parts, no part ending in a dot or space, no
@@ -4081,6 +4084,19 @@ namespace ServerPanel
             foreach (int i in new[] { 0, 1, 3, 4 }) if (s[i] < '0' || s[i] > '9') return false;
             int h = (s[0] - '0') * 10 + (s[1] - '0'), m = (s[3] - '0') * 10 + (s[4] - '0');
             return h <= 23 && m <= 59;
+        }
+
+        // A JSON number that is one of MinimapIntervalOptions (a string is not accepted, as in common.ps1); null otherwise.
+        static int? MinimapIntervalOrNull(object o)
+        {
+            if (o is string) return null;
+            int? n = ToIntOrNull(o);
+            return n.HasValue && MinimapIntervalOptions.Contains(n.Value) ? n : null;
+        }
+
+        static string MinimapLocalOnly
+        {
+            get { return T("Dünya haritası ayarları yalnızca sunucu bilgisayarından değiştirilebilir.", "The world map settings can only be changed on the server computer."); }
         }
 
         static string DefaultWelcome(string language) { return language == "en" ? DefaultWelcomeEn : DefaultWelcomeTr; }
@@ -4157,6 +4173,11 @@ namespace ServerPanel
             // Panel update notice: on if missing or invalid (the same rule as common.ps1).
             o = ValueOf(raw, "UpdateCheckEnabled");
             a["UpdateCheckEnabled"] = o is bool ? (bool)o : true;
+            // World map: off if missing or invalid; interval 15 minutes if missing or not one of the options (the same rule as common.ps1).
+            o = ValueOf(raw, "MinimapEnabled");
+            a["MinimapEnabled"] = o is bool && (bool)o;
+            int? interval = MinimapIntervalOrNull(ValueOf(raw, "MinimapIntervalMinutes"));
+            a["MinimapIntervalMinutes"] = interval.HasValue ? interval.Value : DefaultMinimapInterval;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -4192,6 +4213,8 @@ namespace ServerPanel
             d["scheduledStopTime"] = a["ScheduledStopTime"];
             d["secondBackupFolder"] = a["SecondBackupFolder"];
             d["updateCheckEnabled"] = a["UpdateCheckEnabled"];
+            d["minimapEnabled"] = a["MinimapEnabled"];
+            d["minimapIntervalMinutes"] = a["MinimapIntervalMinutes"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -4283,6 +4306,24 @@ namespace ServerPanel
                                 bool? on = ToBoolOrNull(kv.Value);
                                 if (!on.HasValue) return Result(false, InvalidValue);
                                 a["UpdateCheckEnabled"] = on.Value;
+                                break;
+                            }
+                        case "minimapEnabled":
+                            {
+                                // Only from the server computer (the map costs disk space and CPU on this computer).
+                                if (!local) return Result(false, MinimapLocalOnly);
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["MinimapEnabled"] = on.Value;
+                                break;
+                            }
+                        case "minimapIntervalMinutes":
+                            {
+                                if (!local) return Result(false, MinimapLocalOnly);
+                                int? minutes = MinimapIntervalOrNull(kv.Value);
+                                if (!minutes.HasValue)
+                                    return Result(false, T("Harita yenileme aralığı geçersiz.", "Invalid map refresh interval."));
+                                a["MinimapIntervalMinutes"] = minutes.Value;
                                 break;
                             }
                         case "internetEnabled":

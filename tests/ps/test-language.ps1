@@ -79,7 +79,7 @@ Check ($wasThrown -and [IO.File]::ReadAllText($ManagementSettingsFile) -ceq '[1,
 # ---- Yonetim-Ayarlari: Dil and the welcome default ----
 Remove-SettingsFile
 $a = Get-ManagementSettings
-Check ($a.Language -ceq 'tr' -and $a.ChangePowerPlan -eq $false -and $a.WelcomeText -ceq $DefaultWelcome -and $a.ScheduledStopEnabled -eq $false -and $a.ScheduledStopTime -ceq '23:00' -and $a.SecondBackupFolder -ceq '' -and $a.UpdateCheckEnabled -eq $true -and $a.Keys.Count -eq 11) 'defaults: tr, power switch off, Turkish welcome default, scheduled stop off at 23:00, no second backup folder, update check on, 11 keys'
+Check ($a.Language -ceq 'tr' -and $a.ChangePowerPlan -eq $false -and $a.WelcomeText -ceq $DefaultWelcome -and $a.ScheduledStopEnabled -eq $false -and $a.ScheduledStopTime -ceq '23:00' -and $a.SecondBackupFolder -ceq '' -and $a.UpdateCheckEnabled -eq $true -and $a.MinimapEnabled -eq $false -and $a.MinimapIntervalMinutes -eq 15 -and $a.Keys.Count -eq 13) 'defaults: tr, power switch off, Turkish welcome default, scheduled stop off at 23:00, no second backup folder, update check on, map off (15 min), 13 keys'
 Set-SettingsJson '{"Language":"en"}'
 Check ((Get-ManagementSettings).WelcomeText -ceq $DefaultWelcomeEn) 'en + no welcome text -> English default'
 Set-SettingsJson ('{"Language":"en","WelcomeText":' + (ConvertTo-Json $DefaultWelcome) + '}')

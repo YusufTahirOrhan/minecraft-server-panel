@@ -32,6 +32,8 @@ $DefaultWelcomeEn = 'Welcome, {ad}! Players online: {sayi}.'            # Englis
 $BackupCount = 10
 $LogCount   = 20
 $AppVersionFile = Join-Path $AppDir 'VERSION'   # the app's version (X.Y.Z); its only source (build.ps1 puts it into ServerPanel.exe)
+$MinimapDir = Join-Path $AppDir 'minimap'   # map cache: minimap\<world key>\ (snapshot, tiles); never copied by setup, removed with the app folder
+$MinimapIntervalOptions = @(1, 5, 15, 30, 60)   # minutes between map refreshes (MinimapIntervalMinutes; 15 if missing or invalid)
 
 # The app's version from app\VERSION ('X.Y.Z'), or $null if the file is missing or invalid; never throws.
 function Get-AppVersion {
@@ -337,7 +339,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 11 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 13 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -356,6 +358,8 @@ function Get-ManagementSettings([switch]$Strict) {
     ScheduledStopTime    = $DefaultScheduledStopTime   # 'HH:mm' (local time, 24-hour clock)
     SecondBackupFolder   = ''                    # second backup folder (absolute drive path, e.g. D:\Backups); '' = off
     UpdateCheckEnabled   = $true                 # the panel checks GitHub once a day for a newer app release and shows a notice (on if missing)
+    MinimapEnabled       = $false                # world map card: the panel renders the world into tiles while it runs (off if missing)
+    MinimapIntervalMinutes = 15                  # map refresh interval: 1, 5, 15, 30 or 60 minutes (15 if missing or invalid)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -437,6 +441,13 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [string] -and (Test-SecondBackupFolder ([string]$p.Value))) { $a.SecondBackupFolder = [string]$p.Value }
     $p = $o['UpdateCheckEnabled']
     if ($p -and $p.Value -is [bool]) { $a.UpdateCheckEnabled = [bool]$p.Value }
+    $p = $o['MinimapEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.MinimapEnabled = [bool]$p.Value }
+    $p = $o['MinimapIntervalMinutes']
+    if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
+      $d = [double]$p.Value
+      if ($d -ge 1 -and $d -le 60 -and $d -eq [math]::Floor($d) -and $MinimapIntervalOptions -contains [int]$d) { $a.MinimapIntervalMinutes = [int]$d }
+    }
   } catch { }
   return $a
 }
@@ -534,6 +545,14 @@ function Write-CommandFile([string]$command) {
   $temp = Join-Path $CommandsDir ($name + '.tmp')
   [IO.File]::WriteAllText($temp, $command, (New-Object Text.UTF8Encoding($false)))
   Move-Item -LiteralPath $temp -Destination (Join-Path $CommandsDir ($name + '.cmd.txt'))
+}
+
+# Map cache folder name of a world: the first 12 hex digits (lower case) of SHA-1 over the world folder name in UTF-8
+# (the same rule as the panel's MinimapWorldKey), so names with spaces or non-ASCII letters never appear in a path.
+function Get-MinimapWorldKey([string]$world) {
+  $sha = [Security.Cryptography.SHA1]::Create()
+  try { $h = $sha.ComputeHash((New-Object Text.UTF8Encoding($false)).GetBytes($world)) } finally { $sha.Dispose() }
+  return (-join ($h[0..5] | ForEach-Object { $_.ToString('x2') }))
 }
 
 # Escapes text to go inside a JSON string (without the surrounding quotes). Non-ASCII characters become

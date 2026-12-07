@@ -13,6 +13,8 @@
 #    starts anything; a server started after the time is only stopped at the next day's time.
 #  - If online play is on (InternetEnabled), starts and watches the playit agent (playitd) when the server is ready;
 #    stops it before the server stops.
+#  - If the world map is on (MinimapEnabled), copies the world database for the panel's map worker when it asks
+#    (__MINIMAP_SNAPSHOT__: save hold / save query / save resume, see "Map snapshot" below).
 #  - On shutdown, backs up the world (last 10 backups) and restores the power (if changed) and sleep settings.
 #  - When Windows shuts down or the user signs out (notified through a hidden window), restores the changed power settings at once and
 #    sends 'stop' to the server (the world is saved).
@@ -323,6 +325,254 @@ function Receive-PositionLine([string]$s) {
     return $true
   }
   return $false
+}
+
+# --- Map snapshot (the panel's map worker asks with "__MINIMAP_SNAPSHOT__:<id>") ---
+# A consistent copy of the world database while the server runs: 'save hold' -> 'save query' until BDS lists the files ->
+# CURRENT, MANIFEST-*, *.log (and tables the worker has not copied yet) are copied to app\minimap\<world key>\snapshot, each
+# cut to the length BDS listed -> 'save resume'. Once 'save hold' was sent, 'save resume' is ALWAYS sent: right after the copy
+# (finally), after $MinimapHoldCapSeconds at the latest, before a shutdown goes on (Start-ServerShutdown) and in the outer catch.
+# The answer for the worker is snapshot\ready-<id>.json (Ok, Mode: hold | locked | refused | error, Reason, Files). The BDS lines
+# of this exchange are not written to the log. No snapshot while the user holds saving from the console ('save hold' typed),
+# during a shutdown, before the server is ready, with the map turned off, or within $MinimapHoldGapSeconds of the last hold.
+# The BDS texts are kept here, in one place (from the BDS documentation; to be confirmed against the real server).
+$MinimapBds = @{
+  Hold     = 'save hold'
+  Query    = 'save query'
+  Resume   = 'save resume'
+  HoldAck  = @('Saving...')                                       # answer to 'save hold'
+  Already  = @('The command is already running')                  # 'save hold' while a hold is in place
+  NotReady = @('A previous save has not been completed')          # 'save query' while BDS is still saving
+  Ready    = @('Data saved. Files are now ready to be copied')    # 'save query' when the files can be copied; the file list follows
+  Resumed  = @('Changes to the level are resumed')                # answer to 'save resume'
+}
+$MinimapQueryFirstMs = 250         # first 'save query' this long after 'save hold', then every $MinimapQueryEveryMs
+$MinimapQueryEveryMs = 1000
+$MinimapHoldCapSeconds = 30        # 'save resume' at the latest this long after 'save hold'
+$MinimapHoldGapSeconds = 60        # at most one hold per this many seconds
+$MinimapSwallowSeconds = 5         # late answers (resume, an extra query answer) are still kept out of the log this long
+$script:minimap = $null                            # the snapshot in progress (one at a time)
+$script:minimapLastHold = [datetime]::MinValue
+$script:minimapSwallowUntil = [datetime]::MinValue
+$script:userSaveHold = $false                      # the user typed 'save hold' on the console (until 'save resume')
+
+function Test-BdsText([string]$s, $texts) {
+  foreach ($t in @($texts)) { if ($s.IndexOf([string]$t, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+  return $false
+}
+
+# File list of a 'save query' answer: "<world>/db/000215.ldb:2114785, <world>/db/CURRENT:16, ..., <world>/level.dat:3045"
+# (paths relative to the worlds folder; an optional "[time INFO]" prefix and an optional "worlds/" in front are accepted).
+# Returns $null if the line is not such a list, else @{ Files = list of @{ Name; Length } (only <world>/db/ files with a
+# database file name); Rejected = number of entries refused (backslash, "..", rooted path) }.
+function ConvertFrom-SaveQueryList([string]$line, [string]$world) {
+  $text = ($line -replace '^\s*\[[^\]]*\]\s*', '').Trim()
+  if (-not $text) { return $null }
+  $found = [regex]::Matches($text, '(?<p>[^,]+?):(?<n>[0-9]{1,15})(?:\s*,\s*|\s*$)')
+  $covered = 0
+  foreach ($m in $found) { $covered += $m.Length }
+  if ($found.Count -eq 0 -or $covered -ne $text.Length) { return $null }
+  $files = New-Object 'System.Collections.Generic.List[object]'
+  $rejected = 0
+  foreach ($m in $found) {
+    $path = $m.Groups['p'].Value.Trim()
+    if ($path.Contains('\') -or $path.Contains('..') -or $path.StartsWith('/') -or $path -match '^[A-Za-z]:') { $rejected++; continue }
+    $parts = @($path.Split('/'))
+    if ($parts.Count -eq 4 -and $parts[0] -ceq 'worlds') { $parts = @($parts[1], $parts[2], $parts[3]) }
+    if ($parts.Count -ne 3 -or $parts[0] -ne $world -or $parts[1] -cne 'db') { continue }
+    if ($parts[2] -cnotmatch '^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(log|ldb|sst))$') { continue }
+    $files.Add(@{ Name = $parts[2]; Length = [long]$m.Groups['n'].Value })
+  }
+  return @{ Files = $files; Rejected = $rejected }
+}
+
+function Get-MinimapSnapshotDir([string]$world) { Join-Path (Join-Path $MinimapDir (Get-MinimapWorldKey $world)) 'snapshot' }
+
+# Copies exactly $length bytes of a world database file (opened so that BDS can keep writing, renaming and deleting it) to
+# <target>.tmp, then puts it in place. A file shorter than listed is an error.
+function Copy-SnapshotFile([string]$source, [string]$target, [long]$length) {
+  $temp = $target + '.tmp'
+  $in = New-Object IO.FileStream($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete), 65536)
+  try {
+    if ($in.Length -lt $length) { throw ((Get-LocalizedText '{0} listelenenden kısa ({1} < {2} bayt).' '{0} is shorter than listed ({1} < {2} bytes).') -f [IO.Path]::GetFileName($source), $in.Length, $length) }
+    $out = New-Object IO.FileStream($temp, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+      $buffer = New-Object byte[] 1048576
+      $left = $length
+      while ($left -gt 0) {
+        $n = $in.Read($buffer, 0, [int][math]::Min([long]$buffer.Length, $left))
+        if ($n -le 0) { throw ((Get-LocalizedText '{0} okunurken dosya sonu.' 'Unexpected end of {0}.') -f [IO.Path]::GetFileName($source)) }
+        $out.Write($buffer, 0, $n)
+        $left -= $n
+      }
+    } finally { $out.Dispose() }
+  } finally { $in.Dispose() }
+  Move-FileReplace $temp $target
+}
+
+# Is the error a sharing/lock violation (the file is held open by BDS without sharing)?
+function Test-SharingViolation($exception) {
+  for ($e = $exception; $e; $e = $e.InnerException) {
+    $code = $e.HResult -band 0xFFFF
+    if ($e -is [IO.IOException] -and ($code -eq 32 -or $code -eq 33)) { return $true }
+  }
+  return $false
+}
+
+# snapshot\ready-<id>.json for the worker (written by hand: plain ASCII, no PowerShell JSON quirks).
+function Write-MinimapResult($m) {
+  if (-not $m.Dir) { return }
+  $items = @()
+  foreach ($f in $m.Listed) { $items += ('{"Name":"' + (ConvertTo-JsonEscaped $f.Name) + '","Length":' + $f.Length + '}') }
+  $reason = 'null'
+  if ($m.Reason) { $reason = '"' + (ConvertTo-JsonEscaped ([string]$m.Reason)) + '"' }
+  $holdMs = 0
+  if ($m.HoldSent -and $m.ResumeTime) { $holdMs = [long](($m.ResumeTime - $m.HoldSent).TotalMilliseconds) }
+  $ok = 'false'
+  if ($m.Ok) { $ok = 'true' }
+  $text = '{"Id":"' + (ConvertTo-JsonEscaped $m.Id) + '","World":"' + (ConvertTo-JsonEscaped $m.World) + '","Ok":' + $ok + ',"Mode":"' + $m.Mode + '","Reason":' + $reason +
+    ',"HoldMs":' + $holdMs + ',"Queries":' + $m.Queries + ',"Files":[' + ($items -join ',') + ']}'
+  try {
+    if (-not (Test-Path -LiteralPath $m.Dir)) { [void][IO.Directory]::CreateDirectory($m.Dir) }
+    Write-FileAtomic (Join-Path $m.Dir ('ready-' + $m.Id + '.json')) $text
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: harita sonucu yazılamadı: ' 'WARNING: could not write the map result: ') + $_.Exception.Message) }
+}
+
+# Why a snapshot cannot start now ($null: it can).
+function Get-MinimapRefusal([datetime]$now) {
+  if (-not $script:settings.MinimapEnabled) { return 'disabled' }
+  if ($shutdown) { return 'stopping' }
+  if ([string]$status.Status -ne 'running') { return 'not running' }
+  if (-not $status.World) { return 'no world' }
+  if ($script:userSaveHold) { return 'user save hold' }
+  if ($script:minimap) { return 'busy' }
+  if (($now - $script:minimapLastHold).TotalSeconds -lt $MinimapHoldGapSeconds) { return 'too soon' }
+  return $null
+}
+
+function Start-MinimapSnapshot([string]$id, [datetime]$now) {
+  if ($id -cnotmatch '^[0-9A-Za-z]{1,40}$') { return }
+  $world = [string]$status.World
+  $m = @{ Id = $id; World = $world; Dir = $null; HoldSent = $null; ResumeTime = $null; NextQuery = $null; Ready = $false; List = $null
+          Listed = @(); Queries = 0; Ok = $false; Mode = 'refused'; Reason = $null }
+  if ($world) { $m.Dir = Get-MinimapSnapshotDir $world }
+  $m.Reason = Get-MinimapRefusal $now
+  if ($m.Reason) { Write-MinimapResult $m; return }
+  try {
+    if (-not (Test-Path -LiteralPath $m.Dir)) { [void][IO.Directory]::CreateDirectory($m.Dir) }
+    foreach ($f in @(Get-ChildItem -LiteralPath $m.Dir -File -Filter 'ready-*.json' -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+  } catch { $m.Mode = 'error'; $m.Reason = $_.Exception.Message; Write-MinimapResult $m; return }
+  $script:minimap = $m
+  $script:minimapLastHold = $now
+  $m.HoldSent = $now
+  $m.NextQuery = $now.AddMilliseconds($MinimapQueryFirstMs)
+  $m.Mode = 'error'
+  try { Send-ServerInputRaw $MinimapBds.Hold }
+  catch { Stop-MinimapSnapshot ((Get-LocalizedText 'save hold gönderilemedi: ' 'could not send save hold: ') + $_.Exception.Message) $now }
+}
+
+# Ends the snapshot in progress: 'save resume' (always, once 'save hold' was sent), then the result for the worker.
+# $reason: $null on success, else why it ended early (also logged as a warning).
+function Stop-MinimapSnapshot([string]$reason, [datetime]$now) {
+  $m = $script:minimap
+  if (-not $m) { return }
+  try {
+    if ($m.HoldSent -and -not $m.ResumeTime) {
+      $m.ResumeTime = $now
+      $script:minimapSwallowUntil = $now.AddSeconds($MinimapSwallowSeconds)
+      try { Send-ServerInputRaw $MinimapBds.Resume }
+      catch { Write-Log ((Get-LocalizedText 'WARNING: harita için save resume gönderilemedi: ' 'WARNING: could not send save resume for the map: ') + $_.Exception.Message) }
+    }
+  } finally {
+    $script:minimap = $null
+    if ($reason) {
+      $m.Ok = $false
+      if ($m.Mode -ne 'locked') { $m.Mode = 'error' }
+      $m.Reason = $reason
+      Write-Log ((Get-LocalizedText 'WARNING: harita anlık görüntüsü alınamadı (kayıt sürdürüldü): ' 'WARNING: the map snapshot failed (saving was resumed): ') + $reason)
+    }
+    Write-MinimapResult $m
+  }
+}
+
+# Called on every loop round while a snapshot is in progress: 30-second cap, 'save query' every second, the copy once BDS
+# listed the files. The copy is made while the hold is in place; 'save resume' follows in finally whatever happens.
+function Step-MinimapSnapshot([datetime]$now) {
+  $m = $script:minimap
+  if (-not $m) { return }
+  if (($now - $m.HoldSent).TotalSeconds -ge $MinimapHoldCapSeconds) {
+    Stop-MinimapSnapshot ((Get-LocalizedText 'BDS {0} saniyede dosya listesini vermedi' 'BDS did not list the files within {0} seconds') -f $MinimapHoldCapSeconds) $now
+    return
+  }
+  if ($null -ne $m.List) {
+    $reason = $null
+    $copyTime = [Diagnostics.Stopwatch]::StartNew()
+    try {
+      if ($m.List.Files.Count -eq 0) { throw (Get-LocalizedText 'listede veritabanı dosyası yok' 'the list has no database files') }
+      $db = Join-Path (Join-Path $WorldsDir $m.World) 'db'
+      foreach ($f in $m.List.Files) {
+        $target = Join-Path $m.Dir $f.Name
+        # Tables never change once written: one the worker already copied (same length) is not copied again.
+        if ($f.Name -like '*.ldb' -or $f.Name -like '*.sst') {
+          $have = New-Object IO.FileInfo $target
+          if ($have.Exists -and $have.Length -eq $f.Length) { continue }
+        }
+        Copy-SnapshotFile (Join-Path $db $f.Name) $target $f.Length
+      }
+      $m.Listed = $m.List.Files.ToArray()
+      $m.Ok = $true
+      $m.Mode = 'hold'
+    } catch {
+      if (Test-SharingViolation $_.Exception) {
+        $m.Mode = 'locked'
+        $reason = (Get-LocalizedText 'sunucu dünya dosyalarını kilitli tutuyor; harita yalnızca sunucu kapalıyken yenilenir: ' 'the server keeps the world files locked; the map only refreshes while the server is stopped: ') + $_.Exception.GetBaseException().Message
+      } else { $reason = (Get-LocalizedText 'dosyalar kopyalanamadı: ' 'could not copy the files: ') + $_.Exception.GetBaseException().Message }
+    } finally { Stop-MinimapSnapshot $reason ($now + $copyTime.Elapsed) }
+    return
+  }
+  if ($now -ge $m.NextQuery) {
+    $m.NextQuery = $now.AddMilliseconds($MinimapQueryEveryMs)
+    $m.Queries++
+    try { Send-ServerInputRaw $MinimapBds.Query }
+    catch { Stop-MinimapSnapshot ((Get-LocalizedText 'save query gönderilemedi: ' 'could not send save query: ') + $_.Exception.Message) $now }
+  }
+}
+
+# If a server output line belongs to the snapshot exchange, takes it and returns $true (such lines are not logged).
+function Receive-MinimapLine([string]$s) {
+  $m = $script:minimap
+  if (-not $m) {
+    if ((Get-Date) -gt $script:minimapSwallowUntil) { return $false }
+    # Shortly after the resume: its answer and a late answer to an earlier query.
+    if ((Test-BdsText $s $MinimapBds.Resumed) -or (Test-BdsText $s $MinimapBds.NotReady) -or (Test-BdsText $s $MinimapBds.Ready)) { return $true }
+    if ($s.Contains('/db/') -and $null -ne (ConvertFrom-SaveQueryList $s '')) { return $true }
+    return $false
+  }
+  if ((Test-BdsText $s $MinimapBds.HoldAck) -or (Test-BdsText $s $MinimapBds.Already) -or (Test-BdsText $s $MinimapBds.NotReady) -or (Test-BdsText $s $MinimapBds.Resumed)) { return $true }
+  foreach ($t in @($MinimapBds.Ready)) {
+    $i = $s.IndexOf([string]$t, [StringComparison]::OrdinalIgnoreCase)
+    if ($i -ge 0) {
+      $m.Ready = $true
+      # The list may follow on the same line.
+      $rest = $s.Substring($i + ([string]$t).Length).TrimStart('.', ' ', ':')
+      if ($rest -and $null -eq $m.List) { $m.List = ConvertFrom-SaveQueryList $rest $m.World }
+      return $true
+    }
+  }
+  if (($m.Ready -or $s.Contains('/db/')) -and $null -eq $m.List) {
+    $list = ConvertFrom-SaveQueryList $s $m.World
+    if ($null -ne $list) { $m.List = $list; return $true }
+  }
+  return $false
+}
+
+# A console command typed by the user (from the panel): 'save hold' / 'save resume' are tracked (no map snapshot while the user
+# holds saving); any 'save ...' command first ends a snapshot in progress (with its 'save resume'), then goes to the server.
+function Register-ConsoleCommand([string]$line, [datetime]$now) {
+  if ($line -notmatch '^\s*/?save(\s|$)') { return }
+  if ($script:minimap) { Stop-MinimapSnapshot (Get-LocalizedText 'konsoldan save komutu geldi' 'a save command was typed on the console') $now }
+  if ($line -match '^\s*/?save\s+hold\b') { $script:userSaveHold = $true }
+  elseif ($line -match '^\s*/?save\s+resume\b') { $script:userSaveHold = $false }
 }
 
 # Texts sent to the game are inside JSON: ConvertTo-JsonEscaped (common.ps1) escapes non-ASCII characters as \uXXXX.
@@ -1026,6 +1276,8 @@ function Receive-ServerLine([string]$s) {
 # if a manual shutdown is requested meanwhile (ManualRequest), it is no longer cancelled.
 # Scheduled = the scheduled nightly stop: not cancelled when someone joins (players online get the countdown).
 function Start-ServerShutdown([bool]$forceCountdown, [bool]$automatic = $false, [bool]$scheduled = $false) {
+  # A map snapshot in progress ends first: 'save resume' goes out before the shutdown goes on.
+  if ($script:minimap) { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu kapatılıyor' 'the server is shutting down') (Get-Date) }
   $status.Status = 'stopping'
   Write-Status $status
   if (-not $automatic -and -not $scheduled) { Write-Log (Get-LocalizedText 'Kapatma isteği alındı.' 'Shutdown requested.') }
@@ -1261,7 +1513,7 @@ try {
       $s = $outputTask.Result
       if ($null -eq $s) { $outputTask = $null; break }
       $jobExists = $true
-      if (-not (Receive-PositionLine $s)) {
+      if (-not (Receive-MinimapLine $s) -and -not (Receive-PositionLine $s)) {
         $script:writer.WriteLine($s)
         Receive-ServerLine $s
       }
@@ -1297,9 +1549,12 @@ try {
             if (-not $shutdown -and $status.Status -eq 'running') { Request-Positions }
           } elseif ($line -eq '__INTERNET_RETRY__') {
             Reset-InternetRetry   # not forwarded to the server
+          } elseif ($line -like '__MINIMAP_SNAPSHOT__:*') {
+            Start-MinimapSnapshot $line.Substring(21) (Get-Date)   # refused (with a result for the worker) during a shutdown
           } elseif ($shutdown) {
             Write-Log ((Get-LocalizedText 'Kapanış sürüyor; komut gönderilmedi: ' 'Shutting down; command not sent: ') + $line)
           } else {
+            Register-ConsoleCommand $line (Get-Date)
             Send-ServerInput $line
           }
         }
@@ -1308,6 +1563,7 @@ try {
         Write-Log ((Get-LocalizedText '{0} dakikadır kimse bağlı değil; sunucu otomatik kapatılıyor.' 'Nobody has been online for {0} minutes; shutting the server down automatically.') -f [int]$script:settings.AutoShutdownMinutes)
         $shutdown = Start-ServerShutdown $false $true
       }
+      if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }
       if (-not $shutdown) { $shutdown = Invoke-ScheduledStopCheck (Get-Date) }
       if ($shutdown) {
         Step-ServerShutdown $shutdown
@@ -1326,12 +1582,14 @@ try {
   $errors.Add($_.Exception.Message)
   if ($script:writer) { Write-Log ('ERROR: ' + $_.Exception.Message) }
   else { try { [IO.File]::WriteAllText($HostErrorFile, ($_ | Out-String), $utf8) } catch { } }
+  try { Stop-MinimapSnapshot $_.Exception.Message (Get-Date) } catch { }   # 'save resume' before anything else
   if ($p -and -not $p.HasExited) {
     try { Stop-Internet } catch { }   # playit stops first
     try { Send-ServerInput 'stop'; [void]$p.WaitForExit(60000) } catch { }
     if (-not $p.HasExited) { try { $p.Kill() } catch { } }
   }
 } finally {
+  if ($script:minimap) { try { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu kapandı' 'the server stopped') (Get-Date) } catch { } }
   $windowsStopping = Test-SessionEnding
   $summary = [ordered]@{
     Time           = (Get-Date).ToString('s')
