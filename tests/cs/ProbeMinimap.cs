@@ -42,7 +42,7 @@ static class ProbeMinimap
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
         var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests,
-            DecoderTests, RenderTests, WorkerCommandTests, PerfSmoke };
+            DecoderTests, RenderTests, WorkerCommandTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke };
         foreach (var t in tests)
         {
             try { t(); }
@@ -741,5 +741,292 @@ static class ProbeMinimap
         var r2 = Render(dir, outDir, 32L << 20, true);
         Console.WriteLine("PERF  20000 chunks: forced re-run (hash check only) " + sw.ElapsedMilliseconds + " ms, decoded " + r2.ChunksDecoded);
         Check(r.Chunks == 20000 && r.ChunksDecoded == 20000 && r2.ChunksDecoded == 0 && r2.Written.Count == 0, "perf smoke: 20,000 chunks rendered, re-run decodes nothing");
+    }
+
+    // ---------------------------------------------------------------- snapshot and panel worker (phase 4)
+    // A fake install below the work folder: <root>\app (commands, minimap, settings) and <root>\bedrock\worlds\<world>\db. The host
+    // lock is a mutex with a test-only name, so a real server manager on this computer is never seen or asked.
+    class Install
+    {
+        public string Root, App, Bedrock, World, Db, Commands, Status, HostMutex, WorkerMutex;
+        public Install(string root, string world)
+        {
+            Root = root; World = world;
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            App = Path.Combine(root, "app");
+            Bedrock = Path.Combine(root, "bedrock");
+            Db = Path.Combine(Path.Combine(Path.Combine(Bedrock, "worlds"), world), "db");
+            Commands = Path.Combine(App, "commands");
+            Status = Path.Combine(App, "status.json");
+            Directory.CreateDirectory(Commands);
+            Directory.CreateDirectory(Db);
+            var id = Guid.NewGuid().ToString("N").Substring(0, 12);
+            HostMutex = @"Local\MinecraftServerPanel.Test.Host." + id;
+            WorkerMutex = @"Local\MinecraftServerPanel.Test.Minimap." + id;
+            Settings(true);
+            File.WriteAllText(Path.Combine(Bedrock, "server.properties"), "server-name=Test\r\nlevel-name=" + world + "\r\n", new UTF8Encoding(false));
+        }
+        public void Settings(bool on) { File.WriteAllText(Path.Combine(App, "management-settings.json"), "{\"MinimapEnabled\":" + (on ? "true" : "false") + ",\"MinimapIntervalMinutes\":15}", new UTF8Encoding(false)); }
+        public string OutDir { get { return PanelWorker.OutDir(App, World); } }
+        public string Snap { get { return SnapshotManager.SnapshotDir(OutDir); } }
+        public SnapshotOptions Options()
+        {
+            return new SnapshotOptions { LiveDb = Db, OutDir = OutDir, World = World, CommandsDir = Commands, StatusFile = Status, ServerExe = Path.Combine(Bedrock, "bedrock_server.exe"),
+                HostMutex = HostMutex, ReadyTimeout = TimeSpan.FromSeconds(10), CopyBytesPerSecond = 0 };
+        }
+        public PanelWorkerOptions Worker() { return new PanelWorkerOptions { AppDir = App, World = World, HostMutex = HostMutex, WorkerMutex = WorkerMutex, ReadyTimeout = TimeSpan.FromSeconds(10), CopyBytesPerSecond = 0, Background = false }; }
+        public Dictionary<string, string> Run() { return MinimapWorker.ReadKeyValues(Path.Combine(OutDir, "run.txt")); }
+    }
+
+    // Plays the server manager for one snapshot request: takes the command file and answers with what `answer` returns
+    // (null: no answer). Holds the host mutex while running; status.json says "running".
+    class FakeHost : IDisposable
+    {
+        readonly System.Threading.Mutex mutex;
+        readonly System.Threading.Thread thread;
+        volatile bool stop;
+        public int Requests;
+        public string LastCommand;
+        public FakeHost(Install inst, Func<string, string> answer, string status)
+        {
+            mutex = new System.Threading.Mutex(true, inst.HostMutex);
+            File.WriteAllText(inst.Status, "{\"Status\":\"" + status + "\",\"World\":\"" + inst.World + "\"}", new UTF8Encoding(false));
+            thread = new System.Threading.Thread(() =>
+            {
+                while (!stop)
+                {
+                    foreach (var f in Directory.GetFiles(inst.Commands, "*.cmd.txt"))
+                    {
+                        string text;
+                        try { text = File.ReadAllText(f); File.Delete(f); } catch (IOException) { continue; }
+                        LastCommand = text;
+                        Requests++;
+                        var id = text.Substring(SnapshotManager.Command.Length);
+                        var a = answer(id);
+                        if (a != null) { Directory.CreateDirectory(inst.Snap); File.WriteAllText(Path.Combine(inst.Snap, "ready-" + id + ".json"), a, new UTF8Encoding(false)); }
+                    }
+                    System.Threading.Thread.Sleep(20);
+                }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+            Inst = inst;
+        }
+        readonly Install Inst;
+        public void Dispose()
+        {
+            stop = true;
+            thread.Join();
+            mutex.ReleaseMutex();
+            mutex.Dispose();
+            if (File.Exists(Inst.Status)) File.Delete(Inst.Status);
+        }
+    }
+
+    // What the host does on success: copies CURRENT, MANIFEST and logs (tables are pre-copied) and lists everything.
+    static string HoldAnswer(Install inst, string id, string world, string mode, bool ok, Func<string, long> lengthOf)
+    {
+        var items = new List<string>();
+        foreach (var f in new DirectoryInfo(inst.Db).GetFiles())
+        {
+            var target = Path.Combine(inst.Snap, f.Name);
+            if (!f.Name.EndsWith(".ldb")) File.Copy(f.FullName, target, true);
+            items.Add("{\"Name\":\"" + f.Name + "\",\"Length\":" + (lengthOf != null ? lengthOf(f.Name) : f.Length) + "}");
+        }
+        return "{\"Id\":\"" + id + "\",\"World\":\"" + world + "\",\"Ok\":" + (ok ? "true" : "false") + ",\"Mode\":\"" + mode + "\",\"Reason\":" + (ok ? "null" : "\"BDS said \\\"no\\\"\"")
+            + ",\"HoldMs\":42,\"Queries\":1,\"Files\":[" + string.Join(",", items) + "]}";
+    }
+
+    static World SmallWorld()
+    {
+        var w = new World();
+        w.Sub(0, 0, 4, Layer("minecraft:stone", 0));
+        w.Sub(1, 0, 4, Layer("minecraft:grass_block", 3));
+        return w;
+    }
+
+    static void SnapshotTests()
+    {
+        Check(PanelWorker.WorldKey("Test") == "640ab2bae07b", "world key: SHA-1(\"Test\") -> 640ab2bae07b (same as common.ps1)");
+        var inst = new Install(Path.Combine(Work, "snap"), "Bedrock level");
+        SmallWorld().Write(inst.Db, 10);
+        File.WriteAllBytes(Path.Combine(inst.Db, "000011.log"), new byte[0]);
+
+        // Server stopped: direct copy, then re-check.
+        var r = SnapshotManager.Take(inst.Options());
+        var names = Directory.GetFiles(inst.Snap).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Check(r.Mode == "stopped" && r.Error == null && r.PreCopied == 1 && string.Join(",", names) == "000010.ldb,000011.log,CURRENT,MANIFEST-000002",
+            "stopped: tables pre-copied, CURRENT/MANIFEST/log copied (" + string.Join(",", names) + ")");
+        Check(Directory.GetFiles(inst.Snap).All(f => File.ReadAllBytes(f).SequenceEqual(File.ReadAllBytes(Path.Combine(inst.Db, Path.GetFileName(f))))), "stopped: copies identical");
+        r = SnapshotManager.Take(inst.Options());
+        Check(r.Mode == "stopped" && r.PreCopied == 0 && r.Copied == 3, "stopped again: the table is not copied again");
+
+        // Pruning: files no longer live and leftovers go.
+        File.WriteAllBytes(Path.Combine(inst.Snap, "000005.ldb"), new byte[] { 1 });
+        File.WriteAllBytes(Path.Combine(inst.Snap, "x.tmp"), new byte[] { 1 });
+        File.WriteAllBytes(Path.Combine(inst.Snap, "notes.txt"), new byte[] { 1 });
+        r = SnapshotManager.Take(inst.Options());
+        Check(r.Pruned == 2 && !File.Exists(Path.Combine(inst.Snap, "000005.ldb")) && !File.Exists(Path.Combine(inst.Snap, "x.tmp")) && File.Exists(Path.Combine(inst.Snap, "notes.txt")),
+            "prune: a table not in the live set and *.tmp removed, other files left");
+
+        // Re-check after the copy: a change or a starting server makes the copy unusable.
+        var o = inst.Options();
+        o.BeforeRecheck = () => File.AppendAllText(Path.Combine(inst.Db, "000011.log"), "x");
+        r = SnapshotManager.Take(o);
+        Check(r.Mode == null && r.Skipped == "the world changed while copying", "stopped: a file changed while copying -> not used (" + r.Skipped + ")");
+        o = inst.Options();
+        o.BeforeRecheck = () => File.WriteAllText(inst.Status, "{}");
+        r = SnapshotManager.Take(o);
+        File.Delete(inst.Status);
+        Check(r.Mode == null && r.Skipped == "the server started while copying", "stopped: the server started while copying -> not used");
+        o = inst.Options();
+        System.Threading.Mutex held = null;
+        o.BeforeRecheck = () => { held = new System.Threading.Mutex(true, inst.HostMutex); };
+        r = SnapshotManager.Take(o);
+        held.ReleaseMutex(); held.Dispose();
+        Check(r.Mode == null && r.Skipped == "the server started while copying", "stopped: the host lock appeared while copying -> not used");
+        File.WriteAllText(inst.Status, "{}");
+        r = SnapshotManager.Take(inst.Options());
+        File.Delete(inst.Status);
+        Check(r.Mode == null && r.Skipped == "server state unclear", "status.json without the host lock -> skipped");
+
+        // A table still being written (no magic at its end) is not pre-copied; the stopped path reports it.
+        var torn = Path.Combine(inst.Db, "000012.ldb");
+        File.WriteAllBytes(torn, new byte[100]);
+        r = SnapshotManager.Take(inst.Options());
+        Check(r.Mode == null && r.Error == "table 000012.ldb is incomplete" && !File.Exists(Path.Combine(inst.Snap, "000012.ldb")) && !Directory.GetFiles(inst.Snap, "*.tmp").Any(),
+            "a table without the magic is never used (" + r.Error + ")");
+        File.Delete(torn);
+
+        // Copy rate limit: 3 MB at 6 MB/s takes about half a second.
+        var big = Path.Combine(Work, "big.bin");
+        File.WriteAllBytes(big, new byte[3 << 20]);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        SnapshotManager.CopyFile(big, Path.Combine(Work, "big.copy"), -1, 6L << 20, false);
+        Check(sw.ElapsedMilliseconds >= 400 && new FileInfo(Path.Combine(Work, "big.copy")).Length == 3 << 20, "copy rate limit: 3 MB at 6 MB/s took " + sw.ElapsedMilliseconds + " ms");
+        Check(SnapshotManager.CopyFile(big, Path.Combine(Work, "big.cut"), 1000, 0, false) && new FileInfo(Path.Combine(Work, "big.cut")).Length == 1000, "copy cut to a given length");
+        Throws<IOException>(() => SnapshotManager.CopyFile(big, Path.Combine(Work, "big.long"), (3 << 20) + 1, 0, false), "copy longer than the file -> error");
+        // FileShare: a file the server holds open for writing and deleting can still be copied.
+        using (var w = new FileStream(big, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
+            Check(SnapshotManager.CopyFile(big, Path.Combine(Work, "big.open"), 10, 0, false), "copy while another handle writes the file");
+
+        // Server running: the host is asked.
+        string answerWorld = inst.World, answerMode = "hold";
+        bool answerOk = true;
+        Func<string, long> lengths = null;
+        using (var host = new FakeHost(inst, id => HoldAnswer(inst, id, answerWorld, answerMode, answerOk, lengths), "running"))
+        {
+            File.AppendAllText(Path.Combine(inst.Db, "000011.log"), "more");
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == "hold" && r.HoldMs == 42 && r.Error == null && host.Requests == 1 && host.LastCommand.StartsWith("__MINIMAP_SNAPSHOT__:")
+                && File.ReadAllBytes(Path.Combine(inst.Snap, "000011.log")).SequenceEqual(File.ReadAllBytes(Path.Combine(inst.Db, "000011.log"))),
+                "running: one request, answer read, files in the snapshot (" + r.Error + ")");
+            Check(!Directory.GetFiles(inst.Snap, "ready-*").Any() && !Directory.GetFiles(inst.Commands).Any(), "running: the answer and the command file are gone afterwards");
+            answerWorld = "Other";
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == null && r.Error == "the snapshot is of another world", "answer for another world -> error");
+            answerWorld = inst.World;
+            lengths = n => n == "CURRENT" ? 999 : new FileInfo(Path.Combine(inst.Db, n)).Length;
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == null && r.Error == "snapshot incomplete: CURRENT", "listed length differs from the copy -> error (" + r.Error + ")");
+            lengths = null;
+            answerMode = "locked"; answerOk = false;
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == "locked-fallback" && r.Error == "BDS said \"no\"", "mode locked -> locked-fallback, reason kept (" + r.Error + ")");
+            answerMode = "refused";
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == null && r.Error == null && r.Skipped == "snapshot refused: BDS said \"no\"", "refused -> skipped, not an error");
+            answerMode = "error";
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == null && r.Error == "snapshot failed: BDS said \"no\"", "failed -> error");
+            o = inst.Options();
+            o.UseHold = false;
+            int before = host.Requests;
+            r = SnapshotManager.Take(o);
+            Check(r.Mode == null && r.Skipped.StartsWith("server running") && host.Requests == before, "locked-fallback while running: the host is not asked");
+        }
+        using (var host = new FakeHost(inst, id => null, "running"))
+        {
+            o = inst.Options();
+            o.ReadyTimeout = TimeSpan.FromSeconds(1);
+            r = SnapshotManager.Take(o);
+            Check(r.Mode == null && r.Error == "the server did not answer the snapshot request" && !Directory.GetFiles(inst.Commands).Any(), "no answer -> error after the timeout");
+        }
+        using (var host = new FakeHost(inst, id => null, "stopping"))
+        {
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == null && r.Skipped == "server stopping" && host.Requests == 0, "server stopping -> skipped, not asked");
+        }
+    }
+
+    static void PanelWorkerTests()
+    {
+        var inst = new Install(Path.Combine(Work, "pw"), "Alpha");
+        SmallWorld().Write(inst.Db, 10);
+        var log = new StringWriter();
+        Check(PanelWorker.Run(inst.Worker(), log) == 0, "panel worker: exit 0 (" + log.ToString().Trim() + ")");
+        var run = inst.Run();
+        Check(run["result"] == "rendered" && run["mode"] == "stopped" && run["world"] == "Alpha" && run.ContainsKey("time") && !run.ContainsKey("error"), "run.txt: rendered, mode stopped");
+        Check(File.Exists(Tile(inst.OutDir, 0, 0, 0)) && File.ReadAllText(Path.Combine(inst.OutDir, "state.json")).Contains("\"mode\": \"stopped\""), "tiles and state.json (mode stopped) written");
+        Check(inst.OutDir.EndsWith(@"\app\minimap\" + PanelWorker.WorldKey("Alpha")), "output in app\\minimap\\<world key>");
+        PanelWorker.Run(inst.Worker(), new StringWriter());
+        Check(inst.Run()["result"] == "unchanged", "second run: unchanged");
+
+        inst.Settings(false);
+        PanelWorker.Run(inst.Worker(), new StringWriter());
+        run = inst.Run();
+        Check(run["result"] == "cancelled" && run["error"] == "the map was turned off", "map turned off -> cancelled");
+        inst.Settings(true);
+        File.WriteAllText(Path.Combine(inst.Bedrock, "server.properties"), "level-name=Beta\r\n");
+        PanelWorker.Run(inst.Worker(), new StringWriter());
+        Check(inst.Run()["error"] == "another world was selected", "another world selected -> cancelled");
+        File.WriteAllText(Path.Combine(inst.Bedrock, "server.properties"), "level-name=Alpha\r\n");
+
+        using (var m = new System.Threading.Mutex(true, inst.WorkerMutex))
+            Check(PanelWorker.Run(inst.Worker(), new StringWriter()) == 3, "a second worker at the same time -> exit 3");
+
+        // locked: remembered for 24 h; meanwhile the host is not asked and the map renders only while the server is stopped.
+        using (var host = new FakeHost(inst, id => "{\"Id\":\"" + id + "\",\"World\":\"Alpha\",\"Ok\":false,\"Mode\":\"locked\",\"Reason\":\"sharing violation\",\"HoldMs\":5,\"Queries\":1,\"Files\":[]}", "running"))
+        {
+            PanelWorker.Run(inst.Worker(), new StringWriter());
+            run = inst.Run();
+            Check(run["result"] == "locked" && run["mode"] == "locked-fallback" && run.ContainsKey("locked") && run["error"] == "sharing violation", "host answers locked -> run.txt locked, locked-fallback");
+            PanelWorker.Run(inst.Worker(), new StringWriter());
+            run = inst.Run();
+            Check(host.Requests == 1 && run["result"] == "skipped" && run["mode"] == "locked-fallback", "locked: the next run does not ask the host");
+        }
+        SmallWorld().Sub(2, 0, 4, Layer("minecraft:sand", 1)).Write(inst.Db, 10);
+        PanelWorker.Run(inst.Worker(), new StringWriter());
+        run = inst.Run();
+        Check(run["result"] == "rendered" && run["mode"] == "locked-fallback" && run.ContainsKey("locked") && File.ReadAllText(Path.Combine(inst.OutDir, "state.json")).Contains("\"mode\": \"locked-fallback\""),
+            "locked: renders while stopped, mode stays locked-fallback");
+        var w = inst.Run();
+        w["locked"] = DateTime.UtcNow.AddHours(-25).Ticks.ToString();
+        MinimapWorker.WriteKeyValues(Path.Combine(inst.OutDir, "run.txt"), w);
+        using (var host = new FakeHost(inst, id => HoldAnswer(inst, id, "Alpha", "hold", true, null), "running"))
+        {
+            PanelWorker.Run(inst.Worker(), new StringWriter());
+            run = inst.Run();
+            Check(host.Requests == 1 && run["mode"] == "hold" && !run.ContainsKey("locked") && run["holdMs"] == "42", "after 24 h the hold is tried again; success clears locked");
+        }
+
+        // Command line of the panel mode.
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--app", inst.App }, new StringWriter()) == 2, "worker --app without --world -> usage");
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--app", inst.App, "--world", @"..\x" }, new StringWriter()) == 2, "worker --world with a path -> usage");
+        Check(MinimapWorker.Run(new[] { "--minimap-worker", "--app", inst.App, "--world", "A", "--out", Work }, new StringWriter()) == 2, "worker --app with --out -> usage");
+    }
+
+    static void ThrottleTests()
+    {
+        Throttle.Enabled = true;
+        long slept = Throttle.SleptMs;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < 400) { var spin = System.Diagnostics.Stopwatch.StartNew(); while (spin.ElapsedMilliseconds < 5) { } Throttle.Tick(); }
+        Throttle.Enabled = false;
+        long s = Throttle.SleptMs - slept;
+        Check(s >= 150 && s <= 320, "duty cycle: about 60% of the time asleep while enabled (" + s + " of 400 ms)");
+        slept = Throttle.SleptMs;
+        for (int i = 0; i < 1000; i++) Throttle.Tick();
+        Check(Throttle.SleptMs == slept, "duty cycle off: no sleep");
     }
 }

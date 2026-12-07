@@ -65,6 +65,7 @@ function New-Install([string]$name, [string]$language = 'tr') {
   Write-Text ([IO.Path]::Combine($i.App, 'logs\server_2026-12-01_10-00-00.log')) 'log'
   Write-Text ([IO.Path]::Combine($i.App, 'players.json')) '[]'
   Write-Text ([IO.Path]::Combine($i.App, 'playit\playitd.exe')) 'MZ fake playitd'
+Write-Text ([IO.Path]::Combine($i.App, 'minimap\640ab2bae07b\snapshot\CURRENT')) 'MANIFEST-000002'   # world map cache
   Write-Text ([IO.Path]::Combine($root, 'bedrock\bedrock_server.exe')) 'MZ fake bds'
   Write-Text ([IO.Path]::Combine($root, 'bedrock\server.properties')) "level-name=Bedrock level`r`n"
   Write-Text ([IO.Path]::Combine($root, 'bedrock\worlds\Bedrock level\level.dat')) 'world 1'
@@ -221,7 +222,7 @@ Check ($script:fwCalls.Count -eq 1 -and $script:fwCalls[0].Ids -ceq $OwnIds -and
 Check (((@($script:fw | ForEach-Object { $_.Name }) | Sort-Object) -join ',') -ceq 'any,other-drive,other-prefix,user-group') 'B other rules are still there'
 Check ((Names $i.Desktop) -ceq 'Notepad.lnk,Other install.lnk,Other script.lnk' -and (Names $i.Startup) -ceq 'Something else.lnk') 'B this install''s desktop and Startup shortcuts removed; others kept'
 Check (-not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel')) -and [IO.File]::Exists([IO.Path]::Combine($i.Lad, 'Other App\keep.txt'))) 'B %LOCALAPPDATA%\MinecraftServerPanel removed; other app data kept'
-Check (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'B app\ and Uninstall.cmd removed'
+Check (-not [IO.Directory]::Exists($i.App) -and -not [IO.File]::Exists([IO.Path]::Combine($i.Root, 'Uninstall.cmd'))) 'B app\ (with the map cache app\minimap) and Uninstall.cmd removed'
 Check ((Tree ([IO.Path]::Combine($i.Root, 'bedrock'))) -ceq $bedrockBefore -and (Tree ([IO.Path]::Combine($i.Root, 'java'))) -ceq $javaBefore -and [IO.File]::Exists([IO.Path]::Combine($i.Root, 'benim notum.txt'))) 'B bedrock\ (server, worlds, backups) and java\ byte for byte unchanged; the user''s own file at the root kept'
 Check ($r.Out.Contains('Uninstall complete.') -and $r.Out.Contains('Kept:') -and $r.Out.Contains([IO.Path]::Combine($i.Root, 'bedrock') + ' (Minecraft server, worlds and backups)') -and $r.Out.Contains('Removed:') -and $r.Out.Contains('4 firewall rules')) 'B English summary: removed and kept lists' $r.Out
 Check ($r.Out -cnotmatch '[çğıöşüÇĞİÖŞÜ]' -or ($r.Out -replace 'Sunucuyu Başlat|İkinci Dünya', '') -cnotmatch '[çğıöşüÇĞİÖŞÜ]') 'B no Turkish text in the English run (names of shortcuts and worlds aside)'

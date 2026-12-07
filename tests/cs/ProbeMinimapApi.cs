@@ -46,4 +46,145 @@ static partial class ProbeFeatures
         Check((ReadSettings() ?? "") == file, "settings unchanged after the phone requests", ReadSettings());
         File.Delete(SettingsFile);
     }
+
+    static string Header(string y, string name)
+    {
+        int end = y.IndexOf("\r\n\r\n");
+        foreach (var line in (end < 0 ? y : y.Substring(0, end)).Split(new[] { "\r\n" }, StringSplitOptions.None))
+            if (line.StartsWith(name + ": ", StringComparison.OrdinalIgnoreCase)) return line.Substring(name.Length + 2);
+        return null;
+    }
+    static int Code(string y) { var p = y.Split(' '); int c; return p.Length > 1 && int.TryParse(p[1], out c) ? c : 0; }
+    static object Tick(DateTime now) { return P.GetMethod("MinimapTick", SF).Invoke(null, new object[] { now }); }
+
+    // A request as from a phone (not this computer) without a session, straight into Route.
+    static int PhoneCode(string method, string path, string query)
+    {
+        var rt = P.Assembly.GetType("ServerPanel.Request", true);
+        var r = Activator.CreateInstance(rt, true);
+        rt.GetField("Method").SetValue(r, method);
+        rt.GetField("Path").SetValue(r, path);
+        rt.GetField("Query").SetValue(r, query);
+        rt.GetField("IsLocal").SetValue(r, false);
+        rt.GetField("RemoteIp").SetValue(r, "192.168.1.50");
+        var h = (Dictionary<string, string>)rt.GetField("Headers").GetValue(r);
+        h["Host"] = "127.0.0.1:19150";
+        h["X-Panel"] = "1";
+        var y = P.GetMethod("Route", SF).Invoke(null, new[] { r });
+        return (int)y.GetType().GetField("Code").GetValue(y);
+    }
+
+    // GET /api/minimap, GET /api/minimap/tile, POST /api/minimap/refresh and the scheduler (the worker start is replaced).
+    static void MinimapApiTests()
+    {
+        Console.WriteLine("== world map: endpoints and scheduler");
+        var starts = new List<string>();
+        P.GetField("minimapStarter", SF).SetValue(null, new Func<string, bool, bool>((world, force) => { lock (starts) starts.Add(world + (force ? " force" : "")); return true; }));
+        if (File.Exists(SettingsFile)) File.Delete(SettingsFile);
+        var key = (string)P.GetMethod("MinimapWorldKey", SF).Invoke(null, new object[] { "Alpha" });
+        var dir = Path.Combine(Path.Combine(AppDir, "minimap"), key);
+        Check(System.Text.RegularExpressions.Regex.IsMatch(key, "^[0-9a-f]{12}$"), "world key has 12 hex digits", key);
+        Equal((string)P.GetMethod("MinimapWorldKey", SF).Invoke(null, new object[] { "Test" }), "640ab2bae07b", "world key of \"Test\" (same as common.ps1)", null);
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10, 1, 2, 3 };
+        Directory.CreateDirectory(Path.Combine(dir, @"tiles\0\0"));
+        Directory.CreateDirectory(Path.Combine(dir, @"tiles\0\1"));
+        File.WriteAllBytes(Path.Combine(dir, @"tiles\0\0\0_0.png"), png);
+        File.WriteAllBytes(Path.Combine(dir, @"tiles\0\0\-1_2.png"), png);
+        File.WriteAllBytes(Path.Combine(dir, @"tiles\0\1\0_0.png"), png);
+        File.WriteAllText(Path.Combine(dir, "tiles.txt"), "0 0 -1 2 4\r\n0 0 0 0 3\r\n0 1 0 0 3\r\n1 0 0 0 1\r\nbad line\r\n");
+        File.WriteAllText(Path.Combine(dir, "state.json"), "{\"generation\":4,\"mode\":\"hold\",\"time\":\"2026-12-07T10:00:00Z\"}");
+        File.WriteAllText(Path.Combine(dir, "run.txt"), "mode=hold\r\nresult=rendered\r\ntime=2026-12-07T10:00:00Z\r\nms=120\r\nworld=Alpha\r\n");
+
+        // Off: no tiles, nothing served.
+        var y = J(Get("/api/minimap"));
+        Check(object.Equals(y["enabled"], false) && ((object[])y["tiles"]).Length == 0 && y["state"] == null, "off: enabled false, no tiles", y);
+        Equal(Code(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=3")), 404, "off: tile 404", null);
+
+        WriteSettings("{\"MinimapEnabled\":true,\"MinimapIntervalMinutes\":15}");
+        var raw = Get("/api/minimap");
+        y = J(raw);
+        var tiles = ((object[])y["tiles"]).Select(t => string.Join(" ", ((object[])t).Select(v => v.ToString()))).OrderBy(s => s, StringComparer.Ordinal).ToArray();
+        Check(object.Equals(y["enabled"], true) && object.Equals(y["world"], "Alpha") && object.Equals(y["interval"], 15) && object.Equals(y["tileBlocks"], 512)
+            && string.Join(",", tiles) == "0 -1 2 4,0 0 0 3,1 0 0 3", "on: world, interval, overworld tiles [l,x,z,v] (" + string.Join(",", tiles) + ")", y);
+        Check(object.Equals(D(y, "state", "generation"), 4) && object.Equals(D(y, "run", "result"), "rendered") && object.Equals(D(y, "run", "locked"), false)
+            && object.Equals(D(y, "run", "ms"), "120"), "on: state.json and run.txt", y);
+        Equal(Header(raw, "Cache-Control"), "no-store", "/api/minimap is no-store", null);
+
+        var bytes = SendBytes(Encoding.ASCII.GetBytes("GET /api/minimap/tile?d=0&l=0&x=0&z=0&v=3 HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n"));
+        raw = Encoding.GetEncoding(28591).GetString(bytes);
+        Check(Code(raw) == 200 && Header(raw, "Content-Type") == "image/png" && BodyBytes(bytes).SequenceEqual(png),
+            "tile: 200 image/png, the file's bytes", raw.Substring(0, Math.Min(200, raw.Length)));
+        Equal(Header(raw, "Cache-Control"), "private, max-age=31536000, immutable", "tile with the current version: cached", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=-1&z=2&v=4"), "Cache-Control"), "private, max-age=31536000, immutable", "negative x, version 4: cached", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=2"), "Cache-Control"), "no-store", "tile with an old version: no-store", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0"), "Cache-Control"), "no-store", "tile without a version: no-store", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=1&x=0&z=0&v=3"), "Cache-Control"), "private, max-age=31536000, immutable", "overview tile (level 1) cached", null);
+        Equal(Code(Get("/api/minimap/tile?d=0&l=0&x=5&z=5&v=1")), 404, "missing tile: 404", null);
+        foreach (var q in new[] { "d=0&l=0&x=abc&z=0", "d=0&l=0&x=1.5&z=0", "d=0&l=0&x=4001&z=0", "d=0&l=0&x=0&z=-4001", "d=0&l=5&x=0&z=0", "d=3&l=0&x=0&z=0",
+            "d=0&l=0&x=0", "d=0&l=0&x=0&z=0&v=-1", "d=0&l=0&x=0&z=0&v=x", "d=0&l=0&x=0x1&z=0", "d=0&l=0&x=%2E%2E&z=0", "d=0&l=0&x=99999999999&z=0", "d=-0&l=0&x=0&z=0&v=" })
+        {
+            var r = Get("/api/minimap/tile?" + q);
+            Check(Code(r) == 400 && Header(r, "Cache-Control") == "no-store", "bad numbers -> 400: " + q, r.Substring(0, Math.Min(80, r.Length)));
+        }
+
+        // Phones need a session for all three; the refresh needs X-Panel.
+        Equal(PhoneCode("GET", "/api/minimap", ""), 401, "phone without a session: /api/minimap 401", null);
+        Equal(PhoneCode("GET", "/api/minimap/tile", "d=0&l=0&x=0&z=0&v=3"), 401, "phone without a session: tile 401", null);
+        Equal(PhoneCode("POST", "/api/minimap/refresh", ""), 401, "phone without a session: refresh 401", null);
+        var noHeader = Send("POST /api/minimap/refresh HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        Check(Code(noHeader) == 403 && starts.Count == 0, "refresh without X-Panel: 403, nothing started", noHeader);
+
+        // Scheduler and refresh (only while no real server manager or maintenance runs on this computer).
+        var hostRunning = (bool)P.GetMethod("IsHostRunning", SF).Invoke(null, null) || (bool)P.GetMethod("IsMaintenanceRunning", SF).Invoke(null, null)
+            || (bool)P.GetMethod("IsUpdateRunning", SF).Invoke(null, null);
+        if (hostRunning) { Console.WriteLine("  SKIP scheduler checks: a server manager, restore or update is running on this computer"); }
+        else
+        {
+            var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+            P.GetField("minimapLastStart", SF).SetValue(null, null);
+            P.GetField("minimapLastRefresh", SF).SetValue(null, DateTime.MinValue);
+            var db = Path.Combine(Path.Combine(Path.Combine(BedrockDir, "worlds"), "Alpha"), "db");
+            if (Directory.Exists(db)) Directory.Delete(db, true);
+            Equal(Tick(now), "no world", "tick: world without a db folder -> not started", null);
+            Directory.CreateDirectory(db);
+            Check(Tick(now) == null && starts.Count == 1 && starts[0] == "Alpha", "tick: first round starts the worker for the selected world", string.Join("|", starts));
+            Equal(Tick(now.AddMinutes(14)), "not due", "tick: 14 minutes later -> not due", null);
+            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 2, "tick: 15 minutes later -> started", null);
+            WriteSettings("{\"MinimapEnabled\":true,\"MinimapIntervalMinutes\":1}");
+            Check(Tick(now.AddMinutes(16)) == null && starts.Count == 3, "tick: interval 1 minute -> started a minute later", null);
+            P.GetField("restoreRunning", SF).SetValue(null, true);
+            Equal(Tick(now.AddMinutes(30)), "busy", "tick: during a restore -> not started", null);
+            P.GetField("restoreRunning", SF).SetValue(null, false);
+            File.WriteAllText(Path.Combine(AppDir, "status.json"), "{\"Status\":\"starting\",\"World\":\"Alpha\"}");
+            WithServerRunning(() =>
+            {
+                Equal(Tick(now.AddMinutes(31)), "server busy", "tick: server starting -> not started", null);
+                File.WriteAllText(Path.Combine(AppDir, "status.json"), "{\"Status\":\"running\",\"World\":\"Beta\"}");
+                Equal(Tick(now.AddMinutes(32)), "world switch", "tick: another world running than selected -> not started", null);
+                File.WriteAllText(Path.Combine(AppDir, "status.json"), "{\"Status\":\"running\",\"World\":\"Alpha\"}");
+                Check(Tick(now.AddMinutes(33)) == null && starts.Count == 4, "tick: server running -> started (the worker asks the host)", null);
+            });
+            File.Delete(Path.Combine(AppDir, "status.json"));
+            WriteSettings("{\"MinimapEnabled\":false,\"MinimapIntervalMinutes\":1}");
+            Equal(Tick(now.AddHours(1)), "off", "tick: map off -> not started", null);
+            Equal(Message(Post("/api/minimap/refresh", "{}")), "Dünya haritası kapalı.", "refresh while off: refused", null);
+            WriteSettings("{\"MinimapEnabled\":true,\"MinimapIntervalMinutes\":60}");
+            P.GetField("minimapLastStart", SF).SetValue(null, (DateTime?)DateTime.UtcNow);
+            int before = starts.Count;
+            var r = Post("/api/minimap/refresh", "{}");
+            Check(Code(r) == 200 && object.Equals(D(J(r), "done"), true) && starts.Count == before + 1, "refresh: started at once although not due", r);
+            r = Post("/api/minimap/refresh", "{}");
+            Check(Code(r) == 429 && starts.Count == before + 1, "second refresh within a minute: 429, nothing started", r);
+            P.GetField("minimapLastRefresh", SF).SetValue(null, DateTime.UtcNow.AddMinutes(-2));
+            P.GetField("minimapLastStart", SF).SetValue(null, (DateTime?)DateTime.UtcNow);
+            Directory.Delete(db, true);
+            r = Post("/api/minimap/refresh", "{}");
+            Check(Code(r) == 200 && starts.Count == before + 1 && (bool)P.GetField("minimapRunNow", SF).GetValue(null), "refresh while it cannot run: remembered for the next round", r);
+            Directory.CreateDirectory(db);
+            Check(Tick(DateTime.UtcNow) == null && starts.Count == before + 2 && !(bool)P.GetField("minimapRunNow", SF).GetValue(null), "next round runs the remembered refresh", null);
+            Directory.Delete(db, true);
+        }
+        File.Delete(SettingsFile);
+        Directory.Delete(Path.Combine(AppDir, "minimap"), true);
+    }
 }

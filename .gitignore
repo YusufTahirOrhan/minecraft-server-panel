@@ -13,6 +13,7 @@ app/commands/
 app/update/
 app/restore/
 app/playit/
+app/minimap/
 app/panel/icon-*.png
 app/src/panel.ico
 app/src/*.exe

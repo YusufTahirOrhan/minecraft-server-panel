@@ -100,6 +100,7 @@ namespace ServerPanel
         public byte[] Data = new byte[0];
         public List<string> ExtraHeaders = new List<string>();   // e.g. "Set-Cookie: ..." (single line)
         public string FilePath;          // if set, the body is this file (streamed, then deleted; Data is ignored)
+        public string CacheControl;      // null: no-store (everything except map tiles whose version matches, see MinimapTile)
     }
 
     // A record in players.json (a player who has connected before).
@@ -899,6 +900,7 @@ namespace ServerPanel
         static readonly string PermissionsFile = Path.Combine(BedrockDir, "permissions.json");
         static readonly string ServerExe = Path.Combine(BedrockDir, "bedrock_server.exe");
         static readonly string HostScript = Path.Combine(AppDir, "server-host.ps1");
+        static readonly string MinimapDir = Path.Combine(AppDir, "minimap");   // world map cache: minimap\<world key>\ (Minimap.cs PanelWorker)
         static readonly string CommonScript = Path.Combine(AppDir, "common.ps1");
         static readonly string UpdateScript = Path.Combine(AppDir, "update.ps1");
         static readonly string RestoreScript = Path.Combine(AppDir, "restore.ps1");
@@ -1067,6 +1069,7 @@ namespace ServerPanel
                 try { RepairPhoneListener(); } catch (Exception e) { LogError(e); }
                 try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
                 try { CheckForAppUpdate(DateTime.UtcNow); } catch (Exception e) { LogError(e); }   // at most once every 24 h; usually only reads the time of the last check
+                try { MinimapTick(DateTime.UtcNow); } catch (Exception e) { LogError(e); }        // world map: starts the background worker when due
                 if (phoneAccess) continue;
                 var empty = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastRequestTicks), DateTimeKind.Utc);
                 if (empty > IdleExitTimeout) Environment.Exit(0);
@@ -1109,6 +1112,240 @@ namespace ServerPanel
             else if (error != null)
                 LogError(T("Telefondan erişim: panel ağa açılamadı (" + error + "); yeniden denenecek.",
                     "Phone access: the panel could not open on the network (" + error + "); it will try again."));
+        }
+
+        // ---------------------------------------------------------------- World map (minimap)
+        // The map is drawn by a separate process (ServerPanel.exe --minimap-worker, Minimap.cs PanelWorker) in background mode;
+        // the panel only decides when to start it and serves the finished tiles. Nothing here reads the world itself.
+        const string MinimapWorkerMutexName = @"Local\MinecraftServerPanel.Minimap";
+        const int MinimapTileBlocks = 512;                 // a level-0 tile is one region: 512 x 512 blocks, 1 px per block
+        const int MinimapLevels = 4;                       // overview levels 1..4 (2^l regions per side in one tile)
+        const int MinimapMaxTile = 4000;                   // |x|, |z| of a tile index (4000 regions = 2,048,000 blocks > world border)
+        const string MinimapTileCache = "private, max-age=31536000, immutable";
+        static readonly TimeSpan MinimapRefreshGap = TimeSpan.FromSeconds(60);
+        static readonly object minimapLock = new object();
+        static DateTime? minimapLastStart;                 // UTC; the first tick after the panel starts runs at once (usually "unchanged")
+        static DateTime minimapLastRefresh = DateTime.MinValue;
+        static bool minimapRunNow;                         // "refresh now": run at the next possible tick regardless of the interval
+        static Process minimapProcess;
+        // Starts the worker (world, force); tests replace it. Returns false if the process could not be started.
+        static Func<string, bool, bool> minimapStarter = StartMinimapWorker;
+
+        // World key: the first 12 hex digits of SHA-1 (UTF-8) of the world folder name (same rule as common.ps1 Get-MinimapWorldKey).
+        static string MinimapWorldKey(string world) { return MinecraftServerPanel.Minimap.PanelWorker.WorldKey(world); }
+
+        static string MinimapWorldDir(string world) { return Path.Combine(MinimapDir, MinimapWorldKey(world)); }
+
+        // The world the map shows: the selected world (level-name), if it is a plain folder name.
+        static string MinimapWorld()
+        {
+            var world = ReadProperty("level-name");
+            if (string.IsNullOrWhiteSpace(world) || world.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || world.Contains("..")) return null;
+            return world;
+        }
+
+        static bool MinimapWorkerRunning()
+        {
+            lock (minimapLock)
+            {
+                if (minimapProcess != null)
+                {
+                    bool exited;
+                    try { exited = minimapProcess.HasExited; } catch (InvalidOperationException) { exited = true; }
+                    if (!exited) return true;
+                    minimapProcess.Dispose();
+                    minimapProcess = null;
+                }
+            }
+            return MutexExists(MinimapWorkerMutexName);
+        }
+
+        static bool StartMinimapWorker(string world, bool force)
+        {
+            var psi = new ProcessStartInfo(PanelExe, "--minimap-worker --app \"" + AppDir + "\" --world \"" + world + "\"" + (force ? " --force" : ""));
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = AppDir;
+            try
+            {
+                var p = Process.Start(psi);
+                lock (minimapLock)
+                {
+                    if (minimapProcess != null) minimapProcess.Dispose();
+                    minimapProcess = p;
+                }
+                return p != null;
+            }
+            catch (Exception e)
+            {
+                LogError(T("Dünya haritası güncellenemedi: " + e.Message, "The world map could not be refreshed: " + e.Message));
+                return false;
+            }
+        }
+
+        // One scheduler round (Watchdog every 15 s, and at once after "refresh now"). Returns why nothing was started (null: started).
+        // The worker checks the server state again itself and gives up when the map is turned off or another world is selected.
+        static string MinimapTick(DateTime now)
+        {
+            lock (minimapLock)
+            {
+                var m = ReadManagementSettings();
+                if (!(bool)m["MinimapEnabled"]) { minimapRunNow = false; return "off"; }
+                var interval = TimeSpan.FromMinutes((int)m["MinimapIntervalMinutes"]);
+                if (!minimapRunNow && minimapLastStart.HasValue && now - minimapLastStart.Value < interval) return "not due";
+                if (IsMaintenanceRunning() || IsUpdateRunning()) return "busy";
+                if (MinimapWorkerRunning()) return "running";
+                var world = MinimapWorld();
+                if (world == null || !Directory.Exists(Path.Combine(Path.Combine(WorldsDir, world), "db"))) return "no world";
+                if (IsHostRunning())
+                {
+                    var d = ReadStatus();
+                    if (Str(d, "Status") != "running") return "server busy";            // starting, stopping, backing up
+                    var running = Str(d, "World");
+                    if (running != null && running != world) return "world switch";   // another world is selected but not started yet
+                }
+                else if (OrphanedServerCount() > 0) return "server unclear";
+                minimapRunNow = false;
+                minimapLastStart = now;
+                return minimapStarter(world, false) ? null : "start failed";
+            }
+        }
+
+        // GET /api/minimap: settings, worker state, the last render (state.json), the last attempt (run.txt) and the tile list
+        // [[level, x, z, version], ...] of the overworld (tiles.txt).
+        static Dictionary<string, object> GetMinimap()
+        {
+            var m = ReadManagementSettings();
+            var d = new Dictionary<string, object>();
+            bool on = (bool)m["MinimapEnabled"];
+            d["enabled"] = on;
+            d["interval"] = m["MinimapIntervalMinutes"];
+            d["tileBlocks"] = MinimapTileBlocks;
+            d["levels"] = MinimapLevels;
+            var world = MinimapWorld();
+            d["world"] = world;
+            d["running"] = on && MinimapWorkerRunning();
+            var tiles = new List<int[]>();
+            d["tiles"] = tiles;
+            d["state"] = null;
+            d["run"] = null;
+            if (!on || world == null) return d;
+            var dir = MinimapWorldDir(world);
+            d["state"] = ReadJson(Path.Combine(dir, "state.json")) as Dictionary<string, object>;
+            var runText = ReadText(Path.Combine(dir, "run.txt"));
+            if (runText != null)
+            {
+                var run = new Dictionary<string, object>();
+                run["locked"] = false;   // BDS kept its files locked during a save hold: the map refreshes only while the server is stopped
+                foreach (var line in runText.Split('\n'))
+                {
+                    int e = line.IndexOf('=');
+                    if (e <= 0) continue;
+                    var key = line.Substring(0, e).Trim();
+                    if (key == "time" || key == "result" || key == "error" || key == "mode" || key == "ms" || key == "holdMs") run[key] = line.Substring(e + 1).TrimEnd('\r');
+                    else if (key == "locked") run[key] = true;
+                }
+                d["run"] = run;
+            }
+            foreach (var kv in MinimapVersions(dir))
+            {
+                var p = kv.Key.Split(' ');
+                if (p[0] == "0") tiles.Add(new[] { int.Parse(p[1], CultureInfo.InvariantCulture), int.Parse(p[2], CultureInfo.InvariantCulture), int.Parse(p[3], CultureInfo.InvariantCulture), kv.Value });
+            }
+            return d;
+        }
+
+        // tiles.txt of a world ("<d> <level> <x> <z> <version>" per line), cached while its size and time stay the same.
+        static string minimapVersionsStamp;
+        static Dictionary<string, int> minimapVersions = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        static Dictionary<string, int> MinimapVersions(string dir)
+        {
+            var path = Path.Combine(dir, "tiles.txt");
+            var f = new FileInfo(path);
+            var stamp = f.Exists ? path + "|" + f.Length + "|" + f.LastWriteTimeUtc.Ticks : null;
+            lock (minimapLock)
+            {
+                if (stamp != null && stamp == minimapVersionsStamp) return minimapVersions;
+            }
+            var d = new Dictionary<string, int>(StringComparer.Ordinal);
+            var text = stamp != null ? ReadText(path) : null;
+            if (text != null)
+                foreach (var line in text.Split('\n'))
+                {
+                    var p = line.Trim().Split(' ');
+                    int a, l, x, z, v;
+                    if (p.Length == 5 && MinimapInt(p[0], 0, 2, out a) && MinimapInt(p[1], 0, MinimapLevels, out l) && MinimapInt(p[2], -MinimapMaxTile, MinimapMaxTile, out x)
+                        && MinimapInt(p[3], -MinimapMaxTile, MinimapMaxTile, out z) && MinimapInt(p[4], 0, int.MaxValue, out v))
+                        d[a + " " + l + " " + x + " " + z] = v;
+                }
+            lock (minimapLock)
+            {
+                minimapVersionsStamp = text != null ? stamp : null;
+                minimapVersions = d;
+            }
+            return d;
+        }
+
+        static bool MinimapInt(string s, int min, int max, out int n)
+        {
+            return int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n) && n >= min && n <= max;
+        }
+
+        // GET /api/minimap/tile?d=<dimension>&l=<level>&x=<x>&z=<z>[&v=<version>]: one PNG. The path is built only from the checked
+        // numbers and the world key. With v equal to the tile's current version the browser may keep it (the URL changes with
+        // every new version); everything else stays no-store.
+        static Response MinimapTile(Request i)
+        {
+            int d, l, x, z, v = -1;
+            var vs = i.Param("v");
+            if (!MinimapInt(i.Param("d"), 0, 2, out d) || !MinimapInt(i.Param("l"), 0, MinimapLevels, out l) || !MinimapInt(i.Param("x"), -MinimapMaxTile, MinimapMaxTile, out x)
+                || !MinimapInt(i.Param("z"), -MinimapMaxTile, MinimapMaxTile, out z) || (vs != null && !MinimapInt(vs, 0, int.MaxValue, out v)))
+                return TextResponse(400, T("Geçersiz istek", "Bad request"));
+            if (!(bool)ReadManagementSettings()["MinimapEnabled"]) return NotFound();
+            var world = MinimapWorld();
+            if (world == null) return NotFound();
+            var dir = MinimapWorldDir(world);
+            var path = Path.Combine(Path.Combine(Path.Combine(Path.Combine(dir, "tiles"), d.ToString(CultureInfo.InvariantCulture)), l.ToString(CultureInfo.InvariantCulture)),
+                x.ToString(CultureInfo.InvariantCulture) + "_" + z.ToString(CultureInfo.InvariantCulture) + ".png");
+            byte[] data;
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (fs.Length > 16 << 20) return NotFound();
+                    data = new byte[fs.Length];
+                    int n = 0, r;
+                    while (n < data.Length && (r = fs.Read(data, n, data.Length - n)) > 0) n += r;
+                    if (n != data.Length) return NotFound();
+                }
+            }
+            catch (IOException) { return NotFound(); }                // missing (FileNotFound/DirectoryNotFound) or being replaced
+            catch (UnauthorizedAccessException) { return NotFound(); }
+            var y = new Response();
+            y.ContentType = "image/png";
+            y.Data = data;
+            // The version is read after the file: the worker writes the tiles first and tiles.txt last, so a matching version
+            // never comes with an older picture.
+            int current;
+            if (v >= 0 && MinimapVersions(dir).TryGetValue(d + " " + l + " " + x + " " + z, out current) && current == v) y.CacheControl = MinimapTileCache;
+            return y;
+        }
+
+        // POST /api/minimap/refresh: refresh now (at most once a minute).
+        static Response RefreshMinimap(DateTime now)
+        {
+            lock (minimapLock)
+            {
+                if (!(bool)ReadManagementSettings()["MinimapEnabled"]) return JsonResponse(Result(false, T("Dünya haritası kapalı.", "The world map is off.")));
+                if (now - minimapLastRefresh < MinimapRefreshGap)
+                    return JsonResponse(Result(false, T("Harita az önce yenilendi; bir dakika sonra yeniden deneyin.", "The map was refreshed a moment ago; try again in a minute.")), 429);
+                minimapLastRefresh = now;
+                minimapRunNow = true;
+            }
+            var why = MinimapTick(now);
+            return JsonResponse(Result(true, why == null ? T("Harita yenileniyor.", "Refreshing the map.")
+                : T("Harita ilk uygun anda yenilenecek.", "The map will be refreshed as soon as possible.")));
         }
 
         // ---------------------------------------------------------------- HTTP
@@ -1355,6 +1592,7 @@ namespace ServerPanel
             switch (code)
             {
                 case 200: return "OK";
+                case 400: return "Bad Request";
                 case 401: return "Unauthorized";
                 case 403: return "Forbidden";
                 case 404: return "Not Found";
@@ -1383,7 +1621,7 @@ namespace ServerPanel
             sb.Append("HTTP/1.1 ").Append(y.Code).Append(' ').Append(StatusText(y.Code)).Append("\r\n");
             sb.Append("Content-Type: ").Append(y.ContentType).Append("\r\n");
             sb.Append("Content-Length: ").Append(file != null ? file.Length : y.Data.Length).Append("\r\n");
-            sb.Append("Cache-Control: no-store\r\n");
+            sb.Append("Cache-Control: ").Append(y.CacheControl ?? "no-store").Append("\r\n");
             sb.Append("X-Content-Type-Options: nosniff\r\n");
             sb.Append("X-Frame-Options: DENY\r\n");
             sb.Append("Referrer-Policy: no-referrer\r\n");
@@ -1493,6 +1731,8 @@ namespace ServerPanel
                     case "/api/internet": return JsonResponse(GetInternetStatus(i.IsLocal));
                     case "/api/world/export/download": return DownloadExport(i.Param("token"));
                     case "/api/packs": return JsonResponse(GetPacks(i.Param("world")));
+                    case "/api/minimap": return JsonResponse(GetMinimap());
+                    case "/api/minimap/tile": return MinimapTile(i);
                 }
                 return NotFound();
             }
@@ -1534,6 +1774,7 @@ namespace ServerPanel
                     case "/api/internet/cancel": return JsonResponse(CancelInternetOperation());
                     case "/api/internet/reset": return JsonResponse(ResetInternet());
                     case "/api/internet/retry": return JsonResponse(RetryInternet());
+                    case "/api/minimap/refresh": return RefreshMinimap(DateTime.UtcNow);
                 }
                 return NotFound();
             }

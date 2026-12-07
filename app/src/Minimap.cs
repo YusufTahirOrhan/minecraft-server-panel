@@ -5,6 +5,9 @@
 //   ServerPanel.exe --minimap-inspect <db dir>   prints what the reader finds (tables, logs, compression, keys, subchunks, blocks).
 //   ServerPanel.exe --minimap-worker --source <db dir> --out <dir> [--force]
 //                                                renders the overworld into tiles\0\<level>\<x>_<z>.png (manual mode).
+//   ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--force]
+//                                                one refresh started by the panel: snapshot (SnapshotManager), then render into
+//                                                app\minimap\<world key>\ (background priority, duty cycle).
 
 using System;
 using System.Collections.Generic;
@@ -1014,6 +1017,20 @@ namespace MinecraftServerPanel.Minimap
         [DllImport("kernel32.dll")]
         internal static extern IntPtr GetStdHandle(int handle);
 
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")]
+        static extern bool SetPriorityClass(IntPtr process, uint priorityClass);
+        const uint ProcessModeBackgroundBegin = 0x00100000;
+
+        // Background processing mode (lower CPU, I/O and memory priority) and the lowest thread priority: the map worker must not
+        // slow down the server or anything else on this computer.
+        internal static void EnterBackgroundMode()
+        {
+            try { SetPriorityClass(GetCurrentProcess(), ProcessModeBackgroundBegin); } catch (Exception) { }
+            try { System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.Lowest; } catch (Exception) { }
+        }
+
         // The panel is a window program: when started from a console without redirection, print into that console.
         internal static void UseParentConsole()
         {
@@ -1928,6 +1945,7 @@ namespace MinecraftServerPanel.Minimap
         public string Out;             // cache folder: tiles\, state.json, ...
         public long MemoryBudget = 32L * 1024 * 1024;
         public bool Force;             // ignore the unchanged-snapshot fast path
+        public string Mode = "directory";   // how the source was made (hold, stopped, locked-fallback; directory = manual); kept in state.json
         public TextWriter Log;
     }
 
@@ -1937,6 +1955,7 @@ namespace MinecraftServerPanel.Minimap
         public long Chunks, ChunksDecoded, ChunksDeleted, RegionsWritten, RegionsDeleted, RegionsReshaded, OverviewsWritten, OverviewsDeleted, SpooledChunks;
         public long Milliseconds;
         public int Generation;
+        public string Mode;
         public readonly List<string> Written = new List<string>();
         public readonly List<string> Deleted = new List<string>();
         public DbStats Db;
@@ -1983,7 +2002,7 @@ namespace MinecraftServerPanel.Minimap
             return max;
         }
 
-        static Dictionary<string, string> ReadKeyValues(string path)
+        internal static Dictionary<string, string> ReadKeyValues(string path)
         {
             var d = new Dictionary<string, string>(StringComparer.Ordinal);
             if (!File.Exists(path)) return d;
@@ -1995,7 +2014,7 @@ namespace MinecraftServerPanel.Minimap
             return d;
         }
 
-        static void WriteKeyValues(string path, Dictionary<string, string> d)
+        internal static void WriteKeyValues(string path, Dictionary<string, string> d)
         {
             var sb = new StringBuilder();
             foreach (var kv in d.OrderBy(k => k.Key, StringComparer.Ordinal)) sb.Append(kv.Key).Append('=').Append(kv.Value).Append("\r\n");
@@ -2012,6 +2031,7 @@ namespace MinecraftServerPanel.Minimap
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var result = new WorkerResult();
+            result.Mode = o.Mode;
             var log = o.Log ?? TextWriter.Null;
             var source = Path.GetFullPath(o.Source);
             var outDir = Path.GetFullPath(o.Out);
@@ -2079,6 +2099,7 @@ namespace MinecraftServerPanel.Minimap
                             hashes[key] = hr;
                         }
                         if (hr.IsPresent(ci) && hr.Hash[ci] == hash) return;
+                        Throttle.Tick();
                         var cr = ColumnScanner.Scan(gx, gz, group, stats);
                         cr.Hash = hash;
                         stats.ChunksDecoded++;
@@ -2095,6 +2116,7 @@ namespace MinecraftServerPanel.Minimap
                     };
                     foreach (var e in db.Entries())
                     {
+                        Throttle.Tick();
                         ChunkKey c;
                         if (!ChunkKey.TryParse(e.Key, out c) || c.Dimension != Dimension || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
                         if (!inGroup || c.X != gx || c.Z != gz)
@@ -2132,6 +2154,7 @@ namespace MinecraftServerPanel.Minimap
                 {
                     long key = dirty.Min;
                     dirty.Remove(key);
+                    Throttle.Tick();
                     int rx = RegionKey.X(key), rz = RegionKey.Z(key);
                     var datPath = TilePath(outDir, 0, rx, rz, ".dat");
                     var pngPath = TilePath(outDir, 0, rx, rz, ".png");
@@ -2185,6 +2208,7 @@ namespace MinecraftServerPanel.Minimap
                     foreach (var k in changedTiles) parents.Add(RegionKey.Of(RegionKey.X(k) >> 1, RegionKey.Z(k) >> 1));
                     foreach (var p in parents)
                     {
+                        Throttle.Tick();
                         int px = RegionKey.X(p), pz = RegionKey.Z(p);
                         var pixels = new uint[RegionData.Pixels];
                         int children = 0;
@@ -2302,7 +2326,7 @@ namespace MinecraftServerPanel.Minimap
             sb.Append("  \"format\": ").Append(CacheFormat).Append(",\r\n");
             sb.Append("  \"generation\": ").Append(r.Generation).Append(",\r\n");
             sb.Append("  \"time\": ").Append(Json(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))).Append(",\r\n");
-            sb.Append("  \"mode\": \"directory\",\r\n");
+            sb.Append("  \"mode\": ").Append(Json(r.Mode ?? "directory")).Append(",\r\n");
             sb.Append("  \"bounds\": ").Append(any ? "{ \"minRx\": " + minX + ", \"maxRx\": " + maxX + ", \"minRz\": " + minZ + ", \"maxRz\": " + maxZ + " }" : "null").Append(",\r\n");
             sb.Append("  \"tiles\": ").Append(versions.Count).Append(",\r\n");
             sb.Append("  \"lastRun\": { \"ms\": ").Append(r.Milliseconds).Append(", \"fullRebuild\": ").Append(r.FullRebuild ? "true" : "false")
@@ -2330,22 +2354,34 @@ namespace MinecraftServerPanel.Minimap
         // ServerPanel.exe --minimap-worker --source <db dir> --out <dir> [--force]: renders a database folder into tiles (manual mode).
         internal static int Run(string[] args, TextWriter o)
         {
-            string source = null, outDir = null;
+            string source = null, outDir = null, app = null, world = null;
             bool force = false;
             for (int i = 1; i < args.Length; i++)
             {
                 if (args[i] == "--source" && i + 1 < args.Length) source = args[++i];
                 else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+                else if (args[i] == "--app" && i + 1 < args.Length) app = args[++i];
+                else if (args[i] == "--world" && i + 1 < args.Length) world = args[++i];
                 else if (args[i] == "--force") force = true;
                 else { o.WriteLine("unknown argument: " + args[i]); return 2; }
+            }
+            if (app != null || world != null)
+            {
+                // Panel mode: the world name must be a plain folder name.
+                if (app == null || string.IsNullOrWhiteSpace(world) || world.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || world.Contains("..") || source != null || outDir != null)
+                { o.WriteLine("usage: ServerPanel.exe --minimap-worker --app <app folder> --world <world folder name> [--force]"); return 2; }
+                app = Path.GetFullPath(app).TrimEnd('\\');
+                if (!Directory.Exists(app)) { o.WriteLine("not found: " + app); return 2; }
+                try { return PanelWorker.Run(new PanelWorkerOptions { AppDir = app, World = world, Force = force }, o); }
+                catch (Exception e) { o.WriteLine("ERROR " + e.GetType().Name + ": " + e.Message); return 1; }
             }
             if (source == null || outDir == null) { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db --out <folder> [--force]"); return 2; }
             source = Path.GetFullPath(source).TrimEnd('\\');
             outDir = Path.GetFullPath(outDir).TrimEnd('\\');
             if (!Directory.Exists(source)) { o.WriteLine("not found: " + source); return 2; }
             // The output never goes into the world folder (the world is only read).
-            var world = Path.GetDirectoryName(source) ?? source;
-            if ((outDir + "\\").StartsWith(world + "\\", StringComparison.OrdinalIgnoreCase)) { o.WriteLine("the output folder must not be inside the world folder"); return 2; }
+            var worldDir = Path.GetDirectoryName(source) ?? source;
+            if ((outDir + "\\").StartsWith(worldDir + "\\", StringComparison.OrdinalIgnoreCase)) { o.WriteLine("the output folder must not be inside the world folder"); return 2; }
             var opt = new WorkerOptions { Source = source, Out = outDir, Force = force, Log = o };
             var cpu = System.Diagnostics.Process.GetCurrentProcess();
             WorkerResult r;
@@ -2362,6 +2398,459 @@ namespace MinecraftServerPanel.Minimap
             if (r.Render != null && r.Render.UnknownBlocks.Count > 0)
                 o.WriteLine("unknown blocks (columns): " + string.Join(", ", r.Render.UnknownBlocks.OrderByDescending(k => k.Value).Take(15).Select(k => k.Key + " " + k.Value)));
             return 0;
+        }
+    }
+
+    // Duty cycle of the background worker (single thread): after about WorkMs of work, sleep SleepMs. Off unless enabled
+    // (tests and the manual --source mode run at full speed).
+    static class Throttle
+    {
+        internal static int WorkMs = 40, SleepMs = 60;
+        internal static long SleptMs;
+        static bool enabled;
+        static readonly System.Diagnostics.Stopwatch slice = new System.Diagnostics.Stopwatch();
+
+        internal static bool Enabled
+        {
+            get { return enabled; }
+            set { enabled = value; slice.Reset(); slice.Start(); }
+        }
+
+        internal static void Tick()
+        {
+            if (!enabled || slice.ElapsedMilliseconds < WorkMs) return;
+            System.Threading.Thread.Sleep(SleepMs);
+            SleptMs += SleepMs;
+            slice.Reset();
+            slice.Start();
+        }
+    }
+
+    class SnapshotOptions
+    {
+        public string LiveDb;              // <world>\db of the server (only read)
+        public string OutDir;              // minimap\<world key>; the snapshot goes to its snapshot\ folder
+        public string World;               // world folder name (the host's answer must name the same world)
+        public string CommandsDir;         // app\commands: the host reads __MINIMAP_SNAPSHOT__:<id> from here
+        public string StatusFile;          // app\status.json: present while the host runs
+        public string ServerExe;           // bedrock\bedrock_server.exe: a server running without its host is not "stopped"
+        public string HostMutex = SnapshotManager.HostMutexName;
+        public TimeSpan ReadyTimeout = TimeSpan.FromSeconds(90);
+        public long CopyBytesPerSecond = 8L * 1024 * 1024;
+        public bool UseHold = true;        // false (locked-fallback): never ask the host; render only while the server is stopped
+        public Action BeforeRecheck;       // tests: runs between the stopped-server copy and its re-check
+    }
+
+    class SnapshotResult
+    {
+        public string Mode;                // "hold", "stopped" or "locked-fallback" (the server keeps the files locked); null: no snapshot
+        public string Skipped;             // nothing to do right now (not an error), e.g. the server is starting
+        public string Error;
+        public int PreCopied, Copied, Pruned;
+        public long HoldMs;
+    }
+
+    // A consistent copy of the world database in minimap\<world key>\snapshot, the only place the renderer reads from.
+    //  - Tables (*.ldb) never change once written: the ones not in the snapshot yet are copied first, slowly (CopyBytesPerSecond,
+    //    1 MB pieces) and without any hold; a copy without the table magic at its end (still being written) is dropped.
+    //  - Server running: the host is asked with __MINIMAP_SNAPSHOT__:<id> (commands folder); it holds saving, copies CURRENT,
+    //    MANIFEST and the logs (each cut to the length BDS lists) plus any table not copied yet, resumes saving and answers in
+    //    snapshot\ready-<id>.json. Mode "locked" there (BDS keeps the files locked) -> locked-fallback.
+    //  - Server stopped (no host mutex, no status.json, no bedrock_server.exe of this install): CURRENT, MANIFEST and logs are
+    //    copied directly; afterwards the host must still be absent and the files unchanged (else nothing is used this time).
+    //  - Files of the snapshot that are not in the live set are removed (pruning).
+    static class SnapshotManager
+    {
+        internal const string HostMutexName = @"Local\MinecraftServerPanel.Host";
+        internal const string WorkerMutexName = @"Local\MinecraftServerPanel.Minimap";
+        internal const string Command = "__MINIMAP_SNAPSHOT__:";
+        static readonly Regex DbFileName = new Regex(@"^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(log|ldb|sst))$", RegexOptions.IgnoreCase);
+        static readonly Regex TableFileName = new Regex(@"^[0-9]{1,20}\.(ldb|sst)$", RegexOptions.IgnoreCase);
+
+        internal static string SnapshotDir(string outDir) { return Path.Combine(outDir, "snapshot"); }
+
+        internal static bool MutexExists(string name)
+        {
+            System.Threading.Mutex m;
+            try
+            {
+                if (System.Threading.Mutex.TryOpenExisting(name, out m)) { m.Dispose(); return true; }
+            }
+            catch (UnauthorizedAccessException) { return true; }
+            return false;
+        }
+
+        static bool ServerProcessRunning(string serverExe)
+        {
+            if (string.IsNullOrEmpty(serverExe)) return false;
+            bool running = false;
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(serverExe)))
+            {
+                try { if (string.Equals(p.MainModule.FileName, serverExe, StringComparison.OrdinalIgnoreCase)) running = true; }
+                catch (Exception) { }
+                finally { p.Dispose(); }
+            }
+            return running;
+        }
+
+        // "Status" of status.json ("running", "starting", "stopping", "backingUp"); null if it cannot be read.
+        static string HostStatus(string statusFile)
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                try
+                {
+                    var m = Regex.Match(Encoding.UTF8.GetString(Bin.ReadAllShared(statusFile)), "\"Status\"\\s*:\\s*\"([A-Za-z]+)\"");
+                    if (m.Success) return m.Groups[1].Value;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                System.Threading.Thread.Sleep(50);
+            }
+            return null;
+        }
+
+        static bool HasTableMagic(string path)
+        {
+            using (var f = Bin.OpenShared(path))
+            {
+                if (f.Length < TableReader.FooterSize) return false;
+                f.Position = f.Length - 8;
+                var b = new byte[8];
+                if (f.Read(b, 0, 8) != 8) return false;
+                for (int i = 0; i < 8; i++) if (b[i] != TableReader.MagicBytes[i]) return false;
+                return true;
+            }
+        }
+
+        // Copies a database file (opened so that the server can keep writing, renaming and deleting it) to <target>.tmp, then puts it
+        // in place. length < 0: the whole file. checkTable: the copy must end with the table magic, else it is dropped (false).
+        // bytesPerSecond > 0: at most that fast (1 MB pieces).
+        internal static bool CopyFile(string source, string target, long length, long bytesPerSecond, bool checkTable)
+        {
+            var temp = target + ".tmp";
+            try
+            {
+                using (var input = Bin.OpenShared(source))
+                using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    long left = length < 0 ? input.Length : length;
+                    if (input.Length < left) throw new IOException(Path.GetFileName(source) + " is shorter than expected");
+                    var buffer = new byte[1 << 20];
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    long done = 0;
+                    while (left > 0)
+                    {
+                        int n = input.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+                        if (n <= 0) throw new IOException("unexpected end of " + Path.GetFileName(source));
+                        output.Write(buffer, 0, n);
+                        left -= n;
+                        done += n;
+                        if (bytesPerSecond > 0)
+                        {
+                            long ahead = done * 1000 / bytesPerSecond - clock.ElapsedMilliseconds;
+                            if (ahead > 0) System.Threading.Thread.Sleep((int)Math.Min(ahead, 5000));
+                        }
+                    }
+                }
+                if (checkTable && !HasTableMagic(temp)) return false;
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(temp, target);
+                return true;
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        // Database files of a folder: name -> "length:last write ticks".
+        static SortedDictionary<string, string> Listing(string dir)
+        {
+            var d = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in new DirectoryInfo(dir).GetFiles())
+                if (DbFileName.IsMatch(f.Name)) d[f.Name] = f.Length.ToString(CultureInfo.InvariantCulture) + ":" + f.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            return d;
+        }
+
+        static void PreCopyTables(SnapshotOptions o, string snap, SnapshotResult r)
+        {
+            foreach (var f in new DirectoryInfo(o.LiveDb).GetFiles())
+            {
+                if (!TableFileName.IsMatch(f.Name)) continue;
+                var have = new FileInfo(Path.Combine(snap, f.Name));
+                if (have.Exists && have.Length == f.Length) continue;
+                try { if (CopyFile(f.FullName, have.FullName, -1, o.CopyBytesPerSecond, true)) r.PreCopied++; }
+                catch (IOException) { }                    // removed by a compaction meanwhile: the live set decides later
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        // Removes snapshot files that are not in the live set (and leftovers: *.tmp, old answers).
+        static void Prune(string snap, ICollection<string> live, SnapshotResult r)
+        {
+            var keep = new HashSet<string>(live, StringComparer.OrdinalIgnoreCase);
+            foreach (var f in new DirectoryInfo(snap).GetFiles())
+            {
+                bool db = DbFileName.IsMatch(f.Name);
+                bool leftover = f.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || (f.Name.StartsWith("ready-", StringComparison.OrdinalIgnoreCase) && f.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-10));
+                if ((db && !keep.Contains(f.Name)) || leftover)
+                {
+                    try { f.Delete(); r.Pruned++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
+        internal static SnapshotResult Take(SnapshotOptions o)
+        {
+            var r = new SnapshotResult();
+            var snap = SnapshotDir(o.OutDir);
+            if (!Directory.Exists(o.LiveDb)) { r.Skipped = "world database not found"; return r; }
+            Directory.CreateDirectory(snap);
+            PreCopyTables(o, snap, r);
+            if (MutexExists(o.HostMutex))
+            {
+                var status = HostStatus(o.StatusFile);
+                if (status != "running") { r.Skipped = "server " + (status ?? "state unknown"); return r; }
+                if (!o.UseHold) { r.Skipped = "server running (the map refreshes only while it is stopped)"; return r; }
+                TakeWithHold(o, snap, r);
+                return r;
+            }
+            if (File.Exists(o.StatusFile) || ServerProcessRunning(o.ServerExe)) { r.Skipped = "server state unclear"; return r; }
+            TakeStopped(o, snap, r);
+            return r;
+        }
+
+        static void TakeStopped(SnapshotOptions o, string snap, SnapshotResult r)
+        {
+            var before = Listing(o.LiveDb);
+            foreach (var name in before.Keys)
+            {
+                var target = Path.Combine(snap, name);
+                if (TableFileName.IsMatch(name))
+                {
+                    var have = new FileInfo(target);
+                    if (have.Exists && have.Length == new FileInfo(Path.Combine(o.LiveDb, name)).Length) continue;
+                    if (!CopyFile(Path.Combine(o.LiveDb, name), target, -1, 0, true)) { r.Error = "table " + name + " is incomplete"; return; }
+                }
+                else CopyFile(Path.Combine(o.LiveDb, name), target, -1, 0, false);
+                r.Copied++;
+            }
+            if (o.BeforeRecheck != null) o.BeforeRecheck();
+            // The copy counts only if the server stayed stopped and nothing changed meanwhile.
+            if (MutexExists(o.HostMutex) || File.Exists(o.StatusFile) || ServerProcessRunning(o.ServerExe)) { r.Skipped = "the server started while copying"; return; }
+            var after = Listing(o.LiveDb);
+            if (!before.SequenceEqual(after)) { r.Skipped = "the world changed while copying"; return; }
+            Prune(snap, before.Keys, r);
+            r.Mode = "stopped";
+        }
+
+        static string ReadAnswer(string path)
+        {
+            try { return Encoding.UTF8.GetString(Bin.ReadAllShared(path)); }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        // JSON string contents written by the host (common.ps1 ConvertTo-JsonEscaped: \" \\ \uXXXX).
+        internal static string JsonUnescape(string s)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c != '\\' || i + 1 >= s.Length) { sb.Append(c); continue; }
+                char n = s[++i];
+                if (n == 'u' && i + 4 < s.Length) { sb.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16)); i += 4; }
+                else if (n == 'n') sb.Append('\n');
+                else if (n == 'r') sb.Append('\r');
+                else if (n == 't') sb.Append('\t');
+                else sb.Append(n);
+            }
+            return sb.ToString();
+        }
+
+        static void TakeWithHold(SnapshotOptions o, string snap, SnapshotResult r)
+        {
+            var id = Guid.NewGuid().ToString("N").Substring(0, 16);
+            var answer = Path.Combine(snap, "ready-" + id + ".json");
+            Directory.CreateDirectory(o.CommandsDir);
+            var name = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + "-" + id.Substring(0, 6);
+            var temp = Path.Combine(o.CommandsDir, name + ".tmp");
+            var command = Path.Combine(o.CommandsDir, name + ".cmd.txt");
+            File.WriteAllText(temp, Command + id, new UTF8Encoding(false));
+            File.Move(temp, command);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            string text = null;
+            while (clock.Elapsed < o.ReadyTimeout)
+            {
+                if (File.Exists(answer) && (text = ReadAnswer(answer)) != null) break;
+                if (!MutexExists(o.HostMutex)) break;      // the server stopped meanwhile
+                System.Threading.Thread.Sleep(200);
+            }
+            try { if (File.Exists(command)) File.Delete(command); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // not taken: withdrawn
+            if (text == null) { r.Error = "the server did not answer the snapshot request"; return; }
+            try { File.Delete(answer); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            var mode = Regex.Match(text, "\"Mode\"\\s*:\\s*\"([a-z]+)\"").Groups[1].Value;
+            var reasonMatch = Regex.Match(text, "\"Reason\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            var reason = reasonMatch.Success ? JsonUnescape(reasonMatch.Groups[1].Value) : null;
+            var hold = Regex.Match(text, "\"HoldMs\"\\s*:\\s*([0-9]{1,9})");
+            if (hold.Success) r.HoldMs = long.Parse(hold.Groups[1].Value, CultureInfo.InvariantCulture);
+            var world = Regex.Match(text, "\"World\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (mode == "locked") { r.Mode = "locked-fallback"; r.Error = reason; return; }
+            if (mode == "refused") { r.Skipped = "snapshot refused: " + (reason ?? "?"); return; }
+            if (!Regex.IsMatch(text, "\"Ok\"\\s*:\\s*true") || mode != "hold") { r.Error = "snapshot failed: " + (reason ?? mode); return; }
+            if (!world.Success || !string.Equals(JsonUnescape(world.Groups[1].Value), o.World, StringComparison.OrdinalIgnoreCase)) { r.Error = "the snapshot is of another world"; return; }
+            var live = new List<string>();
+            foreach (Match f in Regex.Matches(text, "\\{\"Name\":\"([A-Za-z0-9.-]{1,40})\",\"Length\":([0-9]{1,15})\\}"))
+            {
+                var file = new FileInfo(Path.Combine(snap, f.Groups[1].Value));
+                if (!DbFileName.IsMatch(file.Name) || !file.Exists || file.Length != long.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture))
+                { r.Error = "snapshot incomplete: " + file.Name; return; }
+                live.Add(file.Name);
+            }
+            if (!live.Any(n => n.Equals("CURRENT", StringComparison.OrdinalIgnoreCase))) { r.Error = "snapshot has no CURRENT"; return; }
+            Prune(snap, live, r);
+            r.Copied = live.Count;
+            r.Mode = "hold";
+        }
+    }
+
+    class PanelWorkerOptions
+    {
+        public string AppDir;              // <install>\app (the layout: ..\bedrock\worlds, app\commands, app\minimap)
+        public string World;               // world folder name (server.properties level-name when the panel started the worker)
+        public bool Force;
+        public string HostMutex = SnapshotManager.HostMutexName;
+        public string WorkerMutex = SnapshotManager.WorkerMutexName;
+        public TimeSpan ReadyTimeout = TimeSpan.FromSeconds(90);
+        public long CopyBytesPerSecond = 8L * 1024 * 1024;
+        public bool Background = true;     // background process mode + lowest thread priority + duty cycle
+        public Action BeforeRecheck;
+    }
+
+    // ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--force]: one refresh started by the panel
+    // (MinimapScheduler). One at a time (WorkerMutex); stops early if the map was turned off or another world was selected.
+    // Result of every run: minimap\<world key>\run.txt (time, result, mode, error, ms); the tiles and state.json come from Render.
+    static class PanelWorker
+    {
+        internal static readonly TimeSpan LockedRetry = TimeSpan.FromHours(24);   // after "locked", the hold is tried again after this long
+
+        internal static string WorldKey(string world)
+        {
+            using (var sha = System.Security.Cryptography.SHA1.Create())
+            {
+                var h = sha.ComputeHash(new UTF8Encoding(false).GetBytes(world));
+                var sb = new StringBuilder();
+                for (int i = 0; i < 6; i++) sb.Append(h[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        internal static string OutDir(string appDir, string world) { return Path.Combine(Path.Combine(appDir, "minimap"), WorldKey(world)); }
+
+        // Is the map still wanted for this world (MinimapEnabled in the settings, the same world selected)?
+        internal static string StillWanted(PanelWorkerOptions o)
+        {
+            string settings = null, properties = null;
+            try { settings = Encoding.UTF8.GetString(Bin.ReadAllShared(Path.Combine(o.AppDir, "management-settings.json"))); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (settings == null || !Regex.IsMatch(settings, "\"MinimapEnabled\"\\s*:\\s*true\\b")) return "the map was turned off";
+            var root = Path.GetDirectoryName(o.AppDir) ?? o.AppDir;
+            try { properties = Encoding.UTF8.GetString(Bin.ReadAllShared(Path.Combine(Path.Combine(root, "bedrock"), "server.properties"))); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            string level = null;
+            if (properties != null)
+                foreach (var line in properties.Split('\n'))
+                {
+                    var s = line.TrimEnd('\r');
+                    if (s.TrimStart().StartsWith("#")) continue;
+                    int e = s.IndexOf('=');
+                    if (e > 0 && s.Substring(0, e).Trim() == "level-name") level = s.Substring(e + 1).Trim();
+                }
+            if (level == null || !string.Equals(level, o.World, StringComparison.Ordinal)) return "another world was selected";
+            return null;
+        }
+
+        internal static int Run(PanelWorkerOptions o, TextWriter log)
+        {
+            bool created;
+            using (var mutex = new System.Threading.Mutex(true, o.WorkerMutex, out created))
+            {
+                if (!created) { log.WriteLine("another map worker is running"); return 3; }
+                try { return RunLocked(o, log); }
+                finally { Throttle.Enabled = false; mutex.ReleaseMutex(); }
+            }
+        }
+
+        static int RunLocked(PanelWorkerOptions o, TextWriter log)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            if (o.Background) NativeMethods.EnterBackgroundMode();
+            Throttle.Enabled = o.Background;
+            var root = Path.GetDirectoryName(o.AppDir) ?? o.AppDir;
+            var bedrock = Path.Combine(root, "bedrock");
+            var outDir = OutDir(o.AppDir, o.World);
+            Directory.CreateDirectory(outDir);
+            var runPath = Path.Combine(outDir, "run.txt");
+            var run = MinimapWorker.ReadKeyValues(runPath);
+            var previous = new Dictionary<string, string>(run, StringComparer.Ordinal);
+            run.Remove("error");
+            run["time"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            run["world"] = o.World;
+            Func<string, string, int> finish = (result, error) =>
+            {
+                run["result"] = result;
+                if (error != null) run["error"] = error.Replace('\r', ' ').Replace('\n', ' ');
+                run["ms"] = clock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture);
+                MinimapWorker.WriteKeyValues(runPath, run);
+                log.WriteLine(result + (error != null ? ": " + error : "") + " (" + clock.ElapsedMilliseconds + " ms)");
+                return result == "error" ? 1 : 0;
+            };
+            var why = StillWanted(o);
+            if (why != null) return finish("cancelled", why);
+            string s;
+            long lockedTicks;
+            bool locked = previous.TryGetValue("locked", out s) && long.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out lockedTicks)
+                && DateTime.UtcNow - new DateTime(lockedTicks, DateTimeKind.Utc) < LockedRetry;
+            var snap = SnapshotManager.Take(new SnapshotOptions
+            {
+                LiveDb = Path.Combine(Path.Combine(Path.Combine(bedrock, "worlds"), o.World), "db"),
+                OutDir = outDir,
+                World = o.World,
+                CommandsDir = Path.Combine(o.AppDir, "commands"),
+                StatusFile = Path.Combine(o.AppDir, "status.json"),
+                ServerExe = Path.Combine(bedrock, "bedrock_server.exe"),
+                HostMutex = o.HostMutex,
+                ReadyTimeout = o.ReadyTimeout,
+                CopyBytesPerSecond = o.CopyBytesPerSecond,
+                UseHold = !locked,
+                BeforeRecheck = o.BeforeRecheck
+            });
+            if (snap.HoldMs > 0) run["holdMs"] = snap.HoldMs.ToString(CultureInfo.InvariantCulture);
+            if (snap.Mode == "hold") run.Remove("locked");
+            if (snap.Mode == "locked-fallback")
+            {
+                run["locked"] = DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture);
+                run["mode"] = "locked-fallback";
+                return finish("locked", snap.Error);
+            }
+            if (snap.Mode == null)
+            {
+                if (locked) run["mode"] = "locked-fallback";
+                return snap.Error != null ? finish("error", snap.Error) : finish("skipped", snap.Skipped);
+            }
+            why = StillWanted(o);
+            if (why != null) return finish("cancelled", why);
+            var mode = locked ? "locked-fallback" : snap.Mode;
+            run["mode"] = mode;
+            WorkerResult r;
+            try
+            {
+                r = MinimapWorker.Render(new WorkerOptions { Source = SnapshotManager.SnapshotDir(outDir), Out = outDir, Force = o.Force, Mode = mode, Log = log });
+            }
+            catch (Exception e) { return finish("error", e.GetType().Name + ": " + e.Message); }
+            run["generation"] = r.Generation.ToString(CultureInfo.InvariantCulture);
+            run["renderMs"] = r.Milliseconds.ToString(CultureInfo.InvariantCulture);
+            return finish(r.Unchanged ? "unchanged" : "rendered", null);
         }
     }
 }
