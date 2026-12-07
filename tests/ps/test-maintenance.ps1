@@ -32,7 +32,13 @@ function New-WorldZip([string]$name, [hashtable]$worlds) {
   try { foreach ($k in $worlds.Keys) { $g = $z.CreateEntry('worlds/' + $k + '/level.dat'); $w = New-Object IO.StreamWriter($g.Open()); $w.Write($worlds[$k]); $w.Dispose() } } finally { $z.Dispose() }
   return $path
 }
+# restore.ps1 names its safety backup by the second (backup_yyyy-MM-dd_HH-mm-ss.zip, like every backup). Two restores started
+# within the same wall-clock second would try to create the same file and the second one would stop with "could not take a
+# safety backup" (the panel never runs restores that close together; this script does). So a restore starts only once the
+# clock has moved past the second in which the previous one ended.
+$script:lastRestoreEnd = $null
 function Invoke-Restore([string[]]$argList) {
+  while ($script:lastRestoreEnd -and (Get-Date).ToString('yyyy-MM-dd_HH-mm-ss') -ceq $script:lastRestoreEnd) { Start-Sleep -Milliseconds 50 }
   $psi = New-Object System.Diagnostics.ProcessStartInfo((Join-Path $PSHOME 'powershell.exe'))
   $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $appFolder 'restore.ps1') + '" ' + ($argList -join ' ') + ' -Panel'
   $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -43,6 +49,7 @@ function Invoke-Restore([string[]]$argList) {
   $j = $null; if ($lines.Count -gt 0) { try { $j = $lines[$lines.Count - 1] | ConvertFrom-Json } catch { } }
   $r = @{ Code = $p.ExitCode; Outcome = $j; ErrorText = $h.Result; LineCount = $lines.Count }
   $p.Dispose()
+  $script:lastRestoreEnd = (Get-Date).ToString('yyyy-MM-dd_HH-mm-ss')
   return $r
 }
 function Read-LastRestoreLog { $l = Get-ChildItem -LiteralPath $LogsDir -Filter 'restore_*.log' | Sort-Object LastWriteTime | Select-Object -Last 1; [IO.File]::ReadAllText($l.FullName, [Text.Encoding]::UTF8) }
