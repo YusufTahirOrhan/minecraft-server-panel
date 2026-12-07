@@ -920,6 +920,349 @@ namespace MinecraftServerPanel.World3D
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ block models
+    // What the browser draws for one palette entry. All Bedrock knowledge lives here (tested); the browser's mesher is generic.
+    static class Shape
+    {
+        internal const byte Cube = 0, SlabBottom = 1, SlabTop = 2, Stairs = 3, Cross = 4, Liquid = 5, Thin = 6, Post = 7, Torch = 8, Box = 9, Invisible = 10;
+    }
+
+    static class Layer
+    {
+        internal const byte Opaque = 0, Cutout = 1, Translucent = 2, Invisible = 3;
+    }
+
+    // Flags: bit 0 occludes its neighbours (opaque full cube), bit 1 upside down (stairs), bit 2 emissive (lava, glowing),
+    // bits 4..7 height in 1/16 block minus 1 (thin shapes, boxes). Rot: bits 0..1 horizontal direction (0 south, 1 west, 2 north,
+    // 3 east: stairs' high side, the side the block faces), bits 2..3 pillar axis (0 y, 1 x, 2 z: the browser turns the
+    // side textures). Tex: atlas slot per face (up, down, north, south, east, west), NoTexture without an atlas.
+    sealed class BlockModel
+    {
+        internal const ushort NoTexture = 0xFFFF;
+        internal const byte FlagOccludes = 1, FlagUpsideDown = 2, FlagEmissive = 4;
+        public byte Shape, Layer, Rot, Flags;
+        public readonly ushort[] Tex = { NoTexture, NoTexture, NoTexture, NoTexture, NoTexture, NoTexture };
+        public uint Colour;     // ARGB, flat-colour fallback (MinimapColors)
+        public bool Known;      // the pack has a texture entry for this block (or there is no pack)
+
+        internal int Height { get { return ((Flags >> 4) & 15) + 1; } }
+        internal void SetHeight(int sixteenths) { Flags = (byte)((Flags & 15) | ((Math.Max(1, Math.Min(16, sixteenths)) - 1) << 4)); }
+    }
+
+    // Palette entry -> BlockModel. Names: blocks.json key, else an alias (modern name -> legacy key + variant), else the colour only
+    // (counted in Unknown). The variant of an array texture comes from the legacy state (stone_type, old_log_type, color, ...) or the
+    // growth stage. pillar_axis puts the end texture on the axis faces; cardinal_direction / facing_direction / direction put the
+    // blocks.json "south" texture on the facing side.
+    sealed class BlockResolver
+    {
+        readonly AtlasInfo atlas;
+        readonly Dictionary<string, BlockModel> cache = new Dictionary<string, BlockModel>(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> Unknown = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        internal BlockResolver(AtlasInfo atlas) { this.atlas = atlas; }
+
+        internal static readonly string[] Dyes = { "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };
+        static readonly string[] Woods = { "oak", "spruce", "birch", "jungle", "acacia", "dark_oak" };
+
+        // Legacy states whose value selects the element of an array texture.
+        static readonly Dictionary<string, string[]> variantStates = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            { "stone_type", new[] { "stone", "granite", "granite_smooth", "diorite", "diorite_smooth", "andesite", "andesite_smooth" } },
+            { "old_log_type", new[] { "oak", "spruce", "birch", "jungle" } },
+            { "new_log_type", new[] { "acacia", "dark_oak" } },
+            { "old_leaf_type", new[] { "oak", "spruce", "birch", "jungle" } },
+            { "new_leaf_type", new[] { "acacia", "dark_oak" } },
+            { "wood_type", Woods },
+            { "color", new[] { "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "silver", "cyan", "purple", "blue", "brown", "green", "red", "black" } },
+            { "sand_type", new[] { "normal", "red" } },
+            { "dirt_type", new[] { "normal", "coarse" } },
+            { "sand_stone_type", new[] { "default", "heiroglyphs", "cut", "smooth" } },
+            { "sandstone_type", new[] { "default", "heiroglyphs", "cut", "smooth" } },
+            { "stone_brick_type", new[] { "default", "mossy", "cracked", "chiseled", "smooth" } },
+            { "double_plant_type", new[] { "sunflower", "syringa", "grass", "fern", "rose", "paeonia" } },
+            { "flower_type", new[] { "poppy", "orchid", "allium", "houstonia", "tulip_red", "tulip_orange", "tulip_white", "tulip_pink", "oxeye", "cornflower", "lily_of_the_valley" } },
+            { "sapling_type", Woods },
+            { "tall_grass_type", new[] { "default", "tall", "fern", "snow" } },
+            { "prismarine_block_type", new[] { "default", "dark", "bricks" } },
+            { "chisel_type", new[] { "default", "chiseled", "lines", "smooth" } },
+            { "sponge_type", new[] { "dry", "wet" } },
+            { "coral_color", new[] { "blue", "pink", "purple", "red", "yellow" } }
+        };
+
+        static readonly HashSet<string> invisible = new HashSet<string>(StringComparer.Ordinal) { "air", "cave_air", "void_air", "structure_void", "barrier", "light_block", "moving_block" };
+        static readonly HashSet<string> cross = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "short_grass", "tallgrass", "tall_grass", "fern", "large_fern", "deadbush", "dead_bush", "yellow_flower", "red_flower", "dandelion", "poppy", "blue_orchid",
+            "allium", "azure_bluet", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower", "lily_of_the_valley", "wither_rose",
+            "torchflower", "sunflower", "lilac", "rose_bush", "peony", "double_plant", "brown_mushroom", "red_mushroom", "crimson_fungus", "warped_fungus",
+            "wheat", "carrots", "potatoes", "beetroot", "reeds", "sugar_cane", "kelp", "kelp_plant", "seagrass", "tall_seagrass", "sweet_berry_bush",
+            "crimson_roots", "warped_roots", "nether_sprouts", "hanging_roots", "bush", "firefly_bush", "short_dry_grass", "tall_dry_grass", "web", "cobweb",
+            "nether_wart", "melon_stem", "pumpkin_stem", "pitcher_crop", "pitcher_plant", "torchflower_crop", "cave_vines", "cave_vines_head_with_berries",
+            "cave_vines_body_with_berries", "weeping_vines", "twisting_vines", "pointed_dripstone", "small_amethyst_bud", "medium_amethyst_bud",
+            "large_amethyst_bud", "amethyst_cluster", "bamboo_sapling", "eyeblossom", "open_eyeblossom", "closed_eyeblossom", "cactus_flower", "fire",
+            "soul_fire", "spore_blossom", "glow_berries", "mangrove_propagule", "big_dripleaf", "small_dripleaf_block", "sea_pickle", "frog_spawn"
+        };
+        static readonly HashSet<string> post = new HashSet<string>(StringComparer.Ordinal) { "glass_pane", "iron_bars", "chain", "iron_chain", "end_rod", "lightning_rod", "bamboo", "cobblestone_wall" };
+        static readonly HashSet<string> torch = new HashSet<string>(StringComparer.Ordinal) { "torch", "soul_torch", "redstone_torch", "unlit_redstone_torch", "copper_torch", "lantern", "soul_lantern", "candle", "lever", "tripwire_hook" };
+        static readonly Dictionary<string, int> box = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            { "chest", 14 }, { "trapped_chest", 14 }, { "ender_chest", 14 }, { "bed", 9 }, { "flower_pot", 6 }, { "cauldron", 16 }, { "anvil", 16 }, { "campfire", 7 },
+            { "soul_campfire", 7 }, { "cake", 8 }, { "brewing_stand", 14 }, { "enchanting_table", 12 }, { "lectern", 14 }, { "bell", 14 }, { "grindstone", 12 },
+            { "stonecutter_block", 9 }, { "hopper", 16 }, { "decorated_pot", 16 }, { "conduit", 6 }, { "standing_sign", 16 }, { "wall_sign", 8 }, { "standing_banner", 16 },
+            { "wall_banner", 14 }, { "skull", 8 }, { "dragon_egg", 16 }, { "end_portal_frame", 13 }, { "daylight_detector", 6 }, { "daylight_detector_inverted", 6 },
+            { "composter", 16 }, { "scaffolding", 16 }, { "piston_arm_collision", 16 }, { "azalea", 16 }, { "flowering_azalea", 16 }, { "chorus_flower", 16 }, { "sniffer_egg", 12 }
+        };
+        static readonly Dictionary<string, int> thin = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            { "carpet", 1 }, { "moss_carpet", 1 }, { "pale_moss_carpet", 1 }, { "rail", 1 }, { "golden_rail", 1 }, { "detector_rail", 1 }, { "activator_rail", 1 },
+            { "waterlily", 1 }, { "lily_pad", 1 }, { "redstone_wire", 1 }, { "pink_petals", 1 }, { "leaf_litter", 1 }, { "wildflowers", 1 }, { "tripwire", 1 },
+            { "trip_wire", 1 }, { "frogspawn", 1 }, { "sculk_vein", 1 }, { "glow_lichen", 1 }, { "resin_clump", 1 }, { "unpowered_repeater", 2 }, { "powered_repeater", 2 },
+            { "unpowered_comparator", 2 }, { "powered_comparator", 2 }, { "snow_layer", 2 }, { "heavy_weighted_pressure_plate", 1 }, { "light_weighted_pressure_plate", 1 }
+        };
+        static readonly HashSet<string> translucentCubes = new HashSet<string>(StringComparer.Ordinal) { "ice", "frosted_ice", "slime", "honey_block", "stained_glass" };
+        static readonly HashSet<string> emissive = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "lava", "flowing_lava", "glowstone", "sea_lantern", "shroomlight", "magma", "lit_pumpkin", "redstone_lamp_lit", "lit_redstone_lamp", "froglight",
+            "ochre_froglight", "verdant_froglight", "pearlescent_froglight", "torch", "lantern", "soul_lantern", "soul_torch", "fire", "soul_fire", "campfire", "end_rod", "beacon"
+        };
+
+        internal static string Key(BlockState b)
+        {
+            if (b.States.Count == 0) return b.FullName;
+            var sb = new StringBuilder(b.FullName);
+            foreach (var kv in b.States) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
+            return sb.ToString();
+        }
+
+        internal BlockModel Resolve(BlockState b)
+        {
+            var key = Key(b);
+            BlockModel m;
+            if (cache.TryGetValue(key, out m)) return m;
+            m = Build(b);
+            if (cache.Count < 65536) cache[key] = m;
+            return m;
+        }
+
+        static string State(BlockState b, string k) { string v; return b.States.TryGetValue(k, out v) ? v : null; }
+        static int IntState(BlockState b, string k, int dflt) { int v; return int.TryParse(State(b, k), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v) ? v : dflt; }
+
+        internal static byte ShapeOf(string n, BlockState b, out int height)
+        {
+            height = 16;
+            if (invisible.Contains(n) || n.StartsWith("light_block", StringComparison.Ordinal)) return Shape.Invisible;
+            if (n == "water" || n == "flowing_water" || n == "bubble_column" || n == "lava" || n == "flowing_lava") return Shape.Liquid;
+            if (n.Contains("slab"))
+            {
+                if (n.Contains("double_slab")) return Shape.Cube;
+                return State(b, "minecraft:vertical_half") == "top" || State(b, "top_slot_bit") == "1" ? Shape.SlabTop : Shape.SlabBottom;
+            }
+            if (n.EndsWith("_stairs", StringComparison.Ordinal)) return Shape.Stairs;
+            int h;
+            if (thin.TryGetValue(n, out h))
+            {
+                if (n == "snow_layer") h = (IntState(b, "height", 0) + 1) * 2;
+                height = h;
+                return Shape.Thin;
+            }
+            if (n.EndsWith("_carpet", StringComparison.Ordinal) || n.EndsWith("_rail", StringComparison.Ordinal) || n.EndsWith("_pressure_plate", StringComparison.Ordinal)
+                || n.EndsWith("_button", StringComparison.Ordinal)) { height = 1; return Shape.Thin; }
+            if (n.EndsWith("trapdoor", StringComparison.Ordinal)) { height = 3; return Shape.Thin; }
+            if (cross.Contains(n) || n.EndsWith("_sapling", StringComparison.Ordinal) || n == "sapling" || n.EndsWith("_tulip", StringComparison.Ordinal)
+                || n.EndsWith("_mushroom", StringComparison.Ordinal) || (n.EndsWith("_coral", StringComparison.Ordinal) && !n.EndsWith("_block", StringComparison.Ordinal))
+                || n.EndsWith("_coral_fan", StringComparison.Ordinal) || n.EndsWith("_roots", StringComparison.Ordinal) && n != "mangrove_roots" && n != "muddy_mangrove_roots"
+                || n.EndsWith("_bud", StringComparison.Ordinal) || n.EndsWith("_vines", StringComparison.Ordinal) || n == "vine") return Shape.Cross;
+            if (post.Contains(n) || n.EndsWith("_fence", StringComparison.Ordinal) || n.EndsWith("_fence_gate", StringComparison.Ordinal) || n == "fence_gate"
+                || n.EndsWith("_pane", StringComparison.Ordinal) || (n.EndsWith("_wall", StringComparison.Ordinal) && !n.Contains("sign") && !n.Contains("banner") && !n.Contains("torch") && !n.Contains("fan"))
+                || n.EndsWith("_chain", StringComparison.Ordinal)) return Shape.Post;
+            if (torch.Contains(n) || n.EndsWith("_torch", StringComparison.Ordinal) || n.EndsWith("_lantern", StringComparison.Ordinal) || n.EndsWith("_candle", StringComparison.Ordinal)
+                || n.EndsWith("_wall_fan", StringComparison.Ordinal)) return Shape.Torch;
+            if (box.TryGetValue(n, out h)) { height = h; return Shape.Box; }
+            if (n.EndsWith("_door", StringComparison.Ordinal) || n == "door") return Shape.Box;
+            if (n.EndsWith("_bed", StringComparison.Ordinal)) { height = 9; return Shape.Box; }
+            if (n.EndsWith("_sign", StringComparison.Ordinal) || n.EndsWith("_banner", StringComparison.Ordinal)) { height = 16; return Shape.Box; }
+            if (n.EndsWith("_head", StringComparison.Ordinal) || n.EndsWith("_skull", StringComparison.Ordinal)) { height = 8; return Shape.Box; }
+            if (n.EndsWith("_campfire", StringComparison.Ordinal)) { height = 7; return Shape.Box; }
+            if (n.EndsWith("_cauldron", StringComparison.Ordinal) || n.EndsWith("_anvil", StringComparison.Ordinal) || n.EndsWith("_pot", StringComparison.Ordinal)) return Shape.Box;
+            if (n.EndsWith("_shelf", StringComparison.Ordinal) || n.EndsWith("copper_golem_statue", StringComparison.Ordinal)) return Shape.Box;
+            return Shape.Cube;
+        }
+
+        // Modern name -> (blocks.json key, variant) for packs that only know the legacy name.
+        internal static bool Alias(string n, out string legacy, out int variant)
+        {
+            legacy = null;
+            variant = 0;
+            if (n == "grass_block") { legacy = "grass"; return true; }
+            if (n == "short_grass") { legacy = "tallgrass"; return true; }
+            if (n == "dirt_path") { legacy = "grass_path"; return true; }
+            if (n == "lily_pad") { legacy = "waterlily"; return true; }
+            if (n == "sugar_cane") { legacy = "reeds"; return true; }
+            if (n == "cobweb") { legacy = "web"; return true; }
+            if (n == "terracotta") { legacy = "hardened_clay"; return true; }
+            if (n == "dead_bush") { legacy = "deadbush"; return true; }
+            if (n == "melon") { legacy = "melon_block"; return true; }
+            if (n == "magma_block") { legacy = "magma"; return true; }
+            string[] stones = { "stone", "granite", "polished_granite", "diorite", "polished_diorite", "andesite", "polished_andesite" };
+            int i = Array.IndexOf(stones, n);
+            if (i > 0) { legacy = "stone"; variant = i; return true; }
+            for (int d = 0; d < Dyes.Length; d++)
+            {
+                if (!n.StartsWith(Dyes[d] + "_", StringComparison.Ordinal)) continue;
+                var rest = n.Substring(Dyes[d].Length + 1);
+                if (d == 8 && n.StartsWith("light_gray_", StringComparison.Ordinal)) rest = n.Substring(11);
+                var fam = rest == "terracotta" ? "stained_hardened_clay" : rest;
+                if (new[] { "wool", "carpet", "concrete", "concrete_powder", "stained_glass", "stained_glass_pane", "stained_hardened_clay", "shulker_box" }.Contains(fam))
+                { legacy = fam; variant = d; return true; }
+            }
+            for (int w = 0; w < Woods.Length; w++)
+            {
+                if (!n.StartsWith(Woods[w] + "_", StringComparison.Ordinal)) continue;
+                var rest = n.Substring(Woods[w].Length + 1);
+                if (w == 0 && n.StartsWith("dark_oak_", StringComparison.Ordinal)) continue;
+                if (rest == "planks") { legacy = "planks"; variant = w; return true; }
+                if (rest == "log") { legacy = w < 4 ? "log" : "log2"; variant = w < 4 ? w : w - 4; return true; }
+                if (rest == "leaves") { legacy = w < 4 ? "leaves" : "leaves2"; variant = w < 4 ? w : w - 4; return true; }
+                if (rest == "sapling") { legacy = "sapling"; variant = w; return true; }
+            }
+            return false;
+        }
+
+        // Variant index of an array texture from the legacy states (or the growth stage); 0 if none applies.
+        internal static int Variant(BlockState b)
+        {
+            foreach (var kv in variantStates)
+            {
+                var v = State(b, kv.Key);
+                if (v == null) continue;
+                int i = Array.IndexOf(kv.Value, v);
+                if (i >= 0) return i;
+            }
+            int g = IntState(b, "growth", -1);
+            if (g < 0) g = IntState(b, "age", -1);
+            return Math.Max(0, g);
+        }
+
+        // Horizontal direction the block faces: 0 south, 1 west, 2 north, 3 east; -1 if it has none.
+        internal static int Facing(BlockState b)
+        {
+            var c = State(b, "minecraft:cardinal_direction") ?? State(b, "minecraft:facing_direction");
+            if (c != null)
+            {
+                int i = Array.IndexOf(new[] { "south", "west", "north", "east" }, c);
+                if (i >= 0) return i;
+            }
+            int f = IntState(b, "facing_direction", -1);
+            if (f >= 2 && f <= 5) return new[] { 2, 0, 1, 3 }[f - 2];   // 2 north, 3 south, 4 west, 5 east
+            int d = IntState(b, "direction", -1);
+            if (d >= 0 && d <= 3) return d;                             // 0 south, 1 west, 2 north, 3 east
+            return -1;
+        }
+
+        // Stairs: weirdo_direction 0 east, 1 west, 2 south, 3 north (the high side).
+        internal static int StairsDirection(BlockState b)
+        {
+            int w = IntState(b, "weirdo_direction", 0);
+            return new[] { 3, 1, 0, 2 }[Math.Max(0, Math.Min(3, w))];
+        }
+
+        BlockModel Build(BlockState b)
+        {
+            var m = new BlockModel();
+            var n = b.Name;
+            int height;
+            m.Shape = ShapeOf(n, b, out height);
+            if (height != 16) m.SetHeight(height);
+            if (m.Shape == Shape.Box && height == 16) m.SetHeight(box.ContainsKey(n) ? box[n] : 16);
+            uint colour;
+            bool known;
+            int kind = MinimapColors.Classify(b, out colour, out known);
+            if (colour == 0) colour = m.Shape == Shape.Cross ? 0xFF5E9D34u : MinimapColors.HashColour(n);
+            m.Colour = colour;
+            if (m.Shape == Shape.Invisible) { m.Layer = Layer.Invisible; m.Known = true; return m; }
+            bool lava = n == "lava" || n == "flowing_lava";
+            if (emissive.Contains(n) || n.EndsWith("froglight", StringComparison.Ordinal)) m.Flags |= BlockModel.FlagEmissive;
+            if (m.Shape == Shape.Liquid) m.Layer = lava ? Layer.Opaque : Layer.Translucent;
+            else if (m.Shape != Shape.Cube) m.Layer = Layer.Cutout;
+            else if (translucentCubes.Contains(n) || n.EndsWith("_stained_glass", StringComparison.Ordinal)) m.Layer = Layer.Translucent;
+            else if (n.Contains("leaves") || n.Contains("glass") || n == "mob_spawner" || n == "trial_spawner" || n == "vault" || n == "barrier") m.Layer = Layer.Cutout;
+            else m.Layer = Layer.Opaque;
+            // Textures.
+            int variant = Variant(b);
+            string[] faces = null;
+            if (atlas != null)
+            {
+                string legacy;
+                int aliasVariant;
+                if (!atlas.Blocks.TryGetValue(n, out faces) && Alias(n, out legacy, out aliasVariant) && atlas.Blocks.TryGetValue(legacy, out faces)) variant = aliasVariant;
+            }
+            m.Known = atlas == null || faces != null;
+            if (faces != null)
+            {
+                var slots = new int[6];
+                for (int f = 0; f < 6; f++)
+                {
+                    slots[f] = -1;
+                    int[] ids;
+                    if (faces[f] != null && atlas.Keys.TryGetValue(faces[f], out ids) && ids.Length > 0) slots[f] = ids[variant < ids.Length ? variant : 0];
+                    if (slots[f] < 0 && faces[f] != null && atlas.Keys.TryGetValue(faces[f], out ids) && ids.Length > 0) slots[f] = ids[0];
+                }
+                if (m.Shape == Shape.Cross)
+                {
+                    // Plants: one picture; two-block plants use the top or bottom texture of blocks.json.
+                    var up = State(b, "upper_block_bit");
+                    int s = up == "1" ? slots[0] : up == "0" ? slots[1] : slots[2];
+                    if (s < 0) s = slots.FirstOrDefault(x => x >= 0);
+                    for (int f = 0; f < 6; f++) slots[f] = s;
+                }
+                var axis = State(b, "pillar_axis");
+                if (axis == "x")
+                {
+                    m.Rot |= 1 << 2;
+                    slots = new[] { slots[2], slots[2], slots[2], slots[3], slots[0], slots[1] };
+                }
+                else if (axis == "z")
+                {
+                    m.Rot |= 2 << 2;
+                    slots = new[] { slots[4], slots[5], slots[0], slots[1], slots[4], slots[5] };
+                }
+                int facing = m.Shape == Shape.Stairs ? -1 : Facing(b);
+                if (facing > 0)
+                {
+                    // Sides in the order south, west, north, east; blocks.json's south goes to the facing side.
+                    int[] order = { 3, 5, 2, 4 };
+                    var rotated = (int[])slots.Clone();
+                    for (int i = 0; i < 4; i++) rotated[order[(i + facing) % 4]] = slots[order[i]];
+                    slots = rotated;
+                }
+                if (facing >= 0) m.Rot |= (byte)facing;
+                for (int f = 0; f < 6; f++) m.Tex[f] = slots[f] >= 0 && slots[f] < atlas.Count ? (ushort)slots[f] : BlockModel.NoTexture;
+                // The pack's alpha decides for full cubes: a cutout or translucent texture makes the cube see-through.
+                if (m.Shape == Shape.Cube && m.Layer == Layer.Opaque)
+                    foreach (var t in m.Tex)
+                    {
+                        if (t == BlockModel.NoTexture) continue;
+                        if (atlas.Alpha[t] == 't') m.Layer = Layer.Translucent;
+                        else if (atlas.Alpha[t] == 'c' && m.Layer == Layer.Opaque) m.Layer = Layer.Cutout;
+                    }
+            }
+            else if (atlas != null)
+            {
+                int c;
+                Unknown.TryGetValue(n, out c);
+                Unknown[n] = c + 1;
+            }
+            if (m.Shape == Shape.Stairs)
+            {
+                m.Rot = (byte)((m.Rot & ~3) | StairsDirection(b));
+                if (State(b, "upside_down_bit") == "1") m.Flags |= BlockModel.FlagUpsideDown;
+            }
+            else if (m.Shape != Shape.Cube && Facing(b) >= 0) m.Rot = (byte)((m.Rot & ~3) | Facing(b));
+            if (m.Shape == Shape.Cube && m.Layer == Layer.Opaque) m.Flags |= BlockModel.FlagOccludes;
+            return m;
+        }
+    }
+
     // ServerPanel.exe --world3d-atlas --pack <path> --out <app\world3d>: builds the atlas (one builder at a time) and records the
     // result in <out>\atlas-run.txt (time, pack, result ok | error, key, name, version, count, unresolved, reused, ms, error).
     static class World3DTool

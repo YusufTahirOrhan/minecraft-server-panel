@@ -45,7 +45,7 @@ if ($LASTEXITCODE -ne 0) { throw 'minimap probe compile failed' }
 & (Join-Path $w 'ProbeMinimap.exe') (Join-Path $w 'minimap-work')
 $third = $LASTEXITCODE
 # 3D view (app\src\World3D.cs with Minimap.cs): synthetic packs and worlds only; writes only below world3d-work.
-& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeWorld3D.cs')
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeWorld3D.cs') (Join-Path $t 'ProbeWorld3DModels.cs')
 if ($LASTEXITCODE -ne 0) { throw 'world3d probe compile failed' }
 & (Join-Path $w 'ProbeWorld3D.exe') (Join-Path $w 'world3d-work')
 $fourth = $LASTEXITCODE
