@@ -39,6 +39,8 @@ static partial class ProbeWorld3D
         return a;
     }
 
+    static string BlockResolverAlias(string n) { string l; int v; return BlockResolver.Alias(n, out l, out v) ? l : null; }
+
     static string Tex(BlockModel m) { return string.Join(",", m.Tex.Select(t => t == BlockModel.NoTexture ? "-" : t.ToString())); }
 
     static void ResolverTests()
@@ -52,6 +54,8 @@ static partial class ProbeWorld3D
         Check(m.Shape == Shape.Cube && m.Layer == Layer.Opaque && (m.Flags & BlockModel.FlagOccludes) != 0 && Tex(m) == "1,1,1,1,1,1", "stone_type=granite: variant 1, opaque occluding cube");
         Check(Tex(R(S("polished_andesite"))) == "6,6,6,6,6,6", "alias polished_andesite -> stone variant 6");
         Check(Tex(R(S("grass_block"))) == "27,0,28,28,28,28", "alias grass_block -> grass (top, bottom, sides)");
+        Check(R(S("trip_wire")).Shape == Shape.Thin && R(S("trip_wire")).Height == 1 && R(S("iron_chain")).Shape == Shape.Post, "trip_wire thin, iron_chain post");
+        Check(BlockResolverAlias("trip_wire") == "tripWire" && BlockResolverAlias("iron_chain") == "chain" && BlockResolverAlias("sticky_piston_arm_collision") == "stickyPistonArmCollision", "aliases: trip_wire, iron_chain, piston arm collision");
         m = R(S("oak_log", "pillar_axis", "y"));
         Check(Tex(m) == "9,9,7,7,7,7" && ((m.Rot >> 2) & 3) == 0, "alias oak_log -> log, axis y: end on top and bottom");
         m = R(S("log", "old_log_type", "spruce", "pillar_axis", "x"));

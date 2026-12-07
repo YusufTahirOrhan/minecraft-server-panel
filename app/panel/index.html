@@ -78,6 +78,7 @@
         <option value="" data-i18n="map.playerChoose">Oyuncuya git…</option>
       </select>
       <button type="button" class="button secondary small" id="btnMapRefresh" data-i18n="map.refresh">Şimdi yenile</button>
+      <button type="button" class="button secondary small" id="btnMap3d" title="Haritanın ortasını (ya da seçili oyuncuyu) 3B göster" data-i18n="map.view3d" data-i18n-title="map.view3dTitle">Burada 3B</button>
       <span class="alt" id="mapUpdated"></span>
     </div>
     <div class="map-frame">
@@ -209,8 +210,9 @@
           </select>
         </label>
         <p class="note hidden" id="noteMinimap" data-local data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
-        <label class="full hidden" id="rowWorld3dPack" data-local><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:edrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
-        <p class="note hidden" id="noteWorld3dPack" data-local data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packsanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>
+        <label class="full hidden" id="rowWorld3dPack" data-local><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:\bedrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
+        <p class="note hidden" id="noteWorld3dAtlas" data-local role="status"></p>
+        <p class="note hidden" id="noteWorld3dPack" data-local data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>
@@ -471,6 +473,26 @@
   </form>
 </dialog>
 
+<dialog id="world3dDialog" class="world3d-dialog" aria-labelledby="world3dTitle">
+  <div class="world3d-head">
+    <h2 id="world3dTitle" data-i18n="world3d.title">3B dünya görünümü</h2>
+    <button type="button" class="button secondary small" id="btnWorld3dClose" data-i18n="world3d.close">Kapat</button>
+  </div>
+  <canvas class="world3d-canvas" id="world3dCanvas" tabindex="0" role="img" aria-label="Dünyanın 3B görünümü" data-i18n-aria-label="world3d.canvasLabel"></canvas>
+  <div class="button-line world3d-tools">
+    <button type="button" class="button secondary small" id="btnWorld3dLeft" title="Sola döndür" aria-label="Sola döndür" data-i18n-title="world3d.rotateLeft" data-i18n-aria-label="world3d.rotateLeft">⟲</button>
+    <button type="button" class="button secondary small" id="btnWorld3dRight" title="Sağa döndür" aria-label="Sağa döndür" data-i18n-title="world3d.rotateRight" data-i18n-aria-label="world3d.rotateRight">⟳</button>
+    <label class="world3d-cut"><span data-i18n="world3d.height">Kesit</span>
+      <input type="range" id="world3dCut" min="-64" max="320" step="1" value="320">
+      <span class="mono" id="world3dCutValue"></span></label>
+  </div>
+  <p class="note" id="world3dStatus" role="status"></p>
+  <p class="note" id="world3dNote"></p>
+  <p class="note" data-i18n="world3d.help">Sürükleyerek kaydırın; Shift ya da sağ tuşla sürükleyerek döndürün; tekerlek ya da iki parmakla yakınlaştırın. Kesit kaydırıcısı yeraltını gösterir.</p>
+  <p class="note small-print" data-i18n="world3d.disclaimer">Resmî bir Minecraft ürünü değildir. Mojang veya Microsoft tarafından onaylanmamıştır ve onlarla ilişkili değildir.</p>
+</dialog>
+
+<script src="/world3d.js"></script>
 <script src="/panel.js"></script>
 </body>
 </html>

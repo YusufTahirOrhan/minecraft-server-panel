@@ -1,5 +1,5 @@
 // HTTP probe for the language and power plan settings (v3 port of i18n\csharp\Prob.cs): loads a compiled copy of the panel
-// from a fake install (k1pp), makes it listen on a random 127.0.0.x:port (never 19150) and sends requests. Writes only to this folder.
+// from a fake install (k1\app), makes it listen on a random 127.0.0.x:port (never 19150) and sends requests. Writes only to this folder.
 using System;
 using System.Collections.Generic;
 using System.IO;

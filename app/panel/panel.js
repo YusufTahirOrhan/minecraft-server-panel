@@ -175,6 +175,32 @@
       'map.noWorld': 'Seçili dünya bulunamadı.',
       'map.locked': 'Bu sunucu sürümü kayıt sırasında dünya dosyalarını kilitli tutuyor; harita yalnızca sunucu kapalıyken yenilenir.',
       'map.error': 'Son yenileme yapılamadı: {error}',
+      'map.view3d': 'Burada 3B',
+      'map.view3dTitle': 'Haritanın ortasını (ya da seçili oyuncuyu) 3B göster',
+      'player.view3d': '3B',
+      'player.view3dTitle': '{name} oyuncusunun çevresini 3B göster',
+      'world3d.title': '3B dünya görünümü',
+      'world3d.close': 'Kapat',
+      'world3d.canvasLabel': 'Dünyanın 3B görünümü',
+      'world3d.rotateLeft': 'Sola döndür',
+      'world3d.rotateRight': 'Sağa döndür',
+      'world3d.height': 'Kesit',
+      'world3d.surface': 'Yüzey',
+      'world3d.underground': 'Yeraltı: Y = {y}',
+      'world3d.loading': 'Yükleniyor… {done}/{total}',
+      'world3d.stats': '{sections} bölüm · {faces} yüz',
+      'world3d.tooMany': 'çok ayrıntılı; uzaklaşınca yavaşlayabilir',
+      'world3d.error': 'Bir bölüm yüklenemedi ({status}).',
+      'world3d.noWebgl': 'Bu tarayıcı WebGL2 desteklemiyor; 3B görünüm açılamıyor. 2B harita kullanılabilir.',
+      'world3d.lost': 'Grafik bağlamı kayboldu; yeniden kuruluyor…',
+      'world3d.fresh': 'Veriler son harita yenilemesi kadar güncel.',
+      'world3d.flat': 'Doku paketi seçilmediği için bloklar düz renklerle çiziliyor (Yönetim > 3B görünüm için doku paketi).',
+      'world3d.building': 'Doku atlası hazırlanıyor; şimdilik düz renkler.',
+      'world3d.help': 'Sürükleyerek kaydırın; Shift ya da sağ tuşla sürükleyerek döndürün; tekerlek ya da iki parmakla yakınlaştırın. Kesit kaydırıcısı yeraltını gösterir.',
+      'world3d.disclaimer': 'Resmî bir Minecraft ürünü değildir. Mojang veya Microsoft tarafından onaylanmamıştır ve onlarla ilişkili değildir.',
+      'management.world3dAtlas': 'Doku atlası hazır: {name} {version} ({count} doku).',
+      'management.world3dAtlasBuilding': 'Doku atlası hazırlanıyor…',
+      'management.world3dAtlasError': 'Doku atlası hazırlanamadı: {error}',
       'player.onlineFor': 'bağlanalı {duration}',
       'player.connectedShort': 'bağlı',
       'player.emptyNobody': 'Şu an kimse bağlı değil.',
@@ -779,6 +805,32 @@
       'map.noWorld': 'The selected world was not found.',
       'map.locked': 'This server version keeps the world files locked while saving; the map refreshes only while the server is stopped.',
       'map.error': 'The last refresh failed: {error}',
+      'map.view3d': '3D here',
+      'map.view3dTitle': 'Show the map centre (or the chosen player) in 3D',
+      'player.view3d': '3D',
+      'player.view3dTitle': 'Show the area around {name} in 3D',
+      'world3d.title': '3D world view',
+      'world3d.close': 'Close',
+      'world3d.canvasLabel': '3D view of the world',
+      'world3d.rotateLeft': 'Rotate left',
+      'world3d.rotateRight': 'Rotate right',
+      'world3d.height': 'Cut',
+      'world3d.surface': 'Surface',
+      'world3d.underground': 'Underground: Y = {y}',
+      'world3d.loading': 'Loading… {done}/{total}',
+      'world3d.stats': '{sections} sections · {faces} faces',
+      'world3d.tooMany': 'very detailed; may be slow when zoomed out',
+      'world3d.error': 'A section could not be loaded ({status}).',
+      'world3d.noWebgl': 'This browser does not support WebGL2; the 3D view cannot open. The 2D map still works.',
+      'world3d.lost': 'The graphics context was lost; rebuilding…',
+      'world3d.fresh': 'The data is as fresh as the last map refresh.',
+      'world3d.flat': 'No texture pack is chosen, so blocks are drawn in flat colours (Management > Texture pack for the 3D view).',
+      'world3d.building': 'The texture atlas is being prepared; flat colours for now.',
+      'world3d.help': 'Drag to move; drag with Shift or the right button to rotate; zoom with the wheel or two fingers. The cut slider shows what is underground.',
+      'world3d.disclaimer': 'NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.',
+      'management.world3dAtlas': 'Texture atlas ready: {name} {version} ({count} textures).',
+      'management.world3dAtlasBuilding': 'Preparing the texture atlas…',
+      'management.world3dAtlasError': 'The texture atlas could not be prepared: {error}',
       'player.onlineFor': 'online for {duration}',
       'player.connectedShort': 'online',
       'player.emptyNobody': 'Nobody is online right now.',
@@ -1867,9 +1919,16 @@
         k(t('player.heal'), () => heal(name), t('player.healTitle'))),
       el('div', { class: 'button-line' }, el('span', { class: 'operation-label' }, t('player.permission')), s.permission));
     s.detail = el('details', { class: 'operation' }, el('summary', null, t('player.actions')), s.operation);
+    s.view3d = el('button', {
+      type: 'button',
+      class: 'button secondary small view3d hidden',
+      title: t('player.view3dTitle', { name }),
+      'aria-label': t('player.view3dTitle', { name }),
+      onclick: () => open3d(onlinePlayer(name))
+    }, t('player.view3d'));
     s.li = el('li', null,
       avatar(name, false),
-      el('div', { class: 'body' }, el('div', { class: 'name' }, name, ' ', s.badge), el('div', { class: 'alt' }, s.duration), s.position,
+      el('div', { class: 'body' }, el('div', { class: 'name' }, name, ' ', s.badge), el('div', { class: 'alt' }, s.duration), el('div', { class: 'position-line' }, s.position, s.view3d),
         s.detail),
       s.at);
     return s;
@@ -1985,6 +2044,7 @@
       const g = date(o.login);
       s.duration.textContent = g ? t('player.onlineFor', { duration: duration((Date.now() - g.getTime()) / 60000) }) : t('player.connectedShort');
       writePosition(s.position, o.position);
+      s.view3d.classList.toggle('hidden', !(mapOn() && window.World3D && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
       showPermission(s, o);
       s.at.disabled = d.status !== 'running';
       s.operation.disabled = d.status !== 'running';
@@ -2030,6 +2090,18 @@
     if (!lines.length) {
       ul.append(el('li', { class: 'empty' }, state.history.length ? t('player.everyoneConnected') : t('player.nobodyYet')));
     }
+  }
+
+  // 3D view (world3d.js) at a point of the Overworld; the player's position or the map centre.
+  function onlinePlayer(name) {
+    const d = connected() ? state.status : null;
+    return (d ? array(d.players) : []).find((o) => o && o.name === name) || null;
+  }
+
+  function open3d(p) {
+    if (!window.World3D) return;
+    if (p && p.position) World3D.open({ x: Number(p.position.x), y: Number(p.position.y), z: Number(p.position.z), t });
+    else World3D.open({ x: map.cx, z: map.cz, t });
   }
 
   async function kickPlayer(name) {
@@ -3619,7 +3691,22 @@
     const a = state.management && state.management.values;
     if (settingExists(a, 'Language') && !state.busy.has('language')) languageChanged(a.Language);
     renderManagement(false);
+    if (state.local && settingExists(a, 'world3dPackPath')) await world3dAtlasNote();
   }, () => 60000);
+
+  // Settings: state of the texture atlas of the chosen pack (GET /api/world3d), only on the server computer.
+  async function world3dAtlasNote() {
+    let w = null;
+    try { w = await apiGet('/api/world3d'); } catch (e) { /* shown again on the next round */ }
+    let text = null;
+    if (w && w.packSet) {
+      if (w.atlas) text = t('management.world3dAtlas', { name: String(w.atlas.name || ''), version: String(w.atlas.version || ''), count: Number(w.atlas.count) || 0 });
+      else if (w.building) text = t('management.world3dAtlasBuilding');
+      else if (w.error) text = t('management.world3dAtlasError', { error: String(w.error) });
+    }
+    $('noteWorld3dAtlas').classList.toggle('hidden', !text);
+    $('noteWorld3dAtlas').textContent = text || '';
+  }
 
   // Skipped while a list operation runs; the operation re-reads the list itself when done.
   const allowlistTask = task(async () => {
@@ -4599,6 +4686,10 @@
     else window.addEventListener('resize', () => mapDraw());
     $('btnMapZoomIn').addEventListener('click', () => mapZoom(2));
     $('btnMapZoomOut').addEventListener('click', () => mapZoom(0.5));
+    $('btnMap3d').addEventListener('click', () => {
+      const p = $('mapPlayer').value ? mapPlayerList().find((o) => o.name === $('mapPlayer').value) : null;
+      open3d(p);
+    });
     $('mapPlayer').addEventListener('change', () => {
       if ($('mapPlayer').value && map.scale < 1) map.scale = 1;
       mapPlayers();

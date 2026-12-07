@@ -19,7 +19,8 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
   - status, the address phones use to connect, CPU and memory usage
   - connected players and players who joined before, player positions
-  - **world map** (optional, off by default): a top-down view of the world with the players online
+  - **world map** (optional, off by default): a top-down view of the world with the players online, and a
+    **3D view** of any part of it (textured only with your own copy of the game's resource pack)
   - quick commands (time, weather, difficulty, heal everyone) and game rules
   - per-player actions: teleport, game mode, heal, make operator
   - **Allowlist**: optionally only players on the list can join
@@ -277,13 +278,38 @@ follow. The dots are the players online (with the direction they face). Only the
   the game is not affected. The pause happens at most once a minute and never while the server is starting,
   stopping or making a backup. If your server version keeps the world files locked during that pause, the panel
   says so and the map refreshes only while the server is stopped.
-- **Disk space:** the copy of the world and the map pictures are kept in pp\minimap and take roughly as much
+- **Disk space:** the copy of the world and the map pictures are kept in app\minimap and take roughly as much
   space as the world itself. The folder is not part of the backups; it is rebuilt when missing and removed when
   the app is uninstalled.
 - A refresh is skipped while nobody has played and the world files are unchanged. Only the parts of the world
   written since the last refresh are read, and on a world that takes long to draw the interval is stretched to five
   times the last drawing time.
 - The map only reads the world; it never changes it.
+
+### 3D view (optional)
+
+> **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
+
+With the world map on, **3D here** on the map card (or **3D** next to a player in the Overworld) opens a 3D view
+of the area around the map's centre or that player: about 256 x 256 blocks on a computer, 192 x 192 on a phone.
+Drag to move, drag with Shift or the right mouse button to rotate (or use the rotate buttons), zoom with the wheel
+or two fingers. The **Cut** slider cuts the world at a height so that caves and tunnels below it can be seen;
+all the way to the right is the surface.
+
+- It reads the same copy of the world as the map, so it is **as fresh as the last map refresh**; opening it never
+  pauses the server's saving and never changes the world.
+- It needs a browser with WebGL2 (current Chrome, Edge, Firefox, Safari). Without it the 2D map still works.
+- **Textures come only from your own copy of the game's resource pack.** The panel contains no Minecraft textures
+  and downloads none. In **Management**, on the server computer, you can set **Texture pack for the 3D view** to
+  a folder or a .zip of the official Bedrock vanilla resource pack that you already have on this computer (for
+  example the `resource_packs\vanilla` folder of an installed game, or Mojang's `bedrock-samples` download). The
+  panel then prepares a texture atlas from it once, in app\world3d on this computer, and shows it only in your own
+  panel (on this computer and on phones you signed in). Without a pack the blocks are drawn in flat map colours.
+  The atlas is never part of a release, a backup or anything the panel sends elsewhere.
+- Drawn: full blocks, slabs, stairs, plants, water and lava, snow layers, carpets, rails, fences and walls as
+  posts, torches, lanterns, doors, chests and beds as simple boxes. Not drawn (yet): mobs and players, signs'
+  text, connected fences, redstone wire, biome colours, animation, the Nether and the End.
+- app\world3d is removed when the app is uninstalled.
 
 ## Importing and exporting worlds (.mcworld)
 

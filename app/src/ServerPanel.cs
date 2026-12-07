@@ -1943,7 +1943,7 @@ namespace ServerPanel
 
         // What a phone (remote device) may request without a session: the files needed to show the sign-in page and the sign-in endpoints.
         static readonly string[] RemoteAllowedPaths = {
-            "/", "/panel.css", "/panel.js", "/favicon.svg", "/favicon.ico", "/manifest.webmanifest",
+            "/", "/panel.css", "/panel.js", "/world3d.js", "/favicon.svg", "/favicon.ico", "/manifest.webmanifest",
             "/icon-180.png", "/icon-192.png", "/icon-512.png", "/api/session"
         };
 
@@ -1993,6 +1993,7 @@ namespace ServerPanel
                     case "/": return FileResponse("index.html", "text/html; charset=utf-8");
                     case "/panel.css": return FileResponse("panel.css", "text/css; charset=utf-8");
                     case "/panel.js": return FileResponse("panel.js", "application/javascript; charset=utf-8");
+                    case "/world3d.js": return FileResponse("world3d.js", "application/javascript; charset=utf-8");
                     case "/world3d-mesh.js": return FileResponse("world3d-mesh.js", "application/javascript; charset=utf-8");
                     case "/world3d-worker.js": return FileResponse("world3d-worker.js", "application/javascript; charset=utf-8");
                     case "/favicon.svg": return FileResponse("favicon.svg", "image/svg+xml");

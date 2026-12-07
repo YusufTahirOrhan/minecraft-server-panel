@@ -19,7 +19,8 @@ bir panelden yönetilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
   - durum, telefonlar için bağlanma adresi, işlemci ve bellek kullanımı
   - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
-  - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular
+  - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular, ayrıca
+    herhangi bir bölgesinin **3B görünümü** (dokular yalnızca oyunun kaynak paketinin kendi kopyanızdan)
   - hızlı komutlar (zaman, hava, zorluk, herkesi iyileştir) ve oyun kuralları
   - oyuncuya özel işlemler: ışınla, oyun modu, iyileştir, yönetici yap
   - **izinli oyuncular** listesi: istenirse yalnızca listedekiler girebilir
@@ -267,12 +268,40 @@ birlikte). Şimdilik yalnızca Üst Dünya çizilir.
   etkilenmez. Bu duraklatma en fazla dakikada bir yapılır; sunucu açılırken, kapanırken ya da yedek alırken hiç
   yapılmaz. Sunucu sürümünüz bu sırada dünya dosyalarını kilitli tutuyorsa panel bunu yazar ve harita yalnızca
   sunucu kapalıyken yenilenir.
-- **Disk alanı:** dünyanın kopyası ve harita resimleri pp\minimap klasöründe tutulur ve aşağı yukarı dünyanın
+- **Disk alanı:** dünyanın kopyası ve harita resimleri app\minimap klasöründe tutulur ve aşağı yukarı dünyanın
   kendisi kadar yer kaplar. Bu klasör yedeklere girmez; silinirse yeniden oluşturulur, uygulama kaldırılınca
   silinir.
 - Kimse oynamadıysa ve dünya dosyaları değişmediyse yenileme yapılmaz. Yalnızca son yenilemeden beri yazılan
   bölümler okunur; çizimi uzun süren bir dünyada aralık, son çizim süresinin beş katına uzatılır.
 - Harita dünyayı yalnızca okur, hiçbir zaman değiştirmez.
+
+### 3B görünüm (isteğe bağlı)
+
+> **RESMÎ BİR MİNECRAFT ÜRÜNÜ DEĞİLDİR. MOJANG VEYA MICROSOFT TARAFINDAN ONAYLANMAMIŞTIR VE ONLARLA İLİŞKİLİ DEĞİLDİR.**
+> (NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.)
+
+Dünya haritası açıkken harita kartındaki **Burada 3B** düğmesi (ya da Üst Dünya'daki bir oyuncunun yanındaki
+**3B** düğmesi) haritanın ortasının ya da o oyuncunun çevresinin 3B görünümünü açar: bilgisayarda yaklaşık
+256 x 256, telefonda 192 x 192 blok. Sürükleyerek kaydırın, Shift ya da farenin sağ tuşuyla sürükleyerek (ya da
+döndürme düğmeleriyle) döndürün, tekerlek ya da iki parmakla yakınlaştırın. **Kesit** kaydırıcısı dünyayı bir
+yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir.
+
+- Haritayla aynı dünya kopyasını okur; yani **son harita yenilemesi kadar günceldir**. Açmak sunucunun kaydını
+  hiçbir zaman duraklatmaz ve dünyayı hiçbir zaman değiştirmez.
+- WebGL2 destekleyen bir tarayıcı gerekir (güncel Chrome, Edge, Firefox, Safari). Yoksa 2B harita yine çalışır.
+- **Dokular yalnızca oyunun kaynak paketinin sizin kendi kopyanızdan gelir.** Panel hiçbir Minecraft dokusu
+  içermez ve hiçbirini indirmez. **Yönetim** bölümünde, sunucu bilgisayarından, **3B görünüm için doku paketi**
+  ayarına resmî Bedrock vanilla kaynak paketinin bu bilgisayarda zaten bulunan bir klasörünü ya da .zip
+  dosyasını yazabilirsiniz (örneğin kurulu oyundaki `resource_packs\vanilla` klasörü ya da Mojang'ın
+  `bedrock-samples` indirmesi). Panel bundan bir kez, bu bilgisayarda app\world3d klasörüne bir doku atlası
+  hazırlar ve onu yalnızca kendi panelinizde gösterir (bu bilgisayarda ve giriş yaptığınız telefonlarda). Paket
+  seçilmezse bloklar haritanın düz renkleriyle çizilir. Atlas hiçbir sürüme, yedeğe ya da panelin başka bir yere
+  gönderdiği hiçbir şeye girmez.
+- Çizilenler: tam bloklar, basamaklar, merdivenler, bitkiler, su ve lav, kar katmanları, halılar, raylar, direk
+  olarak çitler ve duvarlar, meşaleler, fenerler; kapılar, sandıklar ve yataklar basit kutular olarak. (Henüz)
+  çizilmeyenler: yaratıklar ve oyuncular, tabela yazıları, birbirine bağlanan çitler, kızıltaş tozu, biyom renkleri,
+  animasyon, Nether ve End.
+- app\world3d klasörü uygulama kaldırılınca silinir.
 
 ## Dünya içe ve dışa aktarma (.mcworld)
 

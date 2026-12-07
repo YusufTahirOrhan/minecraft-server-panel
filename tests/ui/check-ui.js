@@ -85,6 +85,10 @@ for (const f of w3) {
   for (const m of code.matchAll(/new\s+Worker\(([^),]*)/g)) if (m[1].trim() !== "'/world3d-worker.js'") fail(f + ': Worker ' + m[1]);
   for (const m of code.matchAll(/fetch\(\s*([^,)]*)/g)) if (!/^'\/api\/world3d/.test(m[1].trim())) fail(f + ': fetch outside /api/world3d: ' + m[1]);
   if (/https?:\/\//.test(code)) fail(f + ': absolute URL');
+  if (f === 'world3d.js') {
+    for (const m of code.matchAll(/\$\('([^']+)'\)/g)) if (!count[m[1]]) fail(f + ': $() id not in HTML: ' + m[1]);
+    for (const m of code.matchAll(/\bt\('([^']+)'/g)) if (!(m[1] in TEXTS.tr)) fail(f + ': key not in dictionary: ' + m[1]);
+  }
 }
 console.log('3D view scripts checked');
 console.log(errors ? 'ERROR COUNT ' + errors : 'ALL CHECKS PASSED');

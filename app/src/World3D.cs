@@ -1094,6 +1094,10 @@ namespace MinecraftServerPanel.World3D
             legacy = null;
             variant = 0;
             if (n == "grass_block") { legacy = "grass"; return true; }
+            if (n == "trip_wire") { legacy = "tripWire"; return true; }
+            if (n == "iron_chain") { legacy = "chain"; return true; }
+            if (n == "piston_arm_collision") { legacy = "pistonArmCollision"; return true; }
+            if (n == "sticky_piston_arm_collision") { legacy = "stickyPistonArmCollision"; return true; }
             if (n == "short_grass") { legacy = "tallgrass"; return true; }
             if (n == "dirt_path") { legacy = "grass_path"; return true; }
             if (n == "lily_pad") { legacy = "waterlily"; return true; }
