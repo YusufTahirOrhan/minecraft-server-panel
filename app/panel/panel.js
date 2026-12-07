@@ -415,6 +415,27 @@
       'transfer.importNote': "Dünya her zaman yeni bir klasöre açılır; var olan dünyalar değiştirilmez. Dosya en fazla 1 GB olabilir. Bir dünyayı indirmek için listede Dışa aktar'a basın (yalnızca sunucu kapalıyken).",
       'transfer.tooLarge': 'Dosya çok büyük (en fazla 1 GB).',
       'transfer.chooseFile': 'Önce bir dosya seçin.',
+      'packs.title': 'Kaynak ve davranış paketleri',
+      'packs.world': 'Dünya',
+      'packs.upload': 'Paket yükle (.mcpack / .mcaddon)',
+      'packs.install': 'Kur',
+      'packs.uploadNote': 'Paket denetlenir, sunucunun paket klasörüne yeni bir klasörle kurulur ve seçili dünyada açılır. Bir .mcaddon birden çok paket içerebilir. Dosya en fazla 256 MB olabilir. Paketler yalnızca sunucu kapalıyken değiştirilebilir.',
+      'packs.note': 'Oyuncular sunucuya girerken açık kaynak paketlerini otomatik indirir. Davranış paketleri dünyada deneysel özellik gerektiriyorsa önce dünyada o özelliği açmanız gerekebilir.',
+      'packs.required': 'Sunucuda texturepack-required açık: kaynak paketlerini kabul etmeyen oyuncular giremez.',
+      'packs.stopFirst': 'Paketleri değiştirmek için önce sunucuyu kapatın.',
+      'packs.noWorld': '"{world}" dünyası henüz oluşturulmadı; paketleri sunucu bir kez açılıp kapandıktan sonra açabilirsiniz.',
+      'packs.type.resource': 'kaynak paketi',
+      'packs.type.behavior': 'davranış paketi',
+      'packs.on': 'açık',
+      'packs.turnOn': 'Aç',
+      'packs.turnOff': 'Kapat',
+      'packs.remove': 'Kaldır',
+      'packs.removeTitle': 'Paketi bütün dünyalarda kapatıp klasörünü sil',
+      'packs.removeQuestion': '"{name}" kaldırılsın mı?',
+      'packs.removeQuestionText': 'Paket önce bütün dünyalarda kapatılır, sonra panelin kurduğu klasörü silinir. Dünyalar silinmez.',
+      'packs.other': 'panel dışında eklenmiş (yalnızca bilgi)',
+      'packs.none': 'Panelden kurulmuş paket yok.',
+      'packs.tooLarge': 'Dosya çok büyük (en fazla 256 MB).',
 
       'version.title': 'Sürüm',
       'version.check': 'Şimdi kontrol et',
@@ -968,6 +989,27 @@
       'transfer.importNote': 'The world always goes into a new folder; existing worlds are never changed. The file can be at most 1 GB. To download a world, press Export in the list (only while the server is stopped).',
       'transfer.tooLarge': 'The file is too large (at most 1 GB).',
       'transfer.chooseFile': 'Choose a file first.',
+      'packs.title': 'Resource and behavior packs',
+      'packs.world': 'World',
+      'packs.upload': 'Upload a pack (.mcpack / .mcaddon)',
+      'packs.install': 'Install',
+      'packs.uploadNote': "The pack is checked, installed into a new folder in the server's pack folder and turned on for the selected world. An .mcaddon can hold several packs. The file can be at most 256 MB. Packs can only be changed while the server is stopped.",
+      'packs.note': 'Players download the resource packs that are on automatically when they join. If a behavior pack needs experimental features, you may have to turn those on in the world first.',
+      'packs.required': "texturepack-required is on: players who don't accept the resource packs can't join.",
+      'packs.stopFirst': 'Stop the server before changing packs.',
+      'packs.noWorld': 'The world "{world}" has not been created yet; you can turn packs on after the server has started once.',
+      'packs.type.resource': 'resource pack',
+      'packs.type.behavior': 'behavior pack',
+      'packs.on': 'on',
+      'packs.turnOn': 'Turn on',
+      'packs.turnOff': 'Turn off',
+      'packs.remove': 'Remove',
+      'packs.removeTitle': 'Turn the pack off in every world and delete its folder',
+      'packs.removeQuestion': 'Remove "{name}"?',
+      'packs.removeQuestionText': 'The pack is first turned off in every world, then the folder the panel installed is deleted. No world is deleted.',
+      'packs.other': 'added outside the panel (read-only)',
+      'packs.none': 'No packs installed from the panel.',
+      'packs.tooLarge': 'The file is too large (at most 256 MB).',
 
       'version.title': 'Version',
       'version.check': 'Check now',
@@ -2663,6 +2705,98 @@
     if (activate.disabled) activate.checked = false;
   }
 
+  // ------------------------------------------------------------ Packs (.mcpack / .mcaddon)
+
+  const PACK_UPLOAD_LIMIT = 256 * 1024 * 1024;   // ServerPanel.cs PackUploadLimit
+
+  function renderPacks() {
+    const p = state.packs;
+    const select = $('packsWorld');
+    const worlds = array(state.worlds && state.worlds.worlds).map((x) => x.folder);
+    const current = p ? p.world : null;
+    const selectSignature = JSON.stringify([worlds, current]);
+    if (select.dataset.signature !== selectSignature) {
+      select.dataset.signature = selectSignature;
+      select.textContent = '';
+      for (const w of worlds) select.append(el('option', { value: w }, w));
+      if (current && !worlds.includes(current)) select.append(el('option', { value: current }, current));
+      if (current) select.value = current;
+    }
+    const off = serverOff() && !!(p && p.off);
+    const busy = state.busy.has('transfer');
+    const form = $('formPack');
+    form.querySelector('button').disabled = !off || busy;
+    form.querySelector('button').textContent = state.busy.has('packUpload') ? t('transfer.importing') : t('packs.install');
+    const info = $('packsInfo');
+    const text = !connected() ? t('world.waitingForConnection')
+      : !off ? t('packs.stopFirst')
+      : p && !p.worldExists ? t('packs.noWorld', { world: String(p.world || '') })
+      : '';
+    info.textContent = text;
+    info.classList.toggle('hidden', !text);
+    $('packsRequired').classList.toggle('hidden', !(p && p.texturepackRequired));
+    if (!p) return;
+    const ul = $('packList');
+    const signature = JSON.stringify([p, off, busy]);
+    if (ul.dataset.signature === signature) return;
+    ul.dataset.signature = signature;
+    renderKeepingFocus([ul], () => {
+      ul.textContent = '';
+      for (const x of array(p.packs)) {
+        const type = t(x.type === 'behavior' ? 'packs.type.behavior' : 'packs.type.resource');
+        ul.append(el('li', null,
+          el('div', { class: 'body' },
+            el('div', { class: 'name' }, String(x.name), ' ', x.enabled ? el('span', { class: 'label on' }, t('packs.on')) : null),
+            el('div', { class: 'alt' }, [type, 'v' + x.version, x.folder].join(' · '))),
+          el('span', { class: 'button-line' },
+            el('button', {
+              type: 'button',
+              class: 'button secondary small',
+              disabled: !off || busy || !p.worldExists,
+              title: off ? null : t('packs.stopFirst'),
+              'data-key': 'toggle:' + x.uuid,
+              onclick: () => togglePack(x)
+            }, x.enabled ? t('packs.turnOff') : t('packs.turnOn')),
+            el('button', {
+              type: 'button',
+              class: 'button secondary small',
+              disabled: !off || busy,
+              title: off ? t('packs.removeTitle') : t('packs.stopFirst'),
+              'data-key': 'remove:' + x.uuid,
+              onclick: () => removePack(x)
+            }, t('packs.remove')))));
+      }
+      for (const x of array(p.others)) {
+        ul.append(el('li', null,
+          el('div', { class: 'body' },
+            el('div', { class: 'name' }, String(x.uuid)),
+            el('div', { class: 'alt' }, [t(x.type === 'behavior' ? 'packs.type.behavior' : 'packs.type.resource'), t('packs.other')].join(' · ')))));
+      }
+      if (!ul.childElementCount) ul.append(el('li', { class: 'empty' }, t('packs.none')));
+    });
+  }
+
+  async function packOperation(fn) {
+    state.busy.add('transfer');
+    renderPacks();
+    renderWorld();
+    try {
+      return await fn();
+    } finally {
+      state.busy.delete('transfer');
+      packTask.now();
+      renderWorld();
+    }
+  }
+
+  const togglePack = (x) => packOperation(() => action('/api/packs/enable', { uuid: x.uuid, world: state.packs.world, enabled: !x.enabled }));
+
+  async function removePack(x) {
+    const yes = await ask(t('packs.removeQuestion', { name: String(x.name) }), t('packs.removeQuestionText'), t('packs.remove'), true);
+    if (!yes) return;
+    await packOperation(() => action('/api/packs/remove', { uuid: x.uuid }));
+  }
+
   // ------------------------------------------------------------ Version
 
   function renderVersion() {
@@ -3272,6 +3406,7 @@
     if (changed) {
       playerTask.now();
       worldTask.now();
+      packTask.now();
       backupTask.now();
       versionTask.now();
       logTask.now();
@@ -3330,7 +3465,15 @@
     if (document.hidden && state.worlds) return;
     state.worlds = await apiGet('/api/worlds');
     renderWorld();
+    renderPacks();
   }, () => 30000);
+
+  const packTask = task(async () => {
+    if (document.hidden && state.packs) return;
+    const world = state.packWorld ? '?world=' + encodeURIComponent(state.packWorld) : '';
+    state.packs = await apiGet('/api/packs' + world);
+    renderPacks();
+  }, () => 60000);
 
   const versionTask = task(async () => {
     if (document.hidden && state.version && !updateRunning()) return;
@@ -3554,6 +3697,43 @@
       renderWorld();
       worldTask.now();
       statusTask.now();
+    }
+  });
+
+  $('packsWorld').addEventListener('change', (e) => {
+    state.packWorld = e.currentTarget.value;
+    packTask.now();
+  });
+
+  $('formPack').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const file = f.elements.namedItem('file').files[0];
+    if (!file) {
+      report(t('transfer.chooseFile'), true);
+      return;
+    }
+    if (file.size > PACK_UPLOAD_LIMIT) {
+      report(t('packs.tooLarge'), true);
+      return;
+    }
+    state.busy.add('packUpload');
+    try {
+      await packOperation(async () => {
+        try {
+          const s = await uploadFile('/api/packs/upload?file=' + encodeURIComponent(file.name), file);
+          report(s.message, !s.done);
+          if (s.done) {
+            f.reset();
+            $('packUpload').open = false;
+          }
+        } catch (err) {
+          if (!err.loginRequired) report(t('common.requestError'), true);
+        }
+      });
+    } finally {
+      state.busy.delete('packUpload');
+      renderPacks();
     }
   });
 
@@ -4083,6 +4263,7 @@
       if (s) s.detail.open = true;
     }
     if (state.worlds) renderWorld();
+    renderPacks();
     renderVersion();
     renderSetting(false);
     renderManagement(false);

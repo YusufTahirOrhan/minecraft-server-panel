@@ -26,6 +26,7 @@ bir panelden yönetilir.
   - sunucu ayarları: ad, oyun modu, zorluk, oyuncu sayısı, görüş mesafesi ve diğerleri
   - konsol ve tüm oyunculara mesaj
   - dünyalar: dünya seçme, yeni dünya oluşturma, **dünya içe/dışa aktarma** (`.mcworld`)
+  - **kaynak ve davranış paketleri** (`.mcpack` / `.mcaddon`): kurma, dünya başına açma/kapatma, kaldırma
   - yedekler ve **yedekten geri yükleme**; istenirse **ikinci yedek klasörü** (USB bellek ya da OneDrive klasörü)
   - Minecraft sunucusunu tek tıkla güncelleme (Microsoft imzası doğrulanır)
 - **Paneli telefondan açma (isteğe bağlı, varsayılan kapalı).** Panel, aynı Wi-Fi'daki telefonun tarayıcısından PIN ile açılabilir; ayrıntılar aşağıda.
@@ -248,6 +249,23 @@ yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyala
 - **İçe aktarınca bu dünyayı seç** kutusu işaretlenirse dünya bir sonraki açılışın dünyası olur; bu yalnızca sunucu
   kapalıyken yapılabilir ve önce `bedrock\server.properties`, `server.properties.bak` olarak kopyalanır.
 - İçe ve dışa aktarma, panelin diğer işlemleri gibi PIN ile giriş yapılmış bir telefondan da yapılabilir.
+
+## Kaynak ve davranış paketleri (.mcpack / .mcaddon)
+
+- Panelin **Kaynak ve davranış paketleri** kartında **Paket yükle**, bir `.mcpack` ya da `.mcaddon` dosyasını kurar
+  (en fazla 256 MB; bir `.mcaddon` klasör ya da içinde `.mcpack` dosyası olarak birden çok paket içerebilir). Her paket
+  önce denetlenir (dünyalardaki gibi güvenli yollar; `uuid`, sürüm ve kaynak ya da davranış modülleri olan okunabilir bir
+  `manifest.json`); dosyadaki paketlerden biri geçersizse hiçbiri kurulmaz.
+- Her paket `bedrock\resource_packs` ya da `bedrock\behavior_packs` içinde `bsp_<ad>_<uuid>` adlı yeni bir klasöre
+  kurulur ve `app\installed-packs.json` dosyasına kaydedilir. Seçili dünyada, dünyanın `world_resource_packs.json` /
+  `world_behavior_packs.json` dosyasına eklenerek açılır (dosya yoksa oluşturulur, her değişiklikten önce `.bak` olarak
+  kopyalanır, her paket bir kez yazılır). Aynı sürümle zaten kurulu bir paket yalnızca açılır; kurulu bir paketin başka
+  bir sürümü ya da uuid'si sunucu klasöründe başka yoldan zaten bulunan bir paket reddedilir.
+- Liste, seçilen dünya için panelden kurulan paketleri gösterir: dünya başına **Aç / Kapat** ve **Kaldır** (önce bütün
+  dünyalarda kapatılır, sonra yalnızca panelin kurduğu klasör silinir). Elle eklenmiş paketler yalnızca bilgi olarak
+  gösterilir ve hiç değiştirilmez.
+- Paketler yalnızca sunucu kapalıyken değiştirilebilir. Oyuncular sunucuya girerken açık kaynak paketlerini otomatik
+  indirir; `server.properties` içinde `texturepack-required=true` ise paketleri kabul etmeyen oyuncular giremez.
 
 ## Kaldırma
 

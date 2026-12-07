@@ -1479,6 +1479,7 @@ namespace ServerPanel
                     case "/api/allowlist": return JsonResponse(GetAllowlist());
                     case "/api/internet": return JsonResponse(GetInternetStatus(i.IsLocal));
                     case "/api/world/export/download": return DownloadExport(i.Param("token"));
+                    case "/api/packs": return JsonResponse(GetPacks(i.Param("world")));
                 }
                 return NotFound();
             }
@@ -1498,6 +1499,9 @@ namespace ServerPanel
                     case "/api/world/new": return JsonResponse(CreateWorld(g));
                     case "/api/world/export": return JsonResponse(PrepareWorldExport(Str(g, "folder")));
                     case "/api/world/import": return JsonResponse(ImportWorld(i));
+                    case "/api/packs/upload": return JsonResponse(UploadPacks(i));
+                    case "/api/packs/enable": return JsonResponse(EnablePack(g));
+                    case "/api/packs/remove": return JsonResponse(RemovePack(g));
                     case "/api/update": return JsonResponse(StartUpdate());
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
@@ -3373,6 +3377,498 @@ namespace ServerPanel
             y.FilePath = f.Path;
             y.ExtraHeaders.Add("Content-Disposition: attachment; filename=\"" + f.Name + "\"");
             return y;
+        }
+
+        // ---------------------------------------------------------------- Resource and behavior packs (.mcpack / .mcaddon)
+        // A pack is installed into bedrock\resource_packs or bedrock\behavior_packs in a new folder named bsp_<name>_<uuid start> and
+        // recorded in app\installed-packs.json; only folders recorded there are ever removed. It is enabled for a world by adding
+        // { pack_id, version } to the world's world_resource_packs.json / world_behavior_packs.json (the file is copied to .bak first;
+        // one entry per uuid). Changes only while the server is stopped.
+
+        static readonly string ResourcePacksDir = Path.Combine(BedrockDir, "resource_packs");
+        static readonly string BehaviorPacksDir = Path.Combine(BedrockDir, "behavior_packs");
+        static readonly string InstalledPacksFile = Path.Combine(AppDir, "installed-packs.json");
+        const long PackUploadLimit = 256L * 1024 * 1024;        // .mcpack / .mcaddon upload: at most 256 MB
+        const long PackExtractLimit = 1024L * 1024 * 1024;      // contents: at most 1 GB uncompressed
+        const int PackCountLimit = 20;                           // packs in one .mcaddon
+        static readonly Regex PackUuidPattern = new Regex(@"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z");
+
+        class PackInfo
+        {
+            public string Uuid;          // lower case
+            public int[] Version;
+            public string Type;          // "resource" or "behavior"
+            public string Name;
+            public ZipArchive Zip;       // where the pack's files are
+            public string Prefix;        // "" or "Folder/" inside Zip
+            public string Folder;        // installed folder name (bsp_...)
+        }
+
+        static string PacksDirOf(string type) { return type == "behavior" ? BehaviorPacksDir : ResourcePacksDir; }
+        static string WorldPacksFile(string world, string type)
+        {
+            return Path.Combine(WorldsDir, world, type == "behavior" ? "world_behavior_packs.json" : "world_resource_packs.json");
+        }
+
+        static string PacksStopFirst { get { return T("Paketleri değiştirmek için önce sunucuyu kapatın.", "Stop the server before changing packs."); } }
+
+        // [1, 0, 0] or "1.0.0" -> three non-negative numbers; null if invalid.
+        internal static int[] ParsePackVersion(object o)
+        {
+            var parts = new List<int>();
+            var a = o as object[];
+            var list = o as System.Collections.ArrayList;
+            IEnumerable<object> items = a ?? (list != null ? list.Cast<object>() : null);
+            if (items != null)
+            {
+                foreach (var x in items)
+                {
+                    if (!(x is int)) return null;
+                    parts.Add((int)x);
+                }
+            }
+            else
+            {
+                var s = o as string;
+                if (s == null || !Regex.IsMatch(s, @"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z")) return null;
+                parts.AddRange(s.Split('.').Select(int.Parse));
+            }
+            if (parts.Count != 3 || parts.Any(x => x < 0)) return null;
+            return parts.ToArray();
+        }
+
+        // Reads and checks a manifest.json; returns an error text or null (p filled in).
+        static string ParseManifest(string text, PackInfo p)
+        {
+            Dictionary<string, object> m = null;
+            try { m = new JavaScriptSerializer().DeserializeObject(text) as Dictionary<string, object>; }
+            catch { }
+            if (m == null) return T("manifest.json okunamadı (geçersiz JSON).", "manifest.json could not be read (invalid JSON).");
+            var header = ValueOf(m, "header") as Dictionary<string, object>;
+            var uuid = Str(header, "uuid");
+            if (header == null || uuid == null || !PackUuidPattern.IsMatch(uuid)) return T("manifest.json içinde geçerli bir uuid yok.", "manifest.json has no valid uuid.");
+            var version = ParsePackVersion(ValueOf(header, "version"));
+            if (version == null) return T("manifest.json içinde geçerli bir sürüm yok (örn. [1, 0, 0]).", "manifest.json has no valid version (e.g. [1, 0, 0]).");
+            var modules = ArrayOf(m, "modules");
+            bool resource = false, behavior = false, other = false;
+            if (modules != null)
+                foreach (var x in modules)
+                {
+                    var type = Str(x as Dictionary<string, object>, "type");
+                    if (type == "resources") resource = true;
+                    else if (type == "data" || type == "script" || type == "javascript" || type == "client_data") behavior = true;
+                    else other = true;
+                }
+            if (resource == behavior || (other && !resource && !behavior))
+                return T("Bu bir kaynak (resource) ya da davranış (behavior) paketi değil.", "This is not a resource pack or a behavior pack.");
+            p.Uuid = uuid.ToLowerInvariant();
+            p.Version = version;
+            p.Type = resource ? "resource" : "behavior";
+            var name = SingleLineName(Str(header, "name"));
+            p.Name = name;
+            return null;
+        }
+
+        static string SingleLineName(string s)
+        {
+            s = new string((s ?? "").Where(c => c >= 32).ToArray()).Trim();
+            // A localization key such as "pack.name" says nothing to the user; the folder or file name is used instead.
+            if (s.Length == 0 || s == "pack.name" || s.StartsWith("pack.") && !s.Contains(" ")) return null;
+            return s.Length > 60 ? s.Substring(0, 60) : s;
+        }
+
+        // Pack roots in a zip: folders (depth 0..2) that hold manifest.json and are not inside another pack root.
+        static List<string> FindPackPrefixes(ZipArchive zip)
+        {
+            var found = zip.Entries.Select(e => e.FullName.Replace('\\', '/'))
+                .Where(n => n.Split('/').Length <= 3 && string.Equals(n.Split('/').Last(), "manifest.json", StringComparison.OrdinalIgnoreCase))
+                .Select(n => n.Substring(0, n.Length - "manifest.json".Length))
+                .OrderBy(n => n.Length).ToList();
+            var roots = new List<string>();
+            foreach (var f in found)
+                if (!roots.Any(r => f.StartsWith(r, StringComparison.OrdinalIgnoreCase))) roots.Add(f);
+            return roots;
+        }
+
+        static string ReadEntryText(ZipArchive zip, string name, int limit)
+        {
+            var e = zip.Entries.FirstOrDefault(x => string.Equals(x.FullName.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase));
+            if (e == null || e.Length > limit) return null;
+            using (var sr = new StreamReader(e.Open(), Encoding.UTF8, true)) return sr.ReadToEnd();
+        }
+
+        // Collects the packs of an uploaded .mcpack / .mcaddon: pack folders in the zip and, one level deep, .mcpack/.zip files inside it
+        // (written to temp files in work and checked the same way). Returns an error text or null.
+        static string CollectPacks(ZipArchive zip, string work, string fileName, List<PackInfo> packs, List<ZipArchive> opened)
+        {
+            var error = CheckZip(zip, PackExtractLimit);
+            if (error != null) return error;
+            var sources = new List<KeyValuePair<ZipArchive, string>>();
+            foreach (var prefix in FindPackPrefixes(zip)) sources.Add(new KeyValuePair<ZipArchive, string>(zip, prefix));
+            int inner = 0;
+            foreach (var e in zip.Entries)
+            {
+                var n = e.FullName.Replace('\\', '/');
+                if (n.Split('/').Length > 2 || !(n.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))) continue;
+                if (sources.Any(s => s.Key == zip && n.StartsWith(s.Value, StringComparison.OrdinalIgnoreCase) && s.Value.Length > 0)) continue;   // a file inside a pack folder
+                if (++inner > PackCountLimit) return T("Dosyada çok fazla paket var (en fazla " + PackCountLimit + ").", "The file holds too many packs (at most " + PackCountLimit + ").");
+                Directory.CreateDirectory(work);
+                var path = Path.Combine(work, "inner_" + inner + ".zip");
+                long written = 0;
+                using (var src = e.Open())
+                using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                {
+                    var b = new byte[81920];
+                    int r;
+                    while ((r = src.Read(b, 0, b.Length)) > 0)
+                    {
+                        written += r;
+                        if (written > e.Length) throw new InvalidDataException("entry larger than declared");
+                        fs.Write(b, 0, r);
+                    }
+                }
+                var z = OpenZip(path, ".mcpack", out error);
+                if (z == null) return ShowName(n) + ": " + error;
+                opened.Add(z);
+                error = CheckZip(z, PackExtractLimit);
+                if (error != null) return ShowName(n) + ": " + error;
+                var roots = FindPackPrefixes(z).Where(x => x.Split('/').Length <= 2).ToList();
+                if (roots.Count != 1) return T(ShowName(n) + " içinde manifest.json bulunamadı.", "No manifest.json found in " + ShowName(n) + ".");
+                sources.Add(new KeyValuePair<ZipArchive, string>(z, roots[0]));
+            }
+            if (sources.Count == 0) return T("Dosyada manifest.json bulunamadı; bu bir Minecraft paketi değil.", "No manifest.json found in the file; this is not a Minecraft pack.");
+            if (sources.Count > PackCountLimit) return T("Dosyada çok fazla paket var (en fazla " + PackCountLimit + ").", "The file holds too many packs (at most " + PackCountLimit + ").");
+            foreach (var s in sources)
+            {
+                var text = ReadEntryText(s.Key, s.Value + "manifest.json", 1024 * 1024);
+                var p = new PackInfo { Zip = s.Key, Prefix = s.Value };
+                error = text == null ? T("manifest.json okunamadı.", "manifest.json could not be read.") : ParseManifest(text, p);
+                if (error != null) return (s.Value.Length > 0 ? ShowName(s.Value.TrimEnd('/')) + ": " : "") + error;
+                if (p.Name == null) p.Name = s.Value.Length > 0 ? s.Value.TrimEnd('/').Split('/').Last() : Path.GetFileNameWithoutExtension(fileName ?? "pack");
+                if (packs.Any(x => x.Uuid == p.Uuid)) return T("Dosyada aynı uuid'ye sahip iki paket var.", "The file holds two packs with the same uuid.");
+                packs.Add(p);
+            }
+            return null;
+        }
+
+        // installed-packs.json: { "Packs": [ { Uuid, Version, Type, Folder, Name, Installed } ] }
+        static List<Dictionary<string, object>> ReadInstalledPacks(bool forUpdate)
+        {
+            var d = forUpdate ? ReadJsonObjectForUpdate(InstalledPacksFile) : (ReadJson(InstalledPacksFile) as Dictionary<string, object> ?? new Dictionary<string, object>());
+            var list = new List<Dictionary<string, object>>();
+            var a = ArrayOf(d, "Packs");
+            if (a != null)
+                foreach (var o in a)
+                {
+                    var x = o as Dictionary<string, object>;
+                    var uuid = Str(x, "Uuid");
+                    var folder = Str(x, "Folder");
+                    var type = Str(x, "Type");
+                    if (uuid == null || !PackUuidPattern.IsMatch(uuid) || folder == null || !folder.StartsWith("bsp_") || !IsSafeEntryName(folder) || folder.Contains("/") || folder.Contains("\\")
+                        || (type != "resource" && type != "behavior") || ParsePackVersion(ValueOf(x, "Version")) == null) continue;
+                    list.Add(x);
+                }
+            return list;
+        }
+
+        static void WriteInstalledPacks(List<Dictionary<string, object>> list)
+        {
+            var d = new Dictionary<string, object>();
+            d["Packs"] = list;
+            var s = new JavaScriptSerializer();
+            WriteTextWithRetry(InstalledPacksFile, AsciiJson(s.Serialize(d)));
+        }
+
+        // uuids of the packs that are in a packs folder (top-level folders with a manifest.json), whoever put them there.
+        static HashSet<string> PresentPackUuids(string dir)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!Directory.Exists(dir)) return set;
+            foreach (var d in new DirectoryInfo(dir).GetDirectories())
+            {
+                var m = Path.Combine(d.FullName, "manifest.json");
+                if (!File.Exists(m)) continue;
+                var p = new PackInfo();
+                var text = ReadText(m);
+                if (text != null && ParseManifest(text, p) == null) set.Add(p.Uuid);
+            }
+            return set;
+        }
+
+        // The world's pack list (world_resource_packs.json / world_behavior_packs.json); empty if missing; null if it exists but is not
+        // a valid list (it is then never overwritten).
+        static List<object> ReadWorldPacks(string path)
+        {
+            var text = ReadText(path);
+            if (text == null) return File.Exists(path) ? null : new List<object>();
+            if (string.IsNullOrWhiteSpace(text)) return new List<object>();
+            try
+            {
+                var a = new JavaScriptSerializer().DeserializeObject(text) as object[];
+                return a == null ? null : a.ToList();
+            }
+            catch { return null; }
+        }
+
+        static string EntryPackId(object o) { var s = Str(o as Dictionary<string, object>, "pack_id"); return s == null ? null : s.ToLowerInvariant(); }
+
+        // Adds (version != null) or removes the pack in one world's list; the old file is copied to <name>.bak first. Returns an error text or null.
+        static string SetWorldPack(string world, string type, string uuid, int[] version)
+        {
+            var path = WorldPacksFile(world, type);
+            var list = ReadWorldPacks(path);
+            if (list == null) return T(Path.GetFileName(path) + " geçersiz; değiştirilmedi.", Path.GetFileName(path) + " is not valid; it was not changed.");
+            var kept = list.Where(o => EntryPackId(o) != uuid).ToList();
+            if (version != null)
+            {
+                var e = new Dictionary<string, object>();
+                e["pack_id"] = uuid;
+                e["version"] = version;
+                kept.Add(e);
+            }
+            if (version == null && kept.Count == list.Count) return null;   // not in the list: nothing to write
+            if (File.Exists(path)) File.Copy(path, path + ".bak", true);
+            WriteTextWithRetry(path, new JavaScriptSerializer().Serialize(kept));
+            return null;
+        }
+
+        static DirectoryInfo FindWorldFolder(string folder)
+        {
+            if (!IsValidFolderName(folder) || !Directory.Exists(WorldsDir)) return null;
+            var folders = new DirectoryInfo(WorldsDir).GetDirectories();
+            return folders.FirstOrDefault(x => x.Name == folder) ?? folders.FirstOrDefault(x => string.Equals(x.Name, folder, StringComparison.OrdinalIgnoreCase));
+        }
+
+        static bool CanChangePacks(out string error)
+        {
+            error = null;
+            if (IsMaintenanceRunning()) error = T("Yedek geri yükleniyor; bitince yeniden deneyin.", "A backup is being restored; try again when it finishes.");
+            else if (IsUpdateRunning() || !IsServerOff()) error = PacksStopFirst;
+            return error == null;
+        }
+
+        // GET /api/packs?world=<folder>: the packs installed from the panel and whether each is on in the world (default: the selected world),
+        // plus packs that are on in the world but were not installed from the panel (read-only).
+        static Dictionary<string, object> GetPacks(string world)
+        {
+            if (string.IsNullOrEmpty(world)) world = ReadProperty("level-name");
+            var found = FindWorldFolder(world);
+            var r = new Dictionary<string, object>();
+            r["world"] = found != null ? found.Name : world;
+            r["worldExists"] = found != null;
+            r["off"] = IsServerOff() && !IsUpdateRunning() && !IsMaintenanceRunning();
+            r["texturepackRequired"] = ReadProperty("texturepack-required") == "true";
+            var on = new Dictionary<string, HashSet<string>>();
+            foreach (var type in new[] { "resource", "behavior" })
+            {
+                var list = found != null ? ReadWorldPacks(WorldPacksFile(found.Name, type)) : null;
+                on[type] = new HashSet<string>((list ?? new List<object>()).Select(EntryPackId).Where(x => x != null));
+            }
+            var packs = new List<object>();
+            var known = new HashSet<string>();
+            foreach (var x in ReadInstalledPacks(false))
+            {
+                var uuid = Str(x, "Uuid").ToLowerInvariant();
+                var type = Str(x, "Type");
+                known.Add(type + ":" + uuid);
+                var p = new Dictionary<string, object>();
+                p["uuid"] = uuid;
+                p["type"] = type;
+                p["name"] = Str(x, "Name") ?? Str(x, "Folder");
+                p["version"] = string.Join(".", ParsePackVersion(ValueOf(x, "Version")));
+                p["folder"] = Str(x, "Folder");
+                p["enabled"] = on[type].Contains(uuid);
+                packs.Add(p);
+            }
+            var others = new List<object>();
+            foreach (var kv in on)
+                foreach (var uuid in kv.Value)
+                    if (!known.Contains(kv.Key + ":" + uuid))
+                    {
+                        var o = new Dictionary<string, object>();
+                        o["uuid"] = uuid;
+                        o["type"] = kv.Key;
+                        others.Add(o);
+                    }
+            r["packs"] = packs;
+            r["others"] = others;
+            return r;
+        }
+
+        // POST /api/packs/upload?file=<name>: the body is the .mcpack / .mcaddon file. Every pack in it is checked first (all or nothing),
+        // then installed into a new folder and turned on for the selected world (if that world exists already).
+        static Dictionary<string, object> UploadPacks(Request i)
+        {
+            if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
+            string upload = null, work = null;
+            var opened = new List<ZipArchive>();
+            var staged = new List<string>();
+            try
+            {
+                string error;
+                if (!CanChangePacks(out error)) return Result(false, error);
+                CleanTransferDir();
+                error = ReceiveUpload(i, PackUploadLimit, out upload);
+                if (error != null) return Result(false, error);
+                transferRunning = "packs";
+                var zip = OpenZip(upload, ".mcpack / .mcaddon", out error);
+                if (zip == null) return Result(false, error);
+                opened.Add(zip);
+                work = Path.Combine(TransferDir, "packs_" + Guid.NewGuid().ToString("N"));
+                var packs = new List<PackInfo>();
+                error = CollectPacks(zip, work, i.Param("file"), packs, opened);
+                if (error != null) return Result(false, error);
+                lock (operationLock)
+                {
+                    if (!CanChangePacks(out error)) return Result(false, error);
+                    var installed = ReadInstalledPacks(true);
+                    var toInstall = new List<PackInfo>();
+                    var already = new List<PackInfo>();
+                    foreach (var p in packs)
+                    {
+                        var same = installed.FirstOrDefault(x => string.Equals(Str(x, "Uuid"), p.Uuid, StringComparison.OrdinalIgnoreCase));
+                        if (same != null)
+                        {
+                            if (Str(same, "Type") == p.Type && ParsePackVersion(ValueOf(same, "Version")).SequenceEqual(p.Version)) { already.Add(p); continue; }
+                            return Result(false, T("\"" + p.Name + "\" başka bir sürümle zaten kurulu; önce onu kaldırın.", "\"" + p.Name + "\" is already installed with another version; remove it first."));
+                        }
+                        if (PresentPackUuids(ResourcePacksDir).Contains(p.Uuid) || PresentPackUuids(BehaviorPacksDir).Contains(p.Uuid))
+                            return Result(false, T("\"" + p.Name + "\" ile aynı uuid'ye sahip bir paket sunucu klasöründe zaten var (panelden kurulmamış); değiştirilmedi.",
+                                "A pack with the same uuid as \"" + p.Name + "\" is already in the server's folder (not installed from the panel); nothing was changed."));
+                        toInstall.Add(p);
+                    }
+                    // Extract everything first (staging in app\transfer), then move each folder into place.
+                    foreach (var p in toInstall)
+                    {
+                        var stage = Path.Combine(work, "stage_" + p.Uuid);
+                        ExtractZip(p.Zip, p.Prefix, stage);
+                        staged.Add(stage);
+                    }
+                    var names = new List<string>();
+                    for (int k = 0; k < toInstall.Count; k++)
+                    {
+                        var p = toInstall[k];
+                        var dir = PacksDirOf(p.Type);
+                        Directory.CreateDirectory(dir);
+                        var baseName = Regex.Replace(FoldTurkishChars(p.Name), @"[^A-Za-z0-9_\-]+", "_").Trim('_');
+                        if (baseName.Length > 32) baseName = baseName.Substring(0, 32).Trim('_');
+                        var folder = "bsp_" + (baseName.Length > 0 ? baseName + "_" : "") + p.Uuid.Substring(0, 8);
+                        var candidate = folder;
+                        for (int n = 2; Directory.Exists(Path.Combine(dir, candidate)) || File.Exists(Path.Combine(dir, candidate)); n++) candidate = folder + "-" + n;
+                        Directory.Move(staged[k], Path.Combine(dir, candidate));
+                        p.Folder = candidate;
+                        var e = new Dictionary<string, object>();
+                        e["Uuid"] = p.Uuid;
+                        e["Version"] = p.Version;
+                        e["Type"] = p.Type;
+                        e["Folder"] = candidate;
+                        e["Name"] = p.Name;
+                        e["Installed"] = DateTime.Now.ToString("s");
+                        installed.Add(e);
+                        WriteInstalledPacks(installed);   // written after every folder, so no installed folder is ever unrecorded
+                        names.Add(p.Name);
+                    }
+                    // Turn every pack of the file on for the selected world (if it exists already).
+                    var world = FindWorldFolder(ReadProperty("level-name"));
+                    var problems = new List<string>();
+                    if (world != null)
+                        foreach (var p in packs)
+                        {
+                            var e = SetWorldPack(world.Name, p.Type, p.Uuid, p.Version);
+                            if (e != null && !problems.Contains(e)) problems.Add(e);
+                        }
+                    var message = names.Count > 0
+                        ? T("Kuruldu: " + string.Join(", ", names) + ".", "Installed: " + string.Join(", ", names) + ".")
+                        : T("Paket zaten kurulu.", "The pack is already installed.");
+                    if (world != null && problems.Count == 0) message += T(" \"" + world.Name + "\" dünyasında açıldı.", " Turned on for the world \"" + world.Name + "\".");
+                    else if (world == null) message += T(" Seçili dünya henüz oluşturulmadığı için açılmadı; sunucu bir kez açılıp kapandıktan sonra açabilirsiniz.",
+                        " Not turned on yet because the selected world has not been created; you can turn it on after the server has started once.");
+                    else message += " " + string.Join(" ", problems);
+                    var r = Result(true, message);
+                    r["installed"] = names.Count;
+                    r["already"] = already.Count;
+                    return r;
+                }
+            }
+            catch (InvalidDataException) { return Result(false, T("Dosya bozuk ya da güvenli değil; hiçbir şey kurulmadı.", "The file is damaged or unsafe; nothing was installed.")); }
+            finally
+            {
+                transferRunning = null;
+                foreach (var z in opened) try { z.Dispose(); } catch { }
+                DeleteQuietly(work, true);
+                DeleteQuietly(upload, false);
+                Monitor.Exit(transferLock);
+            }
+        }
+
+        static Dictionary<string, object> FindInstalledPack(List<Dictionary<string, object>> list, string uuid)
+        {
+            if (uuid == null || !PackUuidPattern.IsMatch(uuid)) return null;
+            return list.FirstOrDefault(x => string.Equals(Str(x, "Uuid"), uuid, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // POST /api/packs/enable { uuid, world, enabled }
+        static Dictionary<string, object> EnablePack(Dictionary<string, object> g)
+        {
+            bool? on = ToBoolOrNull(ValueOf(g, "enabled"));
+            if (!on.HasValue) return Result(false, InvalidRequest);
+            if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
+            try
+            {
+                lock (operationLock)
+                {
+                    string error;
+                    if (!CanChangePacks(out error)) return Result(false, error);
+                    var p = FindInstalledPack(ReadInstalledPacks(false), Str(g, "uuid"));
+                    if (p == null) return Result(false, T("Paket bulunamadı.", "Pack not found."));
+                    var world = FindWorldFolder(Str(g, "world"));
+                    if (world == null) return Result(false, T("Dünya bulunamadı.", "World not found."));
+                    error = SetWorldPack(world.Name, Str(p, "Type"), Str(p, "Uuid").ToLowerInvariant(), on.Value ? ParsePackVersion(ValueOf(p, "Version")) : null);
+                    if (error != null) return Result(false, error);
+                    return Result(true, on.Value ? T("Paket açıldı.", "Pack turned on.") : T("Paket kapatıldı.", "Pack turned off."));
+                }
+            }
+            finally { Monitor.Exit(transferLock); }
+        }
+
+        // POST /api/packs/remove { uuid }: turned off in every world first, then only the folder recorded at install time is deleted
+        // (it must still be a bsp_ folder directly in the packs folder whose manifest has the same uuid).
+        static Dictionary<string, object> RemovePack(Dictionary<string, object> g)
+        {
+            if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
+            try
+            {
+                lock (operationLock)
+                {
+                    string error;
+                    if (!CanChangePacks(out error)) return Result(false, error);
+                    var list = ReadInstalledPacks(true);
+                    var p = FindInstalledPack(list, Str(g, "uuid"));
+                    if (p == null) return Result(false, T("Paket bulunamadı.", "Pack not found."));
+                    var uuid = Str(p, "Uuid").ToLowerInvariant();
+                    var type = Str(p, "Type");
+                    if (Directory.Exists(WorldsDir))
+                        foreach (var w in new DirectoryInfo(WorldsDir).GetDirectories())
+                        {
+                            error = SetWorldPack(w.Name, type, uuid, null);
+                            if (error != null) return Result(false, T("\"" + w.Name + "\" dünyasında: ", "In the world \"" + w.Name + "\": ") + error);
+                        }
+                    var dir = PacksDirOf(type);
+                    var folder = Path.Combine(dir, Str(p, "Folder"));
+                    if (Directory.Exists(folder) && IsUnder(folder, dir))
+                    {
+                        var check = new PackInfo();
+                        var text = ReadText(Path.Combine(folder, "manifest.json"));
+                        if (text == null || ParseManifest(text, check) != null || check.Uuid != uuid)
+                            return Result(false, T("Paket klasörü değişmiş (manifest.json uyuşmuyor); silinmedi. Klasör: ", "The pack folder has changed (manifest.json does not match); it was not deleted. Folder: ") + Str(p, "Folder"));
+                        Directory.Delete(folder, true);
+                    }
+                    list.Remove(p);
+                    WriteInstalledPacks(list);
+                    return Result(true, T("Paket kaldırıldı.", "Pack removed."));
+                }
+            }
+            finally { Monitor.Exit(transferLock); }
         }
 
         // ---------------------------------------------------------------- Server settings and game rules

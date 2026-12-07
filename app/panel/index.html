@@ -351,6 +351,23 @@
     <p class="note" data-i18n-rich="backup.note">Her kapanışta otomatik alınır; en yeni 10 yedek tutulur. <b>Geri yükle</b>, yedekteki bir dünyayı geri getirir; o dünyanın şu anki hali önce yedeklenir. Yalnızca sunucu kapalıyken yapılabilir.</p>
   </section>
 
+  <section class="card" id="cardPacks" aria-labelledby="hPacks">
+    <h2 id="hPacks" data-i18n="packs.title">Kaynak ve davranış paketleri</h2>
+    <p class="note top-note hidden" id="packsInfo"></p>
+    <label class="packs-world"><span data-i18n="packs.world">Dünya</span> <select id="packsWorld"></select></label>
+    <ul class="list compact" id="packList"></ul>
+    <details id="packUpload">
+      <summary data-i18n="packs.upload">Paket yükle (.mcpack / .mcaddon)</summary>
+      <form id="formPack" class="form">
+        <label class="full"><span data-i18n="transfer.file">Dosya</span><input type="file" name="file" accept=".mcpack,.mcaddon,.zip" required></label>
+        <button class="button primary" data-i18n="packs.install">Kur</button>
+        <p class="note" data-i18n="packs.uploadNote">Paket denetlenir, sunucunun paket klasörüne yeni bir klasörle kurulur ve seçili dünyada açılır. Bir .mcaddon birden çok paket içerebilir. Dosya en fazla 256 MB olabilir. Paketler yalnızca sunucu kapalıyken değiştirilebilir.</p>
+      </form>
+    </details>
+    <p class="note" data-i18n="packs.note">Oyuncular sunucuya girerken açık kaynak paketlerini otomatik indirir. Davranış paketleri dünyada deneysel özellik gerektiriyorsa önce dünyada o özelliği açmanız gerekebilir.</p>
+    <p class="note hidden" id="packsRequired" data-i18n="packs.required">Sunucuda texturepack-required açık: kaynak paketlerini kabul etmeyen oyuncular giremez.</p>
+  </section>
+
   <section class="card" id="cardPhone" aria-labelledby="hPhone" data-local>
     <h2 id="hPhone" data-i18n="phone.title">Telefondan erişim</h2>
     <div class="phone-inner">

@@ -26,6 +26,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - server settings: name, game mode, difficulty, player count, view distance and more
   - console and messages to all players
   - worlds: choose a world, create a new world, **import and export worlds** (`.mcworld`)
+  - **resource and behavior packs** (`.mcpack` / `.mcaddon`): install, turn on/off per world, remove
   - backups and **restore from backup**, optionally with a **second backup folder** (USB drive or OneDrive folder)
   - one-click Minecraft server updates (Microsoft's signature is verified)
 - **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
@@ -259,6 +260,25 @@ copies are kept there as well; only files named `backup_<date>.zip` are ever del
 - Tick **Select this world after importing** to make it the world of the next start; this is only possible while
   the server is stopped, and `bedrock\server.properties` is copied to `server.properties.bak` first.
 - Import and export are allowed from a phone that is signed in with the PIN, like the panel's other actions.
+
+## Resource and behavior packs (.mcpack / .mcaddon)
+
+- In the panel's **Resource and behavior packs** card, **Upload a pack** installs a `.mcpack` or `.mcaddon`
+  (at most 256 MB; an `.mcaddon` may hold several packs, as folders or as `.mcpack` files inside it). Every pack
+  is checked first (safe paths as for worlds, a readable `manifest.json` with a `uuid`, a version and resource or
+  behavior modules); if one pack in the file is invalid, nothing is installed.
+- Each pack goes into a new folder named `bsp_<name>_<uuid>` in `bedrock\resource_packs` or
+  `bedrock\behavior_packs` and is recorded in `app\installed-packs.json`. It is turned on for the selected world
+  by adding it to the world's `world_resource_packs.json` / `world_behavior_packs.json` (created if missing,
+  copied to `.bak` before every change, one entry per pack). A pack that is already installed with the same
+  version is only turned on; another version of an installed pack, or a pack whose uuid is already in the server's
+  folder from elsewhere, is refused.
+- The list shows the packs installed from the panel for the chosen world: **Turn on / Turn off** per world, and
+  **Remove** (turned off in every world first, then only the folder the panel installed is deleted). Packs added
+  by hand are shown read-only and never touched.
+- Packs can only be changed while the server is stopped. Players download the resource packs that are on
+  automatically when they join; with `texturepack-required=true` in `server.properties`, players who decline them
+  cannot join.
 
 ## Uninstalling
 
