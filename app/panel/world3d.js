@@ -176,8 +176,37 @@
     return out;
   }
 
-  const logic = { DESKTOP, PHONE, SECTION, SEA, autoPitch, is3d, clampScale, tileLevel, camera, screenToGround, project, footprint,
-    wantedSections, evictList, groundRects };
+  // Underground view (a cut below the top of the world): every block above the cut is gone everywhere in view, so 3D
+  // sections load at any zoom and the 2D map (the surface) is never drawn; outside the loaded sections the view stays empty.
+  function loads3d(scale, limits, cut) { return cut !== null && cut !== undefined ? true : is3d(scale, limits); }
+  function showsGround(cut) { return cut === null || cut === undefined; }
+
+  // Slider value -> cut: the right end (and anything past it, or not a number) is the surface view (null), the rest is
+  // clamped to the world's block range.
+  function cutOf(value) {
+    const v = Math.round(Number(value));
+    if (!Number.isFinite(v) || v >= MAX_Y) return null;
+    return Math.max(MIN_Y, v);
+  }
+
+  // Smooth rotation (Q / E, the rotate buttons). s: { yaw, goal (yaw a tap eases to, or null), dir (-1, 0, 1 while a key
+  // or button is held), vel (rad/s) }. Holding turns at SPIN with eased start and stop; a tap eases to goal. Advances s by
+  // dt seconds; returns whether it is still moving (the view draws frames only while it is).
+  const SPIN = 90 * deg, SPIN_EASE = 0.15, TAP_EASE = 0.09, TAP_MS = 200;
+  function yawStep(s, dt) {
+    dt = Math.min(Math.max(dt, 0), 0.1);
+    s.vel += (s.dir * SPIN - s.vel) * (1 - Math.exp(-dt / SPIN_EASE));   // the same easing at any frame rate
+    if (!s.dir && Math.abs(s.vel) < 0.002) s.vel = 0;
+    s.yaw += s.vel * dt;
+    if (s.goal !== null) {
+      const d = s.goal - s.yaw;
+      if (Math.abs(d) < 0.001) { s.yaw = s.goal; s.goal = null; } else s.yaw += d * (1 - Math.exp(-dt / TAP_EASE));
+    }
+    return s.goal !== null || s.dir !== 0 || s.vel !== 0;
+  }
+
+  const logic = { DESKTOP, PHONE, SECTION, SEA, MIN_Y, MAX_Y, SPIN, TAP_MS, autoPitch, is3d, loads3d, showsGround, cutOf, yawStep, clampScale,
+    tileLevel, camera, screenToGround, project, footprint, wantedSections, evictList, groundRects };
   if (typeof module !== 'undefined' && module.exports) { module.exports = logic; return; }
 
   // ------------------------------------------------------------------ browser part
@@ -292,7 +321,9 @@ void main() {
 
     let blockProg = null, groundProg = null, indexBuffer = null, indexQuads = 0, texArray = null, texLayers = 0, groundVao = null, groundVbo = null;
     let worker = null, info = null, infoKey = null, infoPending = null, atlas = null, lost = false, mipDirty = false;
-    let cut = null, cutTimer = 0, seq = 0, ty = SEA, yaw = 0, tilt = 0, lastFrameMs = 0, lastWant = [];
+    let cut = null, cutTimer = 0, seq = 0, ty = SEA, tilt = 0, lastFrameMs = 0, lastWant = [];
+    const spin = { yaw: 0, goal: null, dir: 0, vel: 0 };   // yaw and its smooth rotation (yawStep)
+    let spinAt = 0, pressAt = 0, pressBase = 0;
     let loadStart = 0, loadMs = null, bg = [0.97, 0.98, 0.97], bgAt = 0;
     const meshMs = [];
     const sections = new Map();   // "sx,sz" -> { sx, sz, key, state, mesh, faces, used, readyAt, tops, y1, seq, status }
@@ -456,9 +487,10 @@ void main() {
 
     function y1For() { return cut === null ? MAX_Y : cut; }
 
-    function load(s) {
+    function load(s, y1) {
       s.state = 'loading';
-      s.y1 = y1For();
+      s.y1 = y1 === undefined || y1 === null ? y1For() : y1;
+      s.refetch = null;
       if (!loadStart) loadStart = performance.now();
       worker.postMessage({ op: 'load', sx: s.sx, sz: s.sz, y1: s.y1, depth: L.depth, g: info.generation || 0, a: info.atlas ? info.atlas.key : '' });
     }
@@ -483,7 +515,7 @@ void main() {
         const k = keyOf(sx, sz);
         if (sections.has(k)) continue;
         if (sections.size >= L.sections || faces > L.faces) break;
-        sections.set(k, { sx, sz, key: k, state: 'queued', mesh: null, faces: 0, used: now, readyAt: 0, tops: null, y1: MAX_Y, seq: 0 });
+        sections.set(k, { sx, sz, key: k, state: 'queued', mesh: null, faces: 0, used: now, readyAt: 0, tops: null, y1: MAX_Y, seq: 0, refetch: null });
       }
       lastWant = want;
       pump();
@@ -495,7 +527,8 @@ void main() {
       for (const [sx, sz] of lastWant) {
         if (inflight >= L.inflight) break;
         const s = sections.get(keyOf(sx, sz));
-        if (s && s.state === 'queued') { load(s); inflight++; }
+        if (!s) continue;
+        if (s.state === 'queued') { load(s); inflight++; } else if (s.refetch !== null && s.refetch !== undefined && s.state !== 'loading') { load(s, s.refetch); inflight++; }
       }
       status();
     }
@@ -524,12 +557,17 @@ void main() {
       }
       if (m.op === 'mesh') {
         if (m.seq !== s.seq || m.missing) return;
-        if (m.refetch) { load(s); return; }
+        // The window does not fit the cut: the mesh (already cut) is shown and the area fetched again (queued like other
+        // loads, at most L.inflight at a time) with the y1 the worker named. A section already loading is meshed again
+        // when that answer arrives.
+        s.refetch = m.refetch !== undefined && s.state !== 'loading' ? m.refetch : null;
+        if (s.refetch !== null) setTimeout(pump, 0);
         if (lost) return;
         freeMesh(s);
         s.mesh = { opaque: upload(m.opaque), cutout: upload(m.cutout), translucent: upload(m.translucent) };
         s.faces = m.faces;
-        if (s.state !== 'ready') { s.state = 'ready'; s.readyAt = performance.now(); }
+        if (s.state !== 'loading') s.state = 'ready';
+        if (!s.readyAt) s.readyAt = performance.now();   // the 2D map over it fades once, on its first mesh
         meshMs.push(m.ms);
         if (meshMs.length > 200) meshMs.shift();
         if (loadStart && ![...sections.values()].some((x) => x.state === 'queued' || x.state === 'loading' || x.state === 'meshing')) {
@@ -585,7 +623,7 @@ void main() {
     }
 
     // ---------------------------------------------------------------- drawing
-    function view() { return { cx: map.cx, cz: map.cz, ty, scale: map.scale, yaw, tilt }; }
+    function view() { return { cx: map.cx, cz: map.cz, ty, scale: map.scale, yaw: spin.yaw, tilt }; }
     function size() { return [canvas.clientWidth, canvas.clientHeight]; }
     function planeY() { return cut === null ? SEA : Math.min(cut, SEA); }
 
@@ -621,15 +659,20 @@ void main() {
       const goal = groundGoal();
       let again = false;
       if (Math.abs(goal - ty) > 0.3) { ty += (goal - ty) * 0.25; again = true; } else ty = goal;
+      if (spin.goal !== null || spin.dir || spin.vel) {
+        if (yawStep(spin, spinAt ? (t0 - spinAt) / 1000 : 0)) again = true;
+        spinAt = t0;
+      } else spinAt = 0;
       const v = view(), cam = camera(v, w, h, L);
-      if (is3d(map.scale, L)) update3d(cam, v);
+      if (loads3d(map.scale, L, cut)) update3d(cam, v);
       if (t0 - bgAt > 2000) { bg = parseColour(getComputedStyle(document.documentElement).getPropertyValue('--input-bg'), bg); bgAt = t0; }
       if (mipDirty) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); mipDirty = false; }
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(bg[0], bg[1], bg[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const ready = [...sections.values()].filter((s) => s.mesh);
-      const fading = ready.filter((s) => t0 - s.readyAt < FADE_MS);
+      const ground = showsGround(cut);
+      const fading = ground ? ready.filter((s) => t0 - s.readyAt < FADE_MS) : [];
       if (fading.length) again = true;
       // 3D: opaque
       gl.enable(gl.DEPTH_TEST);
@@ -638,8 +681,8 @@ void main() {
       gl.enable(gl.CULL_FACE);
       blockPass(cam, 0, 'opaque', ready);
       gl.disable(gl.CULL_FACE);
-      // 2D ground where no section is loaded
-      const visible = groundPass(cam, v, ready);
+      // 2D ground where no section is loaded (never under a cut: the map shows the surface)
+      const visible = ground ? groundPass(cam, v, ready) : [];
       // 3D: cutout, then translucent far to near without depth writes
       blockPass(cam, 1, 'cutout', ready);
       const ex = map.cx + cam.eye[0], ez = map.cz + cam.eye[2];
@@ -658,18 +701,26 @@ void main() {
       if (again) o.redraw();
     }
 
+    function sectionTop(s) {
+      let top = -Infinity;
+      if (s.tops) for (const y of s.tops) if (y !== null && y > top) top = y;
+      return top === -Infinity ? MAX_Y : top;
+    }
+
     function blockPass(cam, pass, k, list) {
       gl.useProgram(blockProg);
       gl.uniformMatrix4fv(blockProg.u('uMvp'), false, cam.mvp);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray);
       gl.uniform1i(blockProg.u('uTex'), 0);
-      gl.uniform1f(blockProg.u('uCut'), cut === null ? -10000 : cut);
       gl.uniform1i(blockProg.u('uPass'), pass);
-      const uOrigin = blockProg.u('uOrigin');
+      const uOrigin = blockProg.u('uOrigin'), uCut = blockProg.u('uCut');
       for (const s of list) {
         const m = s.mesh[k];
         if (!m) continue;
+        // depth darkening only where the cut goes through the ground: a cut above a section's highest block leaves its
+        // surface as it is (no dark landscape while the slider is near the top)
+        gl.uniform1f(uCut, cut === null || cut >= sectionTop(s) ? -10000 : cut);
         gl.uniform3f(uOrigin, s.sx * SECTION - map.cx, -ty, s.sz * SECTION - map.cz);
         gl.bindVertexArray(m.vao);
         gl.drawElements(gl.TRIANGLES, m.quads * 6, gl.UNSIGNED_INT, 0);
@@ -749,7 +800,7 @@ void main() {
         if (row) row.push(s.sx); else hidden.set(s.sz, [s.sx]);
       }
       const quads = visibleTiles(cam, v).map((T) => ({ e: T.e, t: T, rects: groundRects(T.x0, T.z0, T.x0 + T.span, T.z0 + T.span, hidden) }));
-      drawGround(cam, quads, cut === null ? 1 : 0.6, 1);
+      drawGround(cam, quads, 1, 1);
       return quads.map((q) => q.t);
     }
 
@@ -759,7 +810,7 @@ void main() {
         const x0 = s.sx * SECTION, z0 = s.sz * SECTION;
         const T = tilesNow.find((x) => x0 >= x.x0 && x0 < x.x0 + x.span && z0 >= x.z0 && z0 < x.z0 + x.span);
         if (!T) continue;
-        drawGround(cam, [{ e: T.e, t: T, rects: [[x0, z0, x0 + SECTION, z0 + SECTION]] }], cut === null ? 1 : 0.6, 1 - (now - s.readyAt) / FADE_MS);
+        drawGround(cam, [{ e: T.e, t: T, rects: [[x0, z0, x0 + SECTION, z0 + SECTION]] }], 1, 1 - (now - s.readyAt) / FADE_MS);
       }
       gl.enable(gl.DEPTH_TEST);
     }
@@ -773,7 +824,7 @@ void main() {
       g.clearRect(0, 0, cam.w, cam.h);
       g.font = '600 12px system-ui, sans-serif';
       g.lineJoin = 'round';
-      const three = is3d(map.scale, L);
+      const three = loads3d(map.scale, L, cut);
       for (const p of o.players()) {
         const x = Number(p.position.x), z = Number(p.position.z), py = Number(p.position.y);
         const y = three && Number.isFinite(py) ? py : planeY();
@@ -847,12 +898,34 @@ void main() {
       if (before && after) { map.cx += before[0] - after[0]; map.cz += before[1] - after[1]; }
     }
     function rotate(dx, dy) {
-      yaw -= dx * 0.008;
+      spin.goal = null;
+      spin.yaw -= dx * 0.008;
       tilt = Math.min(MAX_USER_TILT, Math.max(0, tilt - dy * 0.2 * deg));
     }
-    function turn(d) { yaw += d * Math.PI / 2; }
+    // A quarter turn, eased (rotate buttons, a tap of Q / E).
+    function turn(d) {
+      spin.goal = (spin.goal === null ? spin.yaw : spin.goal) + d * Math.PI / 2;
+      o.redraw();
+    }
+    // Q / E or a rotate button pressed (d = 1 left, -1 right) and released: held, the view turns continuously; a short
+    // press is a quarter turn. Key repeats of the same direction are ignored.
+    function spinStart(d) {
+      if (spin.dir === d) return;
+      pressBase = spin.goal === null ? spin.yaw : spin.goal;
+      pressAt = performance.now();
+      spin.goal = null;
+      spin.dir = d;
+      o.redraw();
+    }
+    function spinEnd(d0) {
+      if (!spin.dir || (d0 && spin.dir !== d0)) return;
+      const d = spin.dir;
+      spin.dir = 0;
+      if (performance.now() - pressAt < TAP_MS) { spin.vel = 0; spin.goal = pressBase + d * Math.PI / 2; }
+      o.redraw();
+    }
     function setCut(v) {
-      const next = v >= MAX_Y ? null : v;
+      const next = cutOf(v);
       if (next === cut) return;
       cut = next;
       clearTimeout(cutTimer);
@@ -877,7 +950,7 @@ void main() {
     try { setupGl(); } catch (e) { return null; }
 
     const api = {
-      limits: L, render, pan, zoomAt, rotate, turn, setCut, snapshot,
+      limits: L, render, pan, zoomAt, rotate, turn, spinStart, spinEnd, setCut, snapshot,
       is3d: () => is3d(map.scale, L),
       // "3D here": a zoom at which the visible area is drawn in 3D.
       zoomTo3d: () => { map.scale = clampScale(Math.max(map.scale, L.threshold * 2), L); },
@@ -889,15 +962,15 @@ void main() {
         return { sections: all.filter((s) => s.state === 'ready').length, pending: all.filter((s) => s.state !== 'ready' && s.state !== 'empty' && s.state !== 'error').length,
           faces: all.reduce((n, s) => n + (s.faces || 0), 0), meshMB: Math.round(quads * 64 / 1048576 * 10) / 10,
           tiles: tileCount, tileMB: Math.round(tileCount * TILE * TILE * 4 * 4 / 3 / 1048576), atlasLayers: atlas ? atlas.slots.size : 0,
-          meshMs: meshMs.slice(), loadMs, lastFrameMs, scale: map.scale, threshold: L.threshold, cut, limits: L };
+          meshMs: meshMs.slice(), loadMs, lastFrameMs, scale: map.scale, threshold: L.threshold, cut, yaw: spin.yaw, limits: L };
       },
       // The current view as a PNG blob (drawn and read in the same task).
       capture: () => { render(); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); },
       // Frames per second the view could be drawn at: n frames back to back, each waited for (one pixel read back).
       fps: (n) => {
         const px = new Uint8Array(4), count = n || 60, t0 = performance.now();
-        for (let i = 0; i < count; i++) { yaw += 0.002; render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-        yaw -= 0.002 * count;
+        for (let i = 0; i < count; i++) { spin.yaw += 0.002; render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+        spin.yaw -= 0.002 * count;
         o.redraw();
         return Math.round(1000 * count / (performance.now() - t0));
       }

@@ -286,12 +286,14 @@ yakınlaşınca (blok başına yaklaşık 3 ekran pikseli) görünen yer kendili
 kısımları 64 x 64 blokluk kareler hâlinde, en yakından başlayarak yüklenir ve yakınlaştıkça kamera biraz eğilir.
 Yeniden uzaklaşınca yüklenmiş kareler 3B kalır, çevreleri 2B harita olarak görünür. Harita kartındaki **Burada
 3B** düğmesi (ya da Üst Dünya'daki bir oyuncunun yanındaki **3B** düğmesi) haritayı oraya ortalar ve 3B olana
-kadar yakınlaştırır. Sürükleyerek kaydırın, Shift ya da farenin sağ tuşuyla sürükleyerek (ya da döndürme
-düğmeleriyle, Q/E ile) döndürün, tekerlek, iki parmak ya da +/− ile yakınlaştırın. **Kesit** kaydırıcısı dünyayı
-bir yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir. Kesit yüzeyi tam
-parlaklıkta çizilir, altında kalanlar derinleştikçe koyulaşır ve görünüm kesitin en az 32 blok altına kadar
-yüklenir; yüklenen kısmın bittiği yerde koyu bir taban çizilir. 3B karelerin çevresindeki 2B harita bu sırada
-kesitin yüksekliğinde, soluk gösterilir.
+kadar yakınlaştırır. Sürükleyerek kaydırın, Shift ya da farenin sağ tuşuyla sürükleyerek döndürün (döndürme
+düğmelerini ya da Q/E'yi basılı tutunca görünüm akıcı biçimde döner; kısa basış çeyrek tur döndürür), tekerlek, iki
+parmak ya da +/− ile yakınlaştırın. **Kesit** kaydırıcısı dünyayı
+bir yükseklikte keser; böylece altındaki mağaralar ve tüneller görünür. En sağ, yüzeydir. Örneğin Y = 50'de
+kesince Y 50'nin üstündeki hiçbir şey hiçbir yerde gösterilmez: Y 50'deki katmanın tamamı (taş, madenler, toprak;
+mağaralar boşluk olarak) tam parlaklıkta çizilir, altında kalanlar derinleştikçe koyulaşır ve görünüm kesitin en
+az 32 blok altına kadar yüklenir; yüklenen kısmın bittiği yerde koyu bir taban çizilir. Kesit açıkken kareler her
+yakınlık düzeyinde yüklenir ve (yüzeyi gösteren) 2B harita çizilmez: yüklenen karelerin dışı boş kalır.
 
 - **Bellek:** bilgisayarda en fazla 32 kare (yaklaşık 600.000 blok yüzü), telefonda 12 kare (yaklaşık 160.000)
   yüklü kalır; fazlası olunca en uzun süredir kullanılmayan kareler bırakılır (geri gelince yeniden yüklenir).

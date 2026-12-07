@@ -296,11 +296,14 @@ The map and the 3D view are one view. Zoomed out it is the 2D map, seen straight
 loaded in squares of 64 x 64 blocks, nearest first, and the camera tilts a little the closer you zoom. Zoom out
 again and the squares already loaded stay 3D, with the 2D map around them. **3D here** on the map card (or **3D**
 next to a player in the Overworld) centres the map there and zooms in until it is 3D. Drag to move, drag with Shift
-or the right mouse button to rotate (or use the rotate buttons, or Q/E), zoom with the wheel, two fingers or +/−.
+or the right mouse button to rotate (or hold the rotate buttons or Q/E to turn smoothly; a short press turns a
+quarter), zoom with the wheel, two fingers or +/−.
 The **Cut** slider cuts the world at a height so that caves and tunnels below it can be seen; all the way to the
-right is the surface. The cut surface is drawn at full brightness, what lies below it gets darker with depth, and
-the view loads at least 32 blocks below the cut; where the loaded part ends, a dark floor is drawn. Around the 3D
-squares the 2D map is then shown dimmed at the height of the cut.
+right is the surface. At a cut of, say, Y = 50 nothing above Y 50 is shown anywhere: the whole layer at Y 50 (stone,
+ores, dirt, with caves as holes) is drawn at full brightness, what lies below it gets darker with depth, and the
+view loads at least 32 blocks below the cut; where the loaded part ends, a dark floor is drawn. While a cut is set,
+the squares load at any zoom and the 2D map (which shows the surface) is not drawn: outside the loaded squares the
+view stays empty.
 
 - **Memory:** at most 32 squares (about 600,000 block faces) stay loaded on a computer, 12 (about 160,000) on a
   phone; beyond that, the squares used longest ago are dropped (and loaded again when you come back).

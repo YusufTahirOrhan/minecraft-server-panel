@@ -277,6 +277,77 @@ test('the window follows the cut (needsNewWindow)', () => {
   assert.strictEqual(M.needsNewWindow(none, 10, 320), false, 'nothing generated here');
 });
 
+// A whole section (all 16 chunks): stone up to y 63, dirt 64..70 (the surface at 70), a cave of air at x 20..27,
+// z 30..33, y 46..53 of every chunk row it crosses. The server's window for y1: per chunk from the highest subchunk at or
+// below y1 that is not only air, down depth blocks (World3D.cs AreaFormat.Encode).
+const SURFACE = 70;
+const inHole = (wx, wy, wz) => wx >= 20 && wx < 28 && wz >= 30 && wz < 34 && wy >= 46 && wy <= 53;
+function serverArea(y1, depth) {
+  const chunks = [];
+  for (let c = 0; c < 16; c++) {
+    const cx = c % 4, cz = Math.floor(c / 4), subs = [];
+    for (let sy = Math.min(4, Math.floor(y1 / 16)); sy >= 0 && sy > Math.min(4, Math.floor(y1 / 16)) - (depth || 64) / 16; sy--) {
+      subs.push(sub(sy, (b) => {
+        for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) for (let y = 0; y < 16; y++) {
+          const wx = cx * 16 + x, wz = cz * 16 + z, wy = sy * 16 + y;
+          b[I(x, y, z)] = wy > SURFACE || inHole(wx, wy, wz) ? null : wy >= 64 ? 'dirt' : 'stone';
+        }
+      }));
+    }
+    chunks[c] = subs;
+  }
+  return writeArea(0, 0, chunks, { y1, depth: depth || 64 });
+}
+const holeColumns = 8 * 4;
+const area2 = (qs) => qs.reduce((n, x) => {
+  const xs = x.v.map((v) => v[0]), zs = x.v.map((v) => v[2]);
+  return n + (Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs)) / 256;
+}, 0);
+
+test('cut at 50 under a surface at 70: nothing above 50, the whole layer at 50 as top faces', () => {
+  for (const y1 of [320, 50]) {   // the window from the surface, and the window the view fetches for the cut
+    const q = quadsOf(mesh([serverArea(y1)], 50));
+    assert.ok(q.length > 0, 'faces (y1 ' + y1 + ')');
+    const above = q.filter((x) => x.v.some((v) => v[1] > 51 * 16));
+    assert.strictEqual(above.length, 0, 'faces above the cut (y1 ' + y1 + '): ' + above.length);
+    const tops = q.filter((x) => x.face === 0 && x.v.every((v) => v[1] === 51 * 16) && !(x.flags & M.FLOOR_FLAG));
+    assert.strictEqual(area2(tops), 64 * 64 - holeColumns, 'top faces at y 50 cover every solid column (y1 ' + y1 + ')');
+    assert.ok(tops.every((x) => x.flags & 8), 'flagged as the cut surface');
+    assert.ok(q.some((x) => x.face === 0 && x.v.every((v) => v[1] === 46 * 16)), 'the cave below the cut shows its floor');
+  }
+});
+
+test('no cut: the surface at 70 is drawn (control for the cut test)', () => {
+  const q = quadsOf(mesh([serverArea(320)], null));
+  const tops = q.filter((x) => x.face === 0 && x.v.every((v) => v[1] === (SURFACE + 1) * 16));
+  assert.strictEqual(area2(tops), 64 * 64);
+});
+
+test('slider to the far right and back: the window converges, at most one fetch per step, y1 in range', () => {
+  const reg = new M.Registry();
+  const fetchArea = (y1) => { assert.ok(y1 >= -64 && y1 <= 320, 'y1 ' + y1); const a = M.parseArea(serverArea(y1), reg); a.requestedY1 = y1; return a; };
+  let a = fetchArea(320), total = 0;
+  const step = (cut) => {
+    let n = 0;
+    for (let y1; (y1 = M.refetchY1(a, cut, a.requestedY1)) !== null;) {
+      a = fetchArea(y1);
+      if (++n > 2) throw new Error('refetch loop at cut ' + cut);
+    }
+    total += n;
+    return n;
+  };
+  assert.strictEqual(step(40), 1, 'down to 40 (less than CUT_BELOW above the window bottom): the cut window');
+  const up = [];
+  for (let c = 41; c < 320; c += 7) up.push(step(c));
+  up.push(step(319), step(null), step(null));
+  assert.ok(up.reduce((x, y) => x + y, 0) <= 1, 'dragging up to the surface fetches once (from the top of the world): ' + up.join(''));
+  assert.strictEqual(a.requestedY1, 320);
+  assert.strictEqual(step(319), 0, 'one below the right end: the surface window fits');
+  assert.strictEqual(step(null), 0);
+  assert.ok(total <= 2, 'fetches ' + total);
+  assert.strictEqual(M.refetchY1(a, -64, 320), -64, 'the left end');
+});
+
 test('benchmark: 256 chunks (16 sections), depth 64', () => {
   const bufs = [];
   let seed = 1;

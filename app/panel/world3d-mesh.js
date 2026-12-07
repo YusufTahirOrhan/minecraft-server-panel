@@ -157,6 +157,17 @@
     return bottom > MIN_Y && bottom > cut - CUT_BELOW;
   }
 
+  // The y1 to fetch area a again with for this cut, or null if its window fits. A window that ends below the cut (the cut
+  // moved up) is fetched from the top of the world: that window fits every higher cut as well (no fetch per slider step
+  // on the way up) and the surface view; only if it then reaches too little below the cut is it fetched with y1 = cut.
+  // So a cut needs at most two fetches per area, and y1 always stays within MIN_Y..MAX_Y.
+  function refetchY1(a, cut, requestedY1) {
+    if (!needsNewWindow(a, cut, requestedY1)) return null;
+    if (cut === null || cut === undefined) return MAX_Y;
+    if (requestedY1 < cut && requestedY1 < MAX_Y) return MAX_Y;
+    return Math.max(MIN_Y, Math.min(MAX_Y, cut));
+  }
+
   // ------------------------------------------------------------------ mesher
   function Out() { this.buf = new ArrayBuffer(16 * 1024); this.i16 = new Int16Array(this.buf); this.u16 = new Uint16Array(this.buf); this.quads = 0; }
   Out.prototype.grow = function () {
@@ -467,7 +478,7 @@
     return { opaque: out[0].result(), cutout: out[1].result(), translucent: out[2].result(), faces, ms: Date.now() - t0, top: V.top };
   }
 
-  const api = { SHAPE, LAYER, FLAG, NO_TEX, FLOOR_FLAG, CUT_BELOW, Registry, parseArea, wordCount, chunkTops, windowBottom, cutBelowWindow, needsNewWindow, meshSection, volume };
+  const api = { SHAPE, LAYER, FLAG, NO_TEX, FLOOR_FLAG, CUT_BELOW, Registry, parseArea, wordCount, chunkTops, windowBottom, cutBelowWindow, needsNewWindow, refetchY1, meshSection, volume };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.World3DMesh = api;
 })(typeof self !== 'undefined' ? self : this);

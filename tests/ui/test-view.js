@@ -140,6 +140,62 @@ test('chunk tops: highest non-air block per chunk', () => {
   assert.ok(reg);
 });
 
+test('cut slider: the right end is the surface, values stay in the world range', () => {
+  assert.strictEqual(V.cutOf(320), null);
+  assert.strictEqual(V.cutOf('320'), null);
+  assert.strictEqual(V.cutOf(400), null);
+  assert.strictEqual(V.cutOf(NaN), null);
+  assert.strictEqual(V.cutOf(319), 319);
+  assert.strictEqual(V.cutOf(50), 50);
+  assert.strictEqual(V.cutOf(-64), -64);
+  assert.strictEqual(V.cutOf(-100), -64);
+});
+
+test('under a cut the 2D surface map is never drawn and 3D loads at any zoom', () => {
+  assert.strictEqual(V.showsGround(null), true);
+  assert.strictEqual(V.showsGround(50), false);
+  assert.strictEqual(V.showsGround(319), false);
+  assert.strictEqual(V.loads3d(1 / 16, D, 50), true);
+  assert.strictEqual(V.loads3d(1 / 16, D, null), false);
+  assert.strictEqual(V.loads3d(D.threshold, D, null), true);
+});
+
+const run = (s, seconds, fps) => { const dt = 1 / (fps || 60); let moving = true, t = 0, frames = 0; for (; t < seconds && moving; t += dt) { moving = V.yawStep(s, dt); frames++; } return { moving, frames }; };
+
+test('rotation: a tap eases to a quarter turn without overshoot, then stops', () => {
+  const s = { yaw: 0, goal: Math.PI / 2, dir: 0, vel: 0 };
+  let last = 0;
+  const steps = [];
+  for (let i = 0; i < 6; i++) { V.yawStep(s, 1 / 60); assert.ok(s.yaw >= last && s.yaw <= Math.PI / 2 + 1e-9, 'monotonic, no overshoot'); steps.push(s.yaw - last); last = s.yaw; }
+  assert.ok(steps[0] < Math.PI / 4, 'not a snap: first frame ' + steps[0]);
+  const r = run(s, 2);
+  assert.strictEqual(r.moving, false, 'stops (render on demand)');
+  near(s.yaw, Math.PI / 2, 1e-9);
+  assert.strictEqual(s.goal, null);
+});
+
+test('rotation: holding turns continuously at about 90 degrees per second, eased in and out', () => {
+  const s = { yaw: 0, goal: null, dir: -1, vel: 0 };
+  V.yawStep(s, 1 / 60);
+  assert.ok(Math.abs(s.vel) < V.SPIN / 2, 'eased start');
+  for (let i = 0; i < 119; i++) assert.strictEqual(V.yawStep(s, 1 / 60), true, 'moving while held');
+  near(s.vel, -V.SPIN, V.SPIN * 0.01, 'full speed');
+  near(s.yaw, -V.SPIN * 2, V.SPIN * 0.25, 'two seconds held');
+  const before = s.yaw;
+  s.dir = 0;
+  V.yawStep(s, 1 / 60);
+  assert.ok(Math.abs(s.vel) > 0, 'eased stop, not instant');
+  const r = run(s, 3);
+  assert.strictEqual(r.moving, false, 'comes to rest');
+  assert.ok(s.yaw < before && before - s.yaw < V.SPIN * 0.5, 'coasts a little: ' + (before - s.yaw));
+  const big = { yaw: 0, goal: null, dir: 1, vel: 0 };
+  V.yawStep(big, 5);
+  assert.ok(big.yaw <= V.SPIN * 0.1 + 1e-9, 'a long pause between frames does not jump');
+  const slow = { yaw: 0, goal: Math.PI / 2, dir: 0, vel: 0 };
+  V.yawStep(slow, 0.1);
+  assert.ok(slow.yaw < Math.PI / 2 * 0.8, 'a tap still eases at 10 frames per second: ' + slow.yaw);
+});
+
 console.log('VIEW RESULT good=' + good + ' bad=' + bad);
 if (!bad) console.log('ALL VIEW TESTS PASSED');
 process.exit(bad ? 1 : 0);

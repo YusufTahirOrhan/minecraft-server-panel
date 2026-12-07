@@ -48,10 +48,11 @@ function mesh(msg) {
   const a = areas.get(msg.sx + ',' + msg.sz);
   if (!a) { self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, missing: true }); return; }
   const cut = msg.cut === null || msg.cut === undefined ? null : msg.cut;
-  // The window does not fit the cut (too shallow below it, or ending under it): fetch again first, mesh then.
-  if (M.needsNewWindow(a, cut, a.requestedY1)) { self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, refetch: true }); return; }
+  // The window does not fit the cut (too shallow below it, or ending under it): it is meshed anyway (nothing above the cut
+  // is ever drawn; missing rock shows as the dark floor) and the page fetches it again with refetch (the y1 to use).
+  const y1 = M.refetchY1(a, cut, a.requestedY1);
   const r = M.meshSection(areas, reg, msg.sx, msg.sz, cut);
-  self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, refetch: false, opaque: r.opaque, cutout: r.cutout, translucent: r.translucent, faces: r.faces, ms: r.ms },
+  self.postMessage({ op: 'mesh', sx: msg.sx, sz: msg.sz, seq: msg.seq, refetch: y1, opaque: r.opaque, cutout: r.cutout, translucent: r.translucent, faces: r.faces, ms: r.ms },
     [r.opaque.buffer, r.cutout.buffer, r.translucent.buffer]);
 }
 

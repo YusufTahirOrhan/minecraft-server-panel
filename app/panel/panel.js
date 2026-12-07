@@ -168,7 +168,7 @@
       'map.refresh': 'Şimdi yenile',
       'map.canvasLabel': 'Dünyanın üstten görünümü',
       'map.help': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
-      'map.help3d': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yeterince yakınlaşınca harita kendiliğinden 3B olur; uzaklaşınca yüklenen yerler 3B kalır, çevresi 2B harita olarak görünür. Döndürmek için Shift ya da sağ tuşla sürükleyin (ya da döndürme düğmeleri, Q/E). Kesit kaydırıcısı yeraltını gösterir. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
+      'map.help3d': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yeterince yakınlaşınca harita kendiliğinden 3B olur; uzaklaşınca yüklenen yerler 3B kalır, çevresi 2B harita olarak görünür. Döndürmek için Shift ya da sağ tuşla sürükleyin (ya da döndürme düğmelerini veya Q/E tuşunu basılı tutun; kısa basış çeyrek tur). Kesit kaydırıcısı yeraltını gösterir: seçilen yüksekliğin üstü hiç gösterilmez. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
       'map.updated': 'Son güncelleme: {time}',
       'map.never': 'Henüz çizilmedi',
       'map.drawing': 'çiziliyor…',
@@ -794,7 +794,7 @@
       'map.refresh': 'Refresh now',
       'map.canvasLabel': 'Top-down view of the world',
       'map.help': 'Drag to move; zoom with the wheel, two fingers or +/−. Only the Overworld is shown; the dots are the players online.',
-      'map.help3d': 'Drag to move; zoom with the wheel, two fingers or +/−. Zoom in close and the map turns 3D by itself; zoom out again and the loaded places stay 3D with the 2D map around them. Drag with Shift or the right button to rotate (or the rotate buttons, Q/E). The Cut slider shows what is underground. Only the Overworld is shown; the dots are the players online.',
+      'map.help3d': 'Drag to move; zoom with the wheel, two fingers or +/−. Zoom in close and the map turns 3D by itself; zoom out again and the loaded places stay 3D with the 2D map around them. Drag with Shift or the right button to rotate (or hold the rotate buttons or Q/E; a short press turns a quarter). The Cut slider shows what is underground: nothing above the chosen height is shown. Only the Overworld is shown; the dots are the players online.',
       'map.updated': 'Last updated: {time}',
       'map.never': 'Not drawn yet',
       'map.drawing': 'drawing…',
@@ -4679,8 +4679,18 @@
       mapCutText();
       if (map.gl) map.gl.setCut(Number($('mapCut').value));
     });
-    $('btnMapLeft').addEventListener('click', () => { if (map.gl) { map.gl.turn(1); mapDraw(); } });
-    $('btnMapRight').addEventListener('click', () => { if (map.gl) { map.gl.turn(-1); mapDraw(); } });
+    // Rotate buttons: held, the view turns smoothly; a click is an eased quarter turn (spinEnd decides by the press
+    // length). Keyboard activation (Enter / Space) arrives as a click without a pointer press.
+    for (const [id, d] of [['btnMapLeft', 1], ['btnMapRight', -1]]) {
+      const b = $(id);
+      b.addEventListener('pointerdown', (e) => {
+        if (!map.gl || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        b.setPointerCapture(e.pointerId);
+        map.gl.spinStart(d);
+      });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { if (map.gl) map.gl.spinEnd(d); });
+      b.addEventListener('click', (e) => { if (map.gl && e.detail === 0) map.gl.turn(d); });
+    }
     c.addEventListener('contextmenu', (e) => { if (map.gl) e.preventDefault(); });
     const point = (e) => {
       const r = c.getBoundingClientRect();
@@ -4737,11 +4747,14 @@
       else if (e.key === 'ArrowDown') mapPan(0, -step);
       else if (e.key === '+' || e.key === '=') mapZoom(2);
       else if (e.key === '-' || e.key === '_') mapZoom(0.5);
-      else if (map.gl && (e.key === 'q' || e.key === 'Q')) { map.gl.turn(1); mapDraw(); }
-      else if (map.gl && (e.key === 'e' || e.key === 'E')) { map.gl.turn(-1); mapDraw(); }
+      else if (map.gl && (e.key === 'q' || e.key === 'Q')) map.gl.spinStart(1);
+      else if (map.gl && (e.key === 'e' || e.key === 'E')) map.gl.spinStart(-1);
       else return;
       e.preventDefault();
     });
+    // Q / E released (or the map loses the focus): a held key stops turning, a tap becomes an eased quarter turn.
+    c.addEventListener('keyup', (e) => { if (map.gl && /^[qQeE]$/.test(e.key)) map.gl.spinEnd(/^[qQ]$/.test(e.key) ? 1 : -1); });
+    c.addEventListener('blur', () => { if (map.gl) map.gl.spinEnd(); });
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => mapDraw()).observe(c);
     else window.addEventListener('resize', () => mapDraw());
     $('btnMapZoomIn').addEventListener('click', () => mapZoom(2));
