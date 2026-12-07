@@ -367,6 +367,23 @@ verification), then press **Try again**.
 The message on the screen gives the reason. In most cases it is enough to fix the problem and run
 `Setup.cmd` again with the same folder. Server logs are in the install folder under `app\logs`.
 
+## Making a release
+
+For maintainers. Set the new version in `app\VERSION` (`X.Y.Z`; the panel, setup and the update notice all read it),
+commit, then run from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-release.ps1
+```
+
+This builds the panel once in a temporary folder (to check that the source compiles and has the right version) and
+writes `dist\bedrock-server-panel-<version>.zip` plus `dist\bedrock-server-panel-<version>.zip.sha256`. The ZIP holds
+the git-tracked `Setup.cmd`, `setup.ps1`, `Uninstall.cmd`, the READMEs, `LICENSE` (if present) and the `app` folder;
+no compiled panel (setup builds it on the user's computer) and no tests or tools. The same commit always gives the
+same ZIP. The script refuses to run with uncommitted changes or untracked files unless `-AllowDirty` is given.
+Tag the commit as `v<version>` and attach both files to the GitHub release; the panel's update notice compares that
+tag with `app\VERSION`.
+
 ## License note
 
 - The Minecraft server software (Bedrock Dedicated Server) is **not included in this repository**; setup

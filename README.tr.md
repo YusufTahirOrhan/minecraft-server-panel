@@ -352,6 +352,23 @@ Bağlantı noktası her zaman `19132`'dir. Kart bir sorun gösteriyorsa yazan y�
 Ekrandaki mesaj nedenini söyler. Çoğu durumda sorunu giderip `Setup.cmd`'yi aynı klasörle yeniden
 çalıştırmak yeterlidir. Sunucu kayıtları kurulum klasöründe `app\logs` altındadır.
 
+## Sürüm hazırlama
+
+Geliştiriciler için. Yeni sürümü `app\VERSION` dosyasına yazın (`X.Y.Z`; panel, kurulum ve güncelleme bildirimi
+hep buradan okur), değişikliği commit edin ve depo kökünde çalıştırın:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-release.ps1
+```
+
+Betik paneli bir kez geçici bir klasörde derler (kaynağın derlendiğini ve sürümün doğru olduğunu denetlemek için) ve
+`dist\bedrock-server-panel-<sürüm>.zip` ile `dist\bedrock-server-panel-<sürüm>.zip.sha256` dosyalarını yazar. ZIP'te
+git'te izlenen `Setup.cmd`, `setup.ps1`, `Uninstall.cmd`, README dosyaları, `LICENSE` (varsa) ve `app` klasörü
+bulunur; derlenmiş panel (kurulum onu kullanıcının bilgisayarında derler), testler ve araçlar bulunmaz. Aynı commit
+her zaman aynı ZIP'i verir. Commit edilmemiş değişiklik ya da izlenmeyen dosya varsa betik `-AllowDirty` verilmedikçe
+çalışmaz. Commit'i `v<sürüm>` olarak etiketleyip iki dosyayı GitHub sürümüne ekleyin; paneldeki güncelleme bildirimi
+bu etiketi `app\VERSION` ile karşılaştırır.
+
 ## Lisans notu
 
 - Minecraft sunucu yazılımı (Bedrock Dedicated Server) **bu depoya dahil değildir**; kurulum onu doğrudan

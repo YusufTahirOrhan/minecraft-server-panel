@@ -60,6 +60,9 @@ app/src/*.pdb
 /_yonetim/
 /yedekler/
 
+# --- Release output (tools\make-release.ps1) ---
+/dist/
+
 # --- General ---
 # The playit (internet sharing) secret key and agent never enter the repository
 playit.toml
