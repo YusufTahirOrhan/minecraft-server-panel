@@ -26,7 +26,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - server settings: name, game mode, difficulty, player count, view distance and more
   - console and messages to all players
   - worlds: choose a world, create a new world
-  - backups and **restore from backup**
+  - backups and **restore from backup**, optionally with a **second backup folder** (USB drive or OneDrive folder)
   - one-click Minecraft server updates (Microsoft's signature is verified)
 - **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
 - **Online play (optional, off by default).** Friends who are not at your home can join too; details below.
@@ -228,6 +228,22 @@ worlds and settings are kept.
   backup (while the server is stopped). The current state of the world is backed up separately first; the
   restored world is selected for the next start. Server settings and the allowlist are not
   restored from backups.
+
+### Second backup folder (optional)
+
+Off by default. In the panel's **Management** section (on the server computer only) you can enter a folder on
+another drive, for example a USB drive (`E:\Minecraft backups`) or your OneDrive folder. After every backup made
+when the server stops, the backup is also copied there, checked (size and SHA-256 must match) and the 10 newest
+copies are kept there as well; only files named `backup_<date>.zip` are ever deleted from that folder.
+
+- The folder must be a full path on a drive letter outside the install folder; a drive root such as `E:\` is
+  allowed, network paths (`\\server\share`) are not. It must exist when you save it.
+- If the drive is not connected or the folder is missing when the server stops, the copy is skipped: the server
+  still stops normally, the server log gets a warning and the panel shows it next to **Last shutdown**. The next
+  backup is copied again once the drive is back.
+- The **Backups** card shows the second folder and how many copies it holds (read-only). Restores always use
+  the backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
+- Only the backup made when the server stops is copied (not the backups made before an update or a restore).
 
 ## Uninstalling
 

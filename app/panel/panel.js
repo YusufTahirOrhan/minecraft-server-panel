@@ -116,6 +116,8 @@
       'lastShutdown.backup': 'yedek alındı ({mb} MB)',
       'lastShutdown.force': 'sunucu zorla kapatıldı',
       'lastShutdown.problem': 'Sorun: {errors}',
+      'lastShutdown.secondOk': 'ikinci klasöre de kopyalandı',
+      'lastShutdown.secondProblem': 'İkinci kopya alınamadı: {message}',
 
       'banner.orphanedLocal': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
       'banner.orphanedRemote': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Bilgisayarın masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
@@ -251,6 +253,10 @@
       'management.scheduledStopTime': 'Kapanış saati',
       'management.scheduledStopNote': 'Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.',
       'management.scheduledStopInvalid': 'Kapanış saatini SS:DD biçiminde girin (örn. 23:00).',
+      'management.secondBackup': 'İkinci yedek klasörü (isteğe bağlı)',
+      'management.secondBackupExample': 'örn. D:\\Yedekler',
+      'management.secondBackupNote': 'Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_<tarih>.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
+      'management.summarySecondBackup': 'ikinci yedek klasörü açık',
       'management.power': 'Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al',
       'management.powerNote': 'Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez. Değişiklik sunucunun bir sonraki açılışında geçerli olur.',
       'management.welcome': 'Girenlere hoş geldin mesajı',
@@ -461,6 +467,9 @@
       'backup.ok': 'Geri yükleme tamamlandı.',
       'backup.failed': 'Geri yükleme yapılamadı.',
       'backup.responseNone': 'Geri yükleme isteğine yanıt alınamadı. İşlem sürüyorsa bitince listeler yenilenir; ayrıntılar kayıt klasöründeki geri yükleme kaydında.',
+      'backup.second': 'İkinci kopya: {folder} · {n} yedek',
+      'backup.secondLast': ' · en yenisi {when}',
+      'backup.secondUnavailable': 'İkinci yedek klasörüne şu an ulaşılamıyor ({folder}). Sürücü takılınca sonraki yedekler yine kopyalanır.',
 
       'phone.title': 'Telefondan erişim',
       'phone.key': 'Bu panel telefonlardan da açılabilsin',
@@ -648,6 +657,8 @@
       'lastShutdown.backup': 'backed up ({mb} MB)',
       'lastShutdown.force': 'the server was force-stopped',
       'lastShutdown.problem': 'Problem: {errors}',
+      'lastShutdown.secondOk': 'also copied to the second folder',
+      'lastShutdown.secondProblem': 'Second copy not made: {message}',
 
       'banner.orphanedLocal': 'The server is running without its management process, so the panel cannot stop it. Use the desktop shortcut that stops the server.',
       'banner.orphanedRemote': "The server is running without its management process, so the panel cannot stop it. Use the shortcut that stops the server on the computer's desktop.",
@@ -783,6 +794,10 @@
       'management.scheduledStopTime': 'Stop time',
       'management.scheduledStopNote': 'If the server is running at that time, players online are warned 30 seconds in advance; the world is saved and backed up. It never starts the server. If the server is started after that time, it stops at the same time the next day.',
       'management.scheduledStopInvalid': 'Enter the stop time as HH:MM (e.g. 23:00).',
+      'management.secondBackup': 'Second backup folder (optional)',
+      'management.secondBackupExample': 'e.g. D:\\Backups',
+      'management.secondBackupNote': 'Every backup made when the server stops is also copied to this folder (e.g. a USB drive or your OneDrive folder), and the 10 newest are kept there too; only files named backup_<date>.zip are ever deleted. If the drive is not connected, the copy is skipped and the server still stops normally. Leave empty to turn it off. Restores always use the backups on this computer.',
+      'management.summarySecondBackup': 'second backup folder on',
       'management.power': 'Switch to the High Performance power plan while the server runs, and switch back when it stops',
       'management.powerNote': "When on, closing the lid of a plugged-in laptop won't stop the server either. When off, the computer's power settings are never touched. Either way, the computer won't go to sleep while the server is running. Changes apply the next time the server starts.",
       'management.welcome': 'Welcome message for players who join',
@@ -993,6 +1008,9 @@
       'backup.ok': 'Restore complete.',
       'backup.failed': 'The restore failed.',
       'backup.responseNone': 'No response to the restore request. If it is still running, the lists refresh when it finishes; details are in the restore log in the log folder.',
+      'backup.second': 'Second copy: {folder} · backups: {n}',
+      'backup.secondLast': ' · newest {when}',
+      'backup.secondUnavailable': 'The second backup folder is not available right now ({folder}). Later backups are copied again once the drive is connected.',
 
       'phone.title': 'Phone access',
       'phone.key': 'Allow opening this panel from phones',
@@ -1567,11 +1585,16 @@
       if (lastShutdown.Automatic) part.push(automatic);
       if (lastShutdown.Scheduled) part.push(t('lastShutdown.scheduled'));
       if (lastShutdown.Backup) part.push(t('lastShutdown.backup', { mb: count(lastShutdown.BackupMB) }));
+      if (lastShutdown.SecondBackup === 'ok') part.push(t('lastShutdown.secondOk'));
       if (lastShutdown.Forced) part.push(t('lastShutdown.force'));
       if (errors.length) {
         if (lastShutdown.Automatic) lastShutdownEl.append(el('span', { class: 'alt' }, automatic));
         lastShutdownEl.append(el('span', { class: 'alt error-text' }, t('lastShutdown.problem', { errors: errors.join(' · ') })));
       } else if (part.length) lastShutdownEl.append(el('span', { class: 'alt' }, part.join(' · ')));
+      // The second copy never fails the stop; a missing drive or a failed copy is only shown as a warning.
+      if (lastShutdown.SecondBackup === 'unavailable' || lastShutdown.SecondBackup === 'error') {
+        lastShutdownEl.append(el('span', { class: 'alt warning-text' }, t('lastShutdown.secondProblem', { message: String(lastShutdown.SecondBackupMessage || lastShutdown.SecondBackup) })));
+      }
     }
   }
 
@@ -2003,6 +2026,7 @@
       if (powerExists) f.namedItem('ChangePowerPlan').checked = a.ChangePowerPlan === true;
       f.namedItem('scheduledStopEnabled').checked = a.scheduledStopEnabled === true;
       if (a.scheduledStopTime) f.namedItem('scheduledStopTime').value = String(a.scheduledStopTime);
+      f.namedItem('secondBackupFolder').value = a.secondBackupFolder == null ? '' : String(a.secondBackupFolder);
       f.namedItem('welcomeEnabled').checked = !!a.welcomeEnabled;
       f.namedItem('welcomeText').value = a.welcomeText == null ? '' : String(a.welcomeText);
       state.managementDirty = false;
@@ -2040,6 +2064,7 @@
         part.push(t('management.summaryAutoOff'));
       }
       if (a.scheduledStopEnabled === true && a.scheduledStopTime) part.push(t('management.summaryScheduledStop', { time: String(a.scheduledStopTime) }));
+      if (a.secondBackupFolder) part.push(t('management.summarySecondBackup'));
       part.push(t('management.summaryWelcome', { status: a.welcomeEnabled ? t('common.onLower') : t('common.offLower') }));
     }
     const summary = $('managementSummary');
@@ -2653,6 +2678,7 @@
     const maintenance = maintenanceRunning();
     const off = serverOff() && !update;
     refreshTimes(ul);
+    renderSecondBackup(y.second);
     const signature = JSON.stringify([list, online, off, update, maintenance, state.backLoaded, state.safetyBackup]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
@@ -2696,6 +2722,17 @@
     const counter = $('backupCounter');
     counter.textContent = Math.min(list.length, maxCount) + ' / ' + maxCount + (more > 0 ? t('backup.kept', { n: more }) : '');
     counter.title = more > 0 ? t('backup.keptTitle') : '';
+  }
+
+  // Second backup folder (read-only): where the copies go and whether the drive is reachable right now.
+  function renderSecondBackup(s) {
+    const p = $('secondBackupInfo');
+    p.classList.toggle('hidden', !s);
+    p.classList.toggle('warning-text', !!s && !s.available);
+    if (!s) return;
+    const list = array(s.backups);
+    p.textContent = !s.available ? t('backup.secondUnavailable', { folder: String(s.folder) })
+      : t('backup.second', { folder: String(s.folder), n: list.length }) + (list.length ? t('backup.secondLast', { when: relative(list[0].date) }) : '');
   }
 
   async function restore(x) {
@@ -3526,7 +3563,9 @@
       scheduledStopEnabled: scheduledOn,
       scheduledStopTime: STOP_TIME.test(stopTime) ? stopTime : null,
       welcomeEnabled: f.namedItem('welcomeEnabled').checked,
-      welcomeText: text
+      welcomeText: text,
+      // Only changed on the server computer (the field is hidden on phones and the panel refuses it from them).
+      secondBackupFolder: state.local ? f.namedItem('secondBackupFolder').value.trim() : null
     };
     const old = (state.management && state.management.values) || {};
     if (settingExists(old, 'ChangePowerPlan')) newValue.ChangePowerPlan = f.namedItem('ChangePowerPlan').checked;

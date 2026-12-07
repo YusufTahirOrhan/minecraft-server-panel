@@ -1453,7 +1453,7 @@ namespace ServerPanel
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
                     case "/api/gamerules": return JsonResponse(GetGameRules());
-                    case "/api/management": return JsonResponse(SaveManagement(g));
+                    case "/api/management": return JsonResponse(SaveManagement(g, i.IsLocal));
                     case "/api/allowlist/add": return JsonResponse(AddToAllowlist(Str(g, "name")));
                     case "/api/allowlist/remove": return JsonResponse(RemoveFromAllowlist(Str(g, "name")));
                     case "/api/allowlist/enable": return JsonResponse(EnableAllowlist(g));
@@ -3102,8 +3102,31 @@ namespace ServerPanel
         const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
-            "ScheduledStopEnabled", "ScheduledStopTime"
+            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder"
         };
+
+        // Second backup folder (SecondBackupFolder; "" = off): an absolute path on a drive letter (D:\Backups, E:\ - a drive root is allowed),
+        // at most 200 characters; no network (\\server) or relative paths, no "." / ".." / empty parts, no part ending in a dot or space, no
+        // device names, no characters Windows does not allow; not the install folder or anything inside it. The same rule as common.ps1
+        // Test-SecondBackupFolder. Whether the folder exists is checked when saving from the panel and again on every copy.
+        internal static bool IsValidSecondBackupFolder(string s)
+        {
+            if (s == null || s.Length < 3 || s.Length > 200) return false;
+            char d = s[0];
+            if (!((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z')) || s[1] != ':' || s[2] != '\\' || s.Contains("\\\\")) return false;
+            var rest = s.Substring(3);
+            if (rest.EndsWith("\\")) rest = rest.Substring(0, rest.Length - 1);
+            if (rest.Length > 0)
+                foreach (var part in rest.Split('\\'))
+                {
+                    if (part.Length == 0 || part == "." || part == ".." || part.EndsWith(".") || part.EndsWith(" ")) return false;
+                    if (part.IndexOfAny("<>:\"/|?*".ToCharArray()) >= 0 || part.Any(ch => ch < 32)) return false;
+                    if (Regex.IsMatch(part, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return false;
+                }
+            var folder = s.TrimEnd('\\') + "\\";
+            var root = RootDir.TrimEnd('\\') + "\\";
+            return !folder.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
 
         // Scheduled nightly stop (applied by server-host.ps1): off by default; the time is "HH:mm" (local, 24-hour clock).
         const string DefaultScheduledStopTime = "23:00";
@@ -3186,6 +3209,8 @@ namespace ServerPanel
             a["ScheduledStopEnabled"] = o is bool && (bool)o;
             var stopTime = ValueOf(raw, "ScheduledStopTime") as string;
             a["ScheduledStopTime"] = IsValidStopTime(stopTime) ? stopTime : DefaultScheduledStopTime;
+            var secondFolder = ValueOf(raw, "SecondBackupFolder") as string;
+            a["SecondBackupFolder"] = IsValidSecondBackupFolder(secondFolder) ? secondFolder : "";
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -3219,6 +3244,7 @@ namespace ServerPanel
             d["internetEnabled"] = a["InternetEnabled"];
             d["scheduledStopEnabled"] = a["ScheduledStopEnabled"];
             d["scheduledStopTime"] = a["ScheduledStopTime"];
+            d["secondBackupFolder"] = a["SecondBackupFolder"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -3230,7 +3256,7 @@ namespace ServerPanel
             return r;
         }
 
-        static Dictionary<string, object> SaveManagement(Dictionary<string, object> g)
+        static Dictionary<string, object> SaveManagement(Dictionary<string, object> g, bool local)
         {
             lock (operationLock)
             lock (managementSettingsLock)
@@ -3281,6 +3307,24 @@ namespace ServerPanel
                                 if (!IsValidStopTime(time))
                                     return Result(false, T("Planlı kapanış saati SS:DD biçiminde olmalı (örn. 23:00).", "The scheduled stop time must be HH:MM (e.g. 23:00)."));
                                 a["ScheduledStopTime"] = time;
+                                break;
+                            }
+                        case "secondBackupFolder":
+                            {
+                                // Only from the server computer (a phone must not pick where backups are written or which old backups get deleted).
+                                if (!local) return Result(false, T("İkinci yedek klasörü yalnızca sunucu bilgisayarından değiştirilebilir.", "The second backup folder can only be changed on the server computer."));
+                                var folder = kv.Value as string;
+                                if (folder == null) return Result(false, InvalidValue);
+                                folder = folder.Trim();
+                                if (folder.Length > 0)
+                                {
+                                    if (!IsValidSecondBackupFolder(folder))
+                                        return Result(false, T("İkinci yedek klasörü, kurulum klasörünün dışında tam bir yol olmalı (örn. D:\\Yedekler); ağ yolları kabul edilmez.",
+                                            "The second backup folder must be a full path outside the install folder (e.g. D:\\Backups); network paths are not accepted."));
+                                    if (!Directory.Exists(folder))
+                                        return Result(false, T("Klasör bulunamadı. Sürücüyü takın ya da klasörü oluşturup yeniden deneyin.", "Folder not found. Connect the drive or create the folder, then try again."));
+                                }
+                                a["SecondBackupFolder"] = folder;
                                 break;
                             }
                         case "internetEnabled":
@@ -4344,7 +4388,40 @@ namespace ServerPanel
             var s = new Dictionary<string, object>();
             s["backups"] = list;
             s["maxCount"] = 10;
+            s["second"] = GetSecondBackups();
             return s;
+        }
+
+        static readonly Regex SecondBackupNamePattern = new Regex(@"^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.zip\z");
+
+        // The second backup folder (read-only list; restore always uses the local backups folder): null if the setting is off.
+        // A drive that is not ready (USB drive unplugged) is not waited for: available = false.
+        static Dictionary<string, object> GetSecondBackups()
+        {
+            var folder = (string)ReadManagementSettings()["SecondBackupFolder"];
+            if (string.IsNullOrEmpty(folder)) return null;
+            var r = new Dictionary<string, object>();
+            r["folder"] = folder;
+            var list = new List<object>();
+            bool available = false;
+            try
+            {
+                available = new DriveInfo(folder.Substring(0, 1)).IsReady && Directory.Exists(folder);
+                if (available)
+                    foreach (var f in new DirectoryInfo(folder).GetFiles("backup_*.zip").Where(x => SecondBackupNamePattern.IsMatch(x.Name)).OrderByDescending(x => x.Name))
+                    {
+                        var b = new Dictionary<string, object>();
+                        b["name"] = f.Name;
+                        b["sizeMB"] = Math.Round(f.Length / 1048576.0, 1);
+                        b["bytes"] = f.Length;
+                        b["date"] = f.LastWriteTime.ToString("s");
+                        list.Add(b);
+                    }
+            }
+            catch { available = false; }   // not logged: the list is refreshed every 30 seconds
+            r["available"] = available;
+            r["backups"] = list;
+            return r;
         }
 
         // A zip's contents come from the cache by file name, size and modification time (the list refreshes every 30 s).

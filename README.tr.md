@@ -26,7 +26,7 @@ bir panelden yönetilir.
   - sunucu ayarları: ad, oyun modu, zorluk, oyuncu sayısı, görüş mesafesi ve diğerleri
   - konsol ve tüm oyunculara mesaj
   - dünyalar: dünya seçme, yeni dünya oluşturma
-  - yedekler ve **yedekten geri yükleme**
+  - yedekler ve **yedekten geri yükleme**; istenirse **ikinci yedek klasörü** (USB bellek ya da OneDrive klasörü)
   - Minecraft sunucusunu tek tıkla güncelleme (Microsoft imzası doğrulanır)
 - **Paneli telefondan açma (isteğe bağlı, varsayılan kapalı).** Panel, aynı Wi-Fi'daki telefonun tarayıcısından PIN ile açılabilir; ayrıntılar aşağıda.
 - **İnternetten katılım (isteğe bağlı, varsayılan kapalı).** Evde olmayan arkadaşlar da katılabilir; ayrıntılar aşağıda.
@@ -217,6 +217,22 @@ yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrula
 - Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
+
+### İkinci yedek klasörü (isteğe bağlı)
+
+Varsayılan olarak kapalıdır. Panelin **Yönetim** bölümünde (yalnızca sunucu bilgisayarında) başka bir sürücüde
+bir klasör girebilirsiniz; örneğin bir USB bellek (`E:\Minecraft yedekleri`) ya da OneDrive klasörünüz. Sunucu
+her kapandığında alınan yedek bu klasöre de kopyalanır, doğrulanır (boyut ve SHA-256 aynı olmalı) ve orada da en
+yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyalar silinir.
+
+- Klasör, kurulum klasörünün dışında, sürücü harfli tam bir yol olmalıdır; `E:\` gibi bir sürücü kökü olabilir,
+  ağ yolları (`\\sunucu\paylasim`) olamaz. Kaydederken klasör var olmalıdır.
+- Sunucu kapanırken sürücü takılı değilse ya da klasör yoksa kopya atlanır: sunucu yine normal kapanır, sunucu
+  kaydına bir uyarı yazılır ve panel bunu **Son kapanış** satırında gösterir. Sürücü geri gelince sonraki yedek
+  yine kopyalanır.
+- **Yedekler** kartı ikinci klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
+  bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
+- Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
 
 ## Kaldırma
 

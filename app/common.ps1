@@ -327,7 +327,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 9 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 10 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -344,6 +344,7 @@ function Get-ManagementSettings([switch]$Strict) {
     ChangePowerPlan = $false                 # High performance power plan and lid setting while the server runs (off if missing)
     ScheduledStopEnabled = $false            # scheduled nightly stop (off if missing)
     ScheduledStopTime    = $DefaultScheduledStopTime   # 'HH:mm' (local time, 24-hour clock)
+    SecondBackupFolder   = ''                    # second backup folder (absolute drive path, e.g. D:\Backups); '' = off
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -357,6 +358,29 @@ function Get-ManagementSettings([switch]$Strict) {
 
 # Is the text a valid scheduled stop time ('HH:mm', 00:00-23:59, two digits each; the same rule as the panel)?
 function Test-ScheduledStopTime([string]$s) { return ($s -cmatch '^([01][0-9]|2[0-3]):[0-5][0-9]$') }
+
+# Is the text a valid second backup folder (the same rule as the panel's IsValidSecondBackupFolder)? An absolute path on a drive
+# letter (D:\Backups, E:\ - a drive root is allowed), at most 200 characters; no network (\\server) or relative paths, no "." / ".." / empty
+# parts, no part ending in a dot or space, no device names (CON, NUL, ...), no characters Windows does not allow; not the install
+# folder or anything inside it (bedrock\backups included). Whether the folder exists is checked when copying (USB drive unplugged = skipped).
+function Test-SecondBackupFolder([string]$s) {
+  if (-not $s -or $s.Length -lt 3 -or $s.Length -gt 200) { return $false }
+  if ($s -cnotmatch '^[A-Za-z]:\\' -or $s.Contains('\\')) { return $false }
+  $rest = $s.Substring(3)
+  if ($rest.EndsWith('\')) { $rest = $rest.Substring(0, $rest.Length - 1) }
+  if ($rest.Length -gt 0) {
+    foreach ($part in $rest.Split('\')) {
+      if ($part.Length -eq 0 -or $part -eq '.' -or $part -eq '..' -or $part.EndsWith('.') -or $part.EndsWith(' ')) { return $false }
+      if ($part.IndexOfAny([char[]]'<>:"/|?*') -ge 0) { return $false }
+      foreach ($ch in $part.ToCharArray()) { if ([int]$ch -lt 32) { return $false } }
+      if ($part -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$') { return $false }
+    }
+  }
+  $folder = $s.TrimEnd('\') + '\'
+  $root = ([string]$RootDir).TrimEnd('\') + '\'
+  if ($folder.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  return $true
+}
 
 function Read-ManagementSettingsFile($a, [bool]$Strict) {
   try {
@@ -398,6 +422,8 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [bool]) { $a.ScheduledStopEnabled = [bool]$p.Value }
     $p = $o['ScheduledStopTime']
     if ($p -and $p.Value -is [string] -and (Test-ScheduledStopTime ([string]$p.Value))) { $a.ScheduledStopTime = [string]$p.Value }
+    $p = $o['SecondBackupFolder']
+    if ($p -and $p.Value -is [string] -and (Test-SecondBackupFolder ([string]$p.Value))) { $a.SecondBackupFolder = [string]$p.Value }
   } catch { }
   return $a
 }
@@ -594,6 +620,61 @@ function New-Backup([string]$Keep) {
     Kept = $kept
     Total  = $all.Count - $deleted.Count
   }
+}
+
+# Name of a backup made by New-Backup (backup_yyyy-MM-dd_HH-mm-ss.zip): only files with exactly this name are ever deleted from the second folder.
+$BackupFilePattern = '^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.zip$'
+
+# Copies a backup made by New-Backup to the second backup folder (SecondBackupFolder setting) and keeps the newest $BackupCount
+# backups there too. Never throws and never waits for a missing drive: if the setting is off, Status = 'off'; if the drive or folder
+# is not there right now (USB drive unplugged, OneDrive folder removed), Status = 'unavailable' and nothing is written; on any
+# other problem Status = 'error'. The copy is written as <name>.tmp, checked (size and SHA-256 equal to the local backup) and only
+# then renamed; only files whose name matches $BackupFilePattern (and our own leftover .tmp files) are ever deleted there.
+function Copy-BackupToSecondFolder([string]$BackupPath) {
+  $r = [pscustomobject]@{ Status = 'off'; Folder = $null; File = $null; Message = $null; Deleted = @() }
+  try {
+    $folder = [string](Get-ManagementSettings).SecondBackupFolder
+    if (-not $folder) { return $r }
+    $r.Folder = $folder
+    $name = [IO.Path]::GetFileName($BackupPath)
+    if ($name -notmatch $BackupFilePattern -or -not [IO.File]::Exists($BackupPath)) { throw ((Get-LocalizedText 'Yedek dosyası bulunamadı: ' 'Backup file not found: ') + $BackupPath) }
+    $drive = New-Object IO.DriveInfo ($folder.Substring(0, 1))
+    if (-not $drive.IsReady -or -not [IO.Directory]::Exists($folder)) {
+      $r.Status = 'unavailable'
+      $r.Message = (Get-LocalizedText 'İkinci yedek klasörüne ulaşılamadı (sürücü takılı değil ya da klasör yok): {0}' 'The second backup folder is not available (drive not connected or folder missing): {0}') -f $folder
+      return $r
+    }
+    $size = (New-Object IO.FileInfo $BackupPath).Length
+    if ($drive.AvailableFreeSpace -lt ($size + 1MB)) { throw ((Get-LocalizedText 'İkinci yedek klasöründe yeterli boş yer yok.' 'Not enough free space in the second backup folder.')) }
+    foreach ($old in @([IO.Directory]::GetFiles($folder, 'backup_*.zip.tmp'))) {
+      if ([IO.Path]::GetFileName($old) -match ($BackupFilePattern.TrimEnd('$') + '\.tmp$')) { try { [IO.File]::Delete($old) } catch { } }
+    }
+    $target = Join-Path $folder $name
+    $temp = $target + '.tmp'
+    try {
+      [IO.File]::Copy($BackupPath, $temp, $true)
+      $copied = (New-Object IO.FileInfo $temp).Length
+      $same = $copied -eq $size -and (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $BackupPath -Algorithm SHA256).Hash
+      if (-not $same) { throw (Get-LocalizedText 'Kopya doğrulanamadı (boyut ya da SHA-256 farklı).' 'The copy could not be verified (size or SHA-256 differs).') }
+      if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
+      [IO.File]::Move($temp, $target)
+    } finally {
+      if ([IO.File]::Exists($temp)) { try { [IO.File]::Delete($temp) } catch { } }
+    }
+    $r.File = $target
+    $all = @([IO.Directory]::GetFiles($folder, 'backup_*.zip') | ForEach-Object { [IO.Path]::GetFileName($_) } | Where-Object { $_ -match $BackupFilePattern } | Sort-Object -Descending)
+    if ($all.Count -gt $BackupCount) {
+      foreach ($old in $all[$BackupCount..($all.Count - 1)]) {
+        if ($old -ieq $name) { continue }
+        try { [IO.File]::Delete((Join-Path $folder $old)); $r.Deleted += $old } catch { }
+      }
+    }
+    $r.Status = 'ok'
+  } catch {
+    $r.Status = 'error'
+    $r.Message = (Get-LocalizedText 'İkinci yedek klasörüne kopyalanamadı: ' 'Could not copy to the second backup folder: ') + $_.Exception.Message
+  }
+  return $r
 }
 
 function Remove-OldLogs {

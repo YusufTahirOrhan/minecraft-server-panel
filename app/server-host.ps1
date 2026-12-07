@@ -1343,6 +1343,8 @@ try {
     BackupMB         = $null
     BackupCount     = $null
     DeletedBackups = @()
+    SecondBackup     = $null   # copy to the second backup folder: 'ok', 'unavailable', 'error' ($null: setting off or no backup)
+    SecondBackupMessage = $null
     Power             = @()
     Errors         = @()
   }
@@ -1382,6 +1384,15 @@ try {
       $summary.Backup = $y.Path; $summary.BackupMB = $y.MB; $summary.BackupCount = $y.Total; $summary.DeletedBackups = @($y.Deleted)
       Write-Log ((Get-LocalizedText 'Yedek alındı: {0} ({1} MB, {2} dosya). Klasörde {3} yedek var (en fazla {4}).' 'Backup saved: {0} ({1} MB, {2} files). The folder holds {3} backups (at most {4}).') -f $y.Path, $y.MB, $y.File, $y.Total, $BackupCount)
       foreach ($s in $y.Deleted) { Write-Log ((Get-LocalizedText 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) }
+      # Second copy (USB drive / OneDrive folder): never fails the stop; a missing drive is only logged and shown in the panel.
+      $c = Copy-BackupToSecondFolder $y.Path
+      if ($c.Status -ne 'off') {
+        $summary.SecondBackup = $c.Status; $summary.SecondBackupMessage = $c.Message
+        if ($c.Status -eq 'ok') {
+          Write-Log ((Get-LocalizedText 'Yedek ikinci klasöre de kopyalandı: {0}' 'Backup also copied to the second folder: {0}') -f $c.File)
+          foreach ($s in $c.Deleted) { Write-Log ((Get-LocalizedText 'İkinci klasörden eski yedek silindi: ' 'Old backup deleted from the second folder: ') + $s) }
+        } else { Write-Log ('WARNING: ' + $c.Message) }
+      }
     } catch { $errors.Add((Get-LocalizedText 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Write-Log ((Get-LocalizedText 'ERROR: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
   }
   try { [BedrockServerPanel.PowerApi]::AllowSleep(); Write-Log (Get-LocalizedText 'Uyku engeli kaldırıldı.' 'Sleep is allowed again.') } catch { }

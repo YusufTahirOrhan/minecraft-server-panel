@@ -171,6 +171,8 @@
         <label class="box full"><input type="checkbox" name="scheduledStopEnabled"> <span data-i18n="management.scheduledStop">Her gün belirli bir saatte kapat (planlı gece kapanışı)</span></label>
         <label class="full"><span data-i18n="management.scheduledStopTime">Kapanış saati</span><input name="scheduledStopTime" type="time" step="60" value="23:00" disabled></label>
         <p class="note" data-i18n="management.scheduledStopNote">Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.</p>
+        <label class="full" data-local><span data-i18n="management.secondBackup">İkinci yedek klasörü (isteğe bağlı)</span><input name="secondBackupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="örn. D:\Yedekler" data-i18n-placeholder="management.secondBackupExample"></label>
+        <p class="note" data-local data-i18n="management.secondBackupNote">Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_&lt;tarih&gt;.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>
@@ -336,6 +338,7 @@
   <section class="card" id="cardBackup" aria-labelledby="hBackup">
     <h2 id="hBackup"><span data-i18n="backup.title">Yedekler</span> <span class="counter" id="backupCounter"></span> <button class="link" data-folder="backups" data-local data-i18n="common.openFolder">Klasörü aç</button></h2>
     <ul class="list compact" id="backupList"></ul>
+    <p class="note hidden" id="secondBackupInfo"></p>
     <p class="note" data-i18n-rich="backup.note">Her kapanışta otomatik alınır; en yeni 10 yedek tutulur. <b>Geri yükle</b>, yedekteki bir dünyayı geri getirir; o dünyanın şu anki hali önce yedeklenir. Yalnızca sunucu kapalıyken yapılabilir.</p>
   </section>
 
