@@ -32,10 +32,19 @@ $JavaStateDir   = Join-Path $AppDir 'java'                       # Java player h
 $ServerEditions = @('bedrock', 'java')
 $JavaMemoryOptions = @(2048, 3072, 4096, 6144, 8192)            # MB (JavaMemoryMB; 4096 if missing or invalid)
 $Edition = 'bedrock'
-$HostMutexName   = 'Local\MinecraftServerPanel.Host'
-$UpdateMutexName = 'Local\MinecraftServerPanel.Update'   # held while update.ps1 runs
-$MaintenanceMutexName      = 'Local\MinecraftServerPanel.Restore'        # held while restore.ps1 restores from a backup
-$PanelMutexName      = 'Local\MinecraftServerPanel.Panel'       # held while ServerPanel.exe is open
+# Test isolation (MSP_TEST_MUTEX_SUFFIX): tests\run-tests.ps1 sets this environment variable so that a test run uses its own mutex
+# names and never takes or sees the locks of a real install on the same computer. A value of 1-16 characters [A-Za-z0-9-] is
+# appended as '.<value>' to every mutex name; any other value is ignored. A real install never sets it, so its names stay as they
+# are. The same rule is in setup.ps1, migrate.ps1 and app\src\MutexNames.cs (the tests check that they agree).
+function Get-MutexNameSuffix([string]$Value = $env:MSP_TEST_MUTEX_SUFFIX) {
+  if ($Value -cmatch '^[A-Za-z0-9-]{1,16}\z') { return '.' + $Value }
+  return ''
+}
+$MutexNameSuffix = Get-MutexNameSuffix
+$HostMutexName   = 'Local\MinecraftServerPanel.Host' + $MutexNameSuffix
+$UpdateMutexName = 'Local\MinecraftServerPanel.Update' + $MutexNameSuffix   # held while update.ps1 runs
+$MaintenanceMutexName      = 'Local\MinecraftServerPanel.Restore' + $MutexNameSuffix   # held while restore.ps1 restores from a backup
+$PanelMutexName      = 'Local\MinecraftServerPanel.Panel' + $MutexNameSuffix   # held while ServerPanel.exe is open
 $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
 $ManagementSettingsFile   = Join-Path $AppDir 'management-settings.json'   # management settings written by the panel
@@ -148,7 +157,7 @@ $InternetCancelFile     = Join-Path $InternetDataDir 'cancel'                 # 
 $InternetLogsDir    = Join-Path $InternetDataDir 'logs'
 $PlayitLogFile         = Join-Path $InternetLogsDir 'playitd.log'         # playitd's own (rotating) log
 $InternetLogFile       = Join-Path $InternetLogsDir 'internet.log'        # internet.ps1's log (contains no secrets)
-$InternetMutexName  = 'Local\MinecraftServerPanel.Internet'                 # held while an internet.ps1 setup operation (Download/Link/Reset) runs
+$InternetMutexName  = 'Local\MinecraftServerPanel.Internet' + $MutexNameSuffix   # held while an internet.ps1 setup operation (Download/Link/Reset) runs
 $PlayitPipeName     = Get-PlayitPipeName ([Environment]::UserName)       # \\.\pipe\<name>; NamedPipeClientStream takes only <name>
 $PlayitVersion       = '2.1.0'
 $PlayitUrl       = 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe'

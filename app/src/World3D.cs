@@ -1681,7 +1681,7 @@ namespace MinecraftServerPanel.World3D
     // result in <out>\atlas-run.txt (time, pack, result ok | error, key, name, version, count, unresolved, reused, ms, error).
     static class World3DTool
     {
-        internal const string AtlasMutexName = @"Local\MinecraftServerPanel.World3DAtlas";
+        internal static readonly string AtlasMutexName = MutexNames.Of(@"Local\MinecraftServerPanel.World3DAtlas");
 
         internal static int Run(string[] args, TextWriter o)
         {

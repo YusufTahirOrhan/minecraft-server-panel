@@ -8,7 +8,7 @@ $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10)
 $commonText = [regex]::Replace($commonText, "'Local\\MinecraftServerPanel\.(Host|Update|Restore|Panel)'", { param($m) "'Local\MSP-Test-" + $tag + '.' + $m.Groups[1].Value + "'" })
 [IO.File]::WriteAllText($commonPath, $commonText, (New-Object Text.UTF8Encoding($true)))
 . (Join-Path $fakeApp 'java.ps1')
-Check ($HostMutexName -ceq ('Local\MSP-Test-' + $tag + '.Host') -and $UpdateMutexName -like 'Local\MSP-Test-*' -and $MaintenanceMutexName -like 'Local\MSP-Test-*' -and $PanelMutexName -like 'Local\MSP-Test-*') 'scratch common.ps1 uses unique test mutex names'
+Check ($HostMutexName -ceq ('Local\MSP-Test-' + $tag + '.Host' + $MutexNameSuffix) -and $UpdateMutexName -like 'Local\MSP-Test-*' -and $MaintenanceMutexName -like 'Local\MSP-Test-*' -and $PanelMutexName -like 'Local\MSP-Test-*') 'scratch common.ps1 uses unique test mutex names'
 Use-Edition 'java'
 $utf8n = New-Object Text.UTF8Encoding($false)
 $PsExe = Join-Path $PSHOME 'powershell.exe'

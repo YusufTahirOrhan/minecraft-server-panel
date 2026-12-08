@@ -15,6 +15,12 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
 . (Join-Path $PSScriptRoot 'test-paths.ps1')
 $env:MSP_TEST_WORK = $TestWorkRoot   # child processes use the same work folder
+# Own mutex names for this run: the app appends '.<value>' to every mutex name when MSP_TEST_MUTEX_SUFFIX holds 1-16 characters
+# [A-Za-z0-9-] (app\src\MutexNames.cs, Get-MutexNameSuffix in common.ps1 / setup.ps1 / migrate.ps1). Every test process and every
+# panel, worker or script they start inherits it, so the tests never take or see the locks of a real install running on this
+# computer. A real install never has the variable. (CI runs this script too, so it gets the same isolation.)
+$env:MSP_TEST_MUTEX_SUFFIX = 'test-' + $PID
+Write-Host ('mutex names: suffix .' + $env:MSP_TEST_MUTEX_SUFFIX)
 $PsExe = Join-Path $PSHOME 'powershell.exe'
 $OutDir = Get-TestWorkDir 'out'
 [void][IO.Directory]::CreateDirectory($OutDir)

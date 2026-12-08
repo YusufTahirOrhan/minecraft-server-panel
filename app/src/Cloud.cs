@@ -83,7 +83,7 @@ namespace MinecraftServerPanel.Cloud
 
     public static class TokenStore
     {
-        public const string MutexName = @"Local\MinecraftServerPanel.CloudToken";
+        public static readonly string MutexName = MutexNames.Of(@"Local\MinecraftServerPanel.CloudToken");
 
         static byte[] Entropy(string provider) { return Encoding.UTF8.GetBytes("MinecraftServerPanel.Cloud.v1." + provider); }
 
@@ -813,8 +813,8 @@ namespace MinecraftServerPanel.Cloud
 
     public static class Worker
     {
-        public const string MutexName = @"Local\MinecraftServerPanel.CloudWorker";
-        public const string HostMutexName = @"Local\MinecraftServerPanel.Host";
+        public static readonly string MutexName = MutexNames.Of(@"Local\MinecraftServerPanel.CloudWorker");
+        public static readonly string HostMutexName = MutexNames.Of(@"Local\MinecraftServerPanel.Host");
         public static string WorkerMutex = MutexName;
         // provider, data folder -> target (null if the provider is not available in this build). Set by the provider classes.
         public static Func<string, string, ICloudTarget> TargetFactory = CreateTarget;

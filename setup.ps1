@@ -59,11 +59,19 @@ $DefaultFolder        = 'C:\mcserver'
 $DefaultServerName    = 'Minecraft Sunucusu'
 $DefaultServerNameEn  = 'Minecraft Server'
 $FirewallGroup        = 'Minecraft Server Panel'               # firewall rule group (fixed; the panel uses the same name)
-$HostMutexName        = 'Local\MinecraftServerPanel.Host'      # held while server-host.ps1 runs
-$UpdateMutexName      = 'Local\MinecraftServerPanel.Update'    # held while update.ps1 runs
-$MaintenanceMutexName = 'Local\MinecraftServerPanel.Restore'   # held while restore.ps1 runs
+# Test isolation (MSP_TEST_MUTEX_SUFFIX, set only by tests\run-tests.ps1): a value of 1-16 characters [A-Za-z0-9-] is appended as
+# '.<value>' to every mutex name so that a test run never sees the locks of a real install; any other value is ignored. Same rule
+# as app\common.ps1, app\migrate.ps1 and app\src\MutexNames.cs.
+function Get-MutexNameSuffix([string]$Value = $env:MSP_TEST_MUTEX_SUFFIX) {
+  if ($Value -cmatch '^[A-Za-z0-9-]{1,16}\z') { return '.' + $Value }
+  return ''
+}
+$MutexNameSuffix      = Get-MutexNameSuffix
+$HostMutexName        = 'Local\MinecraftServerPanel.Host' + $MutexNameSuffix      # held while server-host.ps1 runs
+$UpdateMutexName      = 'Local\MinecraftServerPanel.Update' + $MutexNameSuffix    # held while update.ps1 runs
+$MaintenanceMutexName = 'Local\MinecraftServerPanel.Restore' + $MutexNameSuffix   # held while restore.ps1 runs
 # 2.x mutex names: still checked so that setup never updates over a running 2.x server, update or restore.
-$LegacyMutexNames     = @('Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim')
+$LegacyMutexNames     = @(@('Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim') | ForEach-Object { $_ + $MutexNameSuffix })
 $PanelUrl             = 'http://127.0.0.1:19150'
 $EulaUrl              = 'https://www.minecraft.net/eula'
 $PrivacyUrl           = 'https://go.microsoft.com/fwlink/?LinkId=521839'
@@ -83,7 +91,7 @@ $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPow
 $Csc                  = [IO.Path]::Combine($env:WINDIR, 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 $RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1', 'uninstall.ps1', 'java.ps1', 'java-update.ps1',
                           'panel\index.html', 'panel\panel.js', 'panel\panel.css', 'panel\world3d.js', 'panel\world3d-mesh.js', 'panel\world3d-worker.js', 'panel\manifest.webmanifest',
-                          'src\Minimap.cs', 'src\World3D.cs', 'src\BackupFolders.cs', 'src\Cloud.cs', 'src\CloudGoogle.cs', 'src\CloudMicrosoft.cs', 'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')
+                          'src\Minimap.cs', 'src\World3D.cs', 'src\BackupFolders.cs', 'src\Cloud.cs', 'src\CloudGoogle.cs', 'src\CloudMicrosoft.cs', 'src\MutexNames.cs', 'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')
 
 # Inbound rules wanted for bedrock_server.exe (all in the $FirewallGroup group). The rule names are fixed English names,
 # the same in both languages.

@@ -636,12 +636,13 @@ static partial class ProbeFeatures
     static KeyValuePair<string, byte[]> E(string name, string text) { return new KeyValuePair<string, byte[]>(name, text == null ? null : Encoding.UTF8.GetBytes(text)); }
     static KeyValuePair<string, byte[]> E(string name, byte[] data) { return new KeyValuePair<string, byte[]>(name, data); }
 
-    // Simulates a running server for the panel: holds the server manager's lock (Local\MinecraftServerPanel.Host) for the call.
+    // Simulates a running server for the panel: holds the server manager's lock (Local\MinecraftServerPanel.Host plus the test
+    // suffix that the panel under test also uses, MSP_TEST_MUTEX_SUFFIX) for the call.
     // Skipped (returns false) if something else holds it already.
     static bool WithServerRunning(Action a)
     {
         bool created;
-        using (var m = new Mutex(true, @"Local\MinecraftServerPanel.Host", out created))
+        using (var m = new Mutex(true, MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Host"), out created))
         {
             if (!created) { Console.WriteLine("  SKIP server-running checks: the lock exists already"); return false; }
             try { a(); }

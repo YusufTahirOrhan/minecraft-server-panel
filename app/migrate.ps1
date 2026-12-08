@@ -22,9 +22,18 @@ $MigrationLegacyStartupName  = 'Sunucu Paneli (telefon).lnk'
 $MigrationStartupName        = 'Minecraft Server Panel (phone).lnk'
 $MigrationHashLimit          = 4MB                       # moved files up to this size are also compared by SHA-256
 $MigrationPathLimit          = 259                       # longest full file path allowed after a move
+# Test isolation (MSP_TEST_MUTEX_SUFFIX, set only by tests\run-tests.ps1): a value of 1-16 characters [A-Za-z0-9-] is appended as
+# '.<value>' to every mutex name so that a test run never sees the locks of a real install; any other value is ignored. Same rule
+# as app\common.ps1, setup.ps1 and app\src\MutexNames.cs.
+function Get-MigrationMutexSuffix([string]$Value = $env:MSP_TEST_MUTEX_SUFFIX) {
+  if ($Value -cmatch '^[A-Za-z0-9-]{1,16}\z') { return '.' + $Value }
+  return ''
+}
+$MigrationMutexSuffix = Get-MigrationMutexSuffix
 $MigrationLegacyMutexes = [ordered]@{
-  Host = 'Local\MCBedrockSunucuHost'; Update = 'Local\MCBedrockSunucuGuncelleme'; Restore = 'Local\MCBedrockSunucuBakim'
-  Internet = 'Local\MCBedrockSunucuInternet'; Panel = 'Local\MCBedrockSunucuPaneli'
+  Host = 'Local\MCBedrockSunucuHost' + $MigrationMutexSuffix; Update = 'Local\MCBedrockSunucuGuncelleme' + $MigrationMutexSuffix
+  Restore = 'Local\MCBedrockSunucuBakim' + $MigrationMutexSuffix; Internet = 'Local\MCBedrockSunucuInternet' + $MigrationMutexSuffix
+  Panel = 'Local\MCBedrockSunucuPaneli' + $MigrationMutexSuffix
 }
 # Bedrock Dedicated Server items at the 2.x root (the BDS set of the 2.x .gitignore). Other root files with these
 # extensions are BDS files too; anything else is left where it is and reported.

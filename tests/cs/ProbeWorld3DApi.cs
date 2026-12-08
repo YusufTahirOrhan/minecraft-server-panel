@@ -229,7 +229,7 @@ static partial class ProbeFeatures
         Check(Code(h) == 429 && Header(h, "Retry-After") == "2" && codes.Count == 5 && codes.All(c => c == 200), "queue full: 429 with Retry-After 2, the queued ones 200", h + " " + string.Join(",", codes));
 
         at.GetMethod("Trim", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(area, new object[] { DateTime.UtcNow, true });
-        at.GetField("SnapshotMutex").SetValue(area, @"Local\MinecraftServerPanel.MinimapSnapshot");
+        at.GetField("SnapshotMutex").SetValue(area, MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.MinimapSnapshot"));
 
         // The worker scripts: same origin, JavaScript, with the CSP (a worker takes its policy from its own response).
         foreach (var f in new[] { "/world3d.js", "/world3d-mesh.js", "/world3d-worker.js" })

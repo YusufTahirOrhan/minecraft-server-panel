@@ -622,10 +622,10 @@ function Test-Refusal([string]$itemName, [scriptblock]$prepare, [scriptblock]$cl
 }
 # the root bedrock_server.exe of the fixture is the sleeper: run it in place
 Test-Refusal 'running 2.x server (bedrock_server.exe process at the root)' { Start-Sleeper ([IO.Path]::Combine($e0.Root, 'bedrock_server.exe')) } { param($p) Stop-Sleeper $p } '*Minecraft sunucusu (2.x) çalışıyor. Önce masaüstündeki "Sunucuyu Kapat"*'
-Test-Refusal 'running 2.x host (mutex Local\MCBedrockSunucuHost)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuHost') } $null '*Minecraft sunucusu ya da bakım işlemi (güncelleme, geri yükleme) şu anda çalışıyor*'
-Test-Refusal 'running 2.x update (mutex)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuGuncelleme') } $null '*şu anda çalışıyor*'
-Test-Refusal 'running 2.x restore (mutex)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuBakim') } $null '*şu anda çalışıyor*'
-Test-Refusal 'running 2.x online-play task (mutex Local\MCBedrockSunucuInternet)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuInternet') } $null '*İnternet paylaşımı (playit) çalışıyor*'
+Test-Refusal 'running 2.x host (mutex Local\MCBedrockSunucuHost)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuHost' + $MigrationMutexSuffix) } $null '*Minecraft sunucusu ya da bakım işlemi (güncelleme, geri yükleme) şu anda çalışıyor*'
+Test-Refusal 'running 2.x update (mutex)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuGuncelleme' + $MigrationMutexSuffix) } $null '*şu anda çalışıyor*'
+Test-Refusal 'running 2.x restore (mutex)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuBakim' + $MigrationMutexSuffix) } $null '*şu anda çalışıyor*'
+Test-Refusal 'running 2.x online-play task (mutex Local\MCBedrockSunucuInternet)' { [void]$script:fakeMutexes.Add('Local\MCBedrockSunucuInternet' + $MigrationMutexSuffix) } $null '*İnternet paylaşımı (playit) çalışıyor*'
 $gj = [IO.Path]::Combine($e0.Root, '_yonetim\guncelleme.json')
 $gjBytes = [IO.File]::ReadAllBytes($gj)
 $gjTime = [IO.File]::GetLastWriteTimeUtc($gj)

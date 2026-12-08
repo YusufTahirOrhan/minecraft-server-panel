@@ -946,11 +946,11 @@ namespace ServerPanel
         static readonly string InternetScript = Path.Combine(AppDir, "internet.ps1");
         static readonly string PlayitDir = Path.Combine(AppDir, "playit");              // playitd.exe only
         static readonly string PlayitExe = Path.Combine(PlayitDir, "playitd.exe");
-        const string HostMutexName = @"Local\MinecraftServerPanel.Host";
-        const string UpdateMutexName = @"Local\MinecraftServerPanel.Update";
-        const string PanelMutexName = @"Local\MinecraftServerPanel.Panel";
-        const string MaintenanceMutexName = @"Local\MinecraftServerPanel.Restore";   // held by restore.ps1 while restoring a backup
-        const string InternetMutexName = @"Local\MinecraftServerPanel.Internet";   // held by internet.ps1 while a setup operation (download/link/reset) runs
+        static readonly string HostMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Host");
+        static readonly string UpdateMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Update");
+        static readonly string PanelMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Panel");
+        static readonly string MaintenanceMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Restore");   // held by restore.ps1 while restoring a backup
+        static readonly string InternetMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Internet");   // held by internet.ps1 while a setup operation (download/link/reset) runs
         const string VersionsUrl = "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links";
         static readonly string Address = "http://127.0.0.1:" + Port + "/";
         static readonly TimeSpan IdleExitTimeout = TimeSpan.FromMinutes(10);
@@ -1186,7 +1186,7 @@ namespace ServerPanel
         // ---------------------------------------------------------------- World map (minimap)
         // The map is drawn by a separate process (ServerPanel.exe --minimap-worker, Minimap.cs PanelWorker) in background mode;
         // the panel only decides when to start it and serves the finished tiles. Nothing here reads the world itself.
-        const string MinimapWorkerMutexName = @"Local\MinecraftServerPanel.Minimap";
+        static readonly string MinimapWorkerMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Minimap");
         const int MinimapTileBlocks = 512;                 // a level-0 tile is one region: 512 x 512 blocks, 1 px per block
         const int MinimapLevels = 4;                       // overview levels 1..4 (2^l regions per side in one tile)
         const int MinimapMaxTile = 4000;                   // |x|, |z| of a tile index (4000 regions = 2,048,000 blocks > world border)
@@ -1477,7 +1477,7 @@ namespace ServerPanel
         // a separate process (ServerPanel.exe --world3d-atlas, World3D.cs) into app\world3d\atlas\<pack key>\ when the setting
         // is saved (or the first time the view's status is asked for and no atlas of the pack exists). Nothing of the pack is
         // ever shipped with the panel; the atlas is served only to this computer and signed-in phones (private cache).
-        const string World3DAtlasMutexName = @"Local\MinecraftServerPanel.World3DAtlas";
+        static readonly string World3DAtlasMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.World3DAtlas");
         static readonly object world3dLock = new object();
         static Process world3dAtlasProcess;
         static string world3dAtlasTried;                 // pack path the lazy start already tried in this panel run

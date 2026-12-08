@@ -5,7 +5,7 @@
 # ---- isolation of the scratch copy ----
 Check ($RootDir -eq $fakeRoot) ('ortak copy in use: Kok=' + $RootDir)
 Check ($InternetDataDir -eq $dataPath -and $PlayitToml -eq (Join-Path $dataPath 'playit.toml')) ('InternetVeri is scratch: ' + $InternetDataDir)
-Check ($PlayitPipeName -eq $testPipe -and $InternetMutexName -eq $testMutex) 'test pipe and mutex names in use'
+Check ($PlayitPipeName -eq $testPipe -and $InternetMutexName -ceq ($testMutex + $MutexNameSuffix)) 'test pipe and mutex names in use'
 Check ($PlayitApi -like 'http://127.0.0.1:*' -and $PlayitUrl -like 'http://127.0.0.1:*') 'API base and download URL point at a closed localhost port'
 Check (-not (Test-Path -LiteralPath $dataPath)) 'loading common.ps1 + internet.ps1 created no data folder'
 Check ($PlayitExe -eq (Join-Path $fakeApp 'playit\playitd.exe') -and $InternetScript -eq (Join-Path $fakeApp 'internet.ps1')) 'PlayitExe / InternetBetik paths'
@@ -23,7 +23,7 @@ $c = $liveJson | ConvertFrom-Json
 $expectedData = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'MinecraftServerPanel\playit'
 Check ($c.DataDir -eq $expectedData) ('live DataDir = ' + $c.DataDir)
 Check ($c.PlayitExe -eq (Join-Path $Live 'playit\playitd.exe')) ('live PlayitExe = ' + $c.PlayitExe)
-Check ($c.Mutex -ceq 'Local\MinecraftServerPanel.Internet') 'live mutex name'
+Check ($c.Mutex -ceq ('Local\MinecraftServerPanel.Internet' + $MutexNameSuffix)) ('live mutex name (+ test suffix ' + $MutexNameSuffix + ')')
 Check ($c.Pipe -ceq ('minecraftserverpanel-playitd-' + [Environment]::UserName)) ('live pipe name = ' + $c.Pipe)
 Check ($c.Version -ceq '2.1.0' -and $c.Dimension -eq 7868512 -and $c.Sha -ceq '0D41B44091894FA9F4648264BF6A5DD3E11D17BA2EBCB9EBF7F5F5E0D7613FD6') 'live pinned version/size/hash'
 Check ($c.Address -ceq 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe') 'live download URL'

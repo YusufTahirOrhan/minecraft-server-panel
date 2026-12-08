@@ -2730,11 +2730,11 @@ namespace MinecraftServerPanel.Minimap
     //  - Files of the snapshot that are not in the live set are removed (pruning).
     static class SnapshotManager
     {
-        internal const string HostMutexName = @"Local\MinecraftServerPanel.Host";
-        internal const string WorkerMutexName = @"Local\MinecraftServerPanel.Minimap";
+        internal static readonly string HostMutexName = MutexNames.Of(@"Local\MinecraftServerPanel.Host");
+        internal static readonly string WorkerMutexName = MutexNames.Of(@"Local\MinecraftServerPanel.Minimap");
         // Held while the snapshot's CURRENT, MANIFEST, logs and the table set change (Take after the pre-copy) and while the
         // panel's 3D view reads the snapshot, so that a reader never sees a half-updated snapshot.
-        internal const string SnapshotMutexName = @"Local\MinecraftServerPanel.MinimapSnapshot";
+        internal static readonly string SnapshotMutexName = MutexNames.Of(@"Local\MinecraftServerPanel.MinimapSnapshot");
         internal const string Command = "__MINIMAP_SNAPSHOT__:";
         static readonly Regex DbFileName = new Regex(@"^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(log|ldb|sst))$", RegexOptions.IgnoreCase);
         static readonly Regex TableFileName = new Regex(@"^[0-9]{1,20}\.(ldb|sst)$", RegexOptions.IgnoreCase);

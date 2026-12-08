@@ -381,7 +381,7 @@ static partial class ProbeWorld3D
         Check(r.Mode == null && r.Skipped == "the snapshot is being read" && !File.Exists(Path.Combine(snap, "CURRENT")), "snapshot mutex held by a reader: the snapshot is not changed (skipped)");
         r = SnapshotManager.Take(opts());
         Check(r.Mode == "stopped" && File.Exists(Path.Combine(snap, "CURRENT")) && AreaService.Generation(snap) != 0, "mutex free: snapshot taken");
-        Check(new PanelWorkerOptions().SnapshotMutex == SnapshotManager.SnapshotMutexName && SnapshotManager.SnapshotMutexName == @"Local\MinecraftServerPanel.MinimapSnapshot",
+        Check(new PanelWorkerOptions().SnapshotMutex == SnapshotManager.SnapshotMutexName && SnapshotManager.SnapshotMutexName == @"Local\MinecraftServerPanel.MinimapSnapshot" + MinecraftServerPanel.MutexNames.Suffix,
             "the worker and the panel use Local\\MinecraftServerPanel.MinimapSnapshot");
     }
 

@@ -35,17 +35,17 @@ foreach ($d in (Join-Path $w 'k2'), (Join-Path $w 'k2-work')) { if (Test-Path -L
 [void](New-Item -ItemType Directory -Path $k2)
 Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
 Copy-Item -LiteralPath (Join-Path $b 'app\panel') -Destination $k2 -Recurse   # the page (index.html: map card)
-& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'LevelDbFixture.cs')
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'LevelDbFixture.cs')
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
 # Minimap reader/renderer (app\src\Minimap.cs): compiled directly with the synthetic LevelDB fixture; writes only below minimap-work.
-& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeMinimap.exe')) /r:System.Drawing.dll (Join-Path $src 'src\Minimap.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeMinimap.cs')
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeMinimap.exe')) /r:System.Drawing.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $src 'src\Minimap.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeMinimap.cs')
 if ($LASTEXITCODE -ne 0) { throw 'minimap probe compile failed' }
 & (Join-Path $w 'ProbeMinimap.exe') (Join-Path $w 'minimap-work')
 $third = $LASTEXITCODE
 # 3D view (app\src\World3D.cs with Minimap.cs): synthetic packs and worlds only; writes only below world3d-work.
-& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeWorld3D.cs') (Join-Path $t 'ProbeWorld3DModels.cs') (Join-Path $t 'ProbeWorld3DArea.cs')
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeWorld3D.cs') (Join-Path $t 'ProbeWorld3DModels.cs') (Join-Path $t 'ProbeWorld3DArea.cs')
 if ($LASTEXITCODE -ne 0) { throw 'world3d probe compile failed' }
 & (Join-Path $w 'ProbeWorld3D.exe') (Join-Path $w 'world3d-work')
 $fourth = $LASTEXITCODE
@@ -57,7 +57,7 @@ $fifth = $LASTEXITCODE
 
 # Cloud upload worker (app\src\Cloud.cs and the provider files): fake providers on loopback only; never a real Google or Microsoft
 # address. Writes only below cloud-work.
-$cloudSources = @(Get-ChildItem -LiteralPath (Join-Path $src 'src') -File -Filter 'Cloud*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+$cloudSources = @(@(Get-ChildItem -LiteralPath (Join-Path $src 'src') -File -Filter 'Cloud*.cs' | Sort-Object Name | ForEach-Object { $_.FullName }) + (Join-Path $src 'src\MutexNames.cs'))
 $cloudProbes = @(Get-ChildItem -LiteralPath $t -File -Filter 'ProbeCloud*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
 & $csc /nologo ('/out:' + (Join-Path $w 'ProbeCloud.exe')) /r:System.Web.Extensions.dll /r:System.Security.dll $cloudSources $cloudProbes
 if ($LASTEXITCODE -ne 0) { throw 'cloud probe compile failed' }
