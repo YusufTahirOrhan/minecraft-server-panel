@@ -91,7 +91,7 @@ $hash1 = Get-Sha $Zip
 Check ($shaText -ceq ($hash1 + '  ' + $ZipName + "`n")) 'A .sha256 = "<sha256>  <name>" (sha256sum format) and matches the ZIP' $shaText
 
 # ------------------------------------------------------------------ B. exact file list and contents
-$top = @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'LICENSE', 'LICENSE.md', 'LICENSE.txt')
+$top = @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'PRIVACY.md', 'LICENSE', 'LICENSE.md', 'LICENSE.txt')
 $expected = @(Invoke-Git $Clone @('-c', 'core.quotepath=off', 'ls-files') | Where-Object { $_ -and (($top -ccontains $_) -or $_.StartsWith('app/')) })
 $expectedSorted = [string[]]$expected.Clone(); [Array]::Sort($expectedSorted, [StringComparer]::Ordinal)
 $entries = Get-ZipEntries $Zip

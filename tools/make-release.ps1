@@ -2,7 +2,7 @@
 #   dist\minecraft-server-panel-<version>.zip         what a user needs to run Setup.cmd (no tests, tools or CI files)
 #   dist\minecraft-server-panel-<version>.zip.sha256  its SHA-256 ("<hash>  <file name>", the sha256sum format)
 # The version comes from app\VERSION (the app's single version source). The ZIP holds the git-tracked files of the release
-# set, taken from the working tree: Setup.cmd, setup.ps1, Uninstall.cmd, README.md, README.tr.md, LICENSE (if present) and
+# set, taken from the working tree: Setup.cmd, setup.ps1, Uninstall.cmd, README.md, README.tr.md, PRIVACY.md, LICENSE (if present) and
 # everything under app\. ServerPanel.exe is NOT included: setup.ps1 always builds it from app\src on the user's computer
 # (step 5). Before packing, the panel is built once from a copy of app\ in a temporary folder to make sure the source compiles
 # and carries the right version; the copy is deleted afterwards.
@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $Repo 'dist' }
 $PsExe = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
-$TopFiles = @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'LICENSE', 'LICENSE.md', 'LICENSE.txt')
+$TopFiles = @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'PRIVACY.md', 'LICENSE', 'LICENSE.md', 'LICENSE.txt')
 
 function Stop-Release([string]$m) { Write-Host ('ERROR: ' + $m) -ForegroundColor Red; exit 1 }
 

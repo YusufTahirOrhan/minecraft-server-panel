@@ -557,15 +557,26 @@ Cloud backup needs a Google and a Microsoft app registration whose public client
 without them the providers show "not configured in this build". The one-time steps are in
 [docs/cloud-setup.md](docs/cloud-setup.md).
 
-## License note
+## License and third-party components
 
-- The Minecraft server software (Bedrock Dedicated Server) is **not included in this repository**; setup
-  downloads it directly from minecraft.net. Using it means accepting the
-  [Minecraft End User License Agreement](https://www.minecraft.net/eula) and the
-  [Microsoft Privacy Statement](https://go.microsoft.com/fwlink/?LinkId=521839).
-- The Java Edition server (optional) is **not included either**: Paper is downloaded from PaperMC
-  (`fill-data.papermc.io`) and the Java runtime (Eclipse Temurin) from Adoptium only when you install it from the
-  panel, after you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
-- Geyser and Floodgate (optional, for Bedrock players on the Java server) are not included either: they are
-  downloaded from GeyserMC (`download.geysermc.org`) only when you turn them on in the panel.
-- This project is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Synergies AB.
+This project is released under the [MIT License](LICENSE) (Copyright (c) 2026 Minecraft Server Panel contributors).
+
+None of the programs below is included in this repository or in the release ZIP. Each one is downloaded by your own
+copy of the app from its official source, only when you use the feature, and its SHA-256 checksum (or, for the Bedrock
+server, Microsoft's digital signature) is checked before it is used.
+
+| Component | Used for | Downloaded from | License |
+|---|---|---|---|
+| Minecraft Bedrock Dedicated Server | the Bedrock server | minecraft.net | [Minecraft EULA](https://www.minecraft.net/eula) and [Microsoft Privacy Statement](https://go.microsoft.com/fwlink/?LinkId=521839): every user accepts them during setup |
+| Paper | the Java Edition server (optional) | fill-data.papermc.io | GPL-3.0; it runs the Minecraft server, which needs the [Minecraft EULA](https://aka.ms/MinecraftEULA): every user accepts it in the panel |
+| Eclipse Temurin (Java runtime) | running Paper | Adoptium (api.adoptium.net) | GPLv2 with the Classpath Exception |
+| Geyser and Floodgate | Bedrock players on the Java server (optional) | download.geysermc.org | MIT |
+
+Network notes:
+- On its first start, Paper downloads the Minecraft server files from Mojang; Geyser does the same on its first start.
+- While Geyser is on, it asks public STUN servers (Cloudflare, Google) for this network's address so that Bedrock
+  players can connect. No game data is sent there.
+- Cloud backup (optional) talks only to Google Drive and/or OneDrive, only after you sign in, and can only see the files
+  it uploads itself. Details: [PRIVACY.md](PRIVACY.md).
+
+This project is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Synergies AB.

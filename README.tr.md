@@ -544,14 +544,26 @@ Bulut yedeği için bir Google ve bir Microsoft uygulama kaydı gerekir; bunlar�
 `app\src\Cloud.cs` dosyasına yazılır. Kimlikler yoksa hizmetler "bu sürümde ayarlanmamış" görünür. Bir kerelik
 adımlar [docs/cloud-setup.tr.md](docs/cloud-setup.tr.md) dosyasındadır.
 
-## Lisans notu
+## Lisans ve dış bileşenler
 
-- Minecraft sunucu yazılımı (Bedrock Dedicated Server) **bu depoya dahil değildir**; kurulum onu doğrudan
-  minecraft.net'ten indirir. Kullanmak, [Minecraft Son Kullanıcı Lisans Sözleşmesi](https://www.minecraft.net/eula)
-  ile [Microsoft Gizlilik Bildirimi](https://go.microsoft.com/fwlink/?LinkId=521839)'ni kabul etmek demektir.
-- Java Edition sunucusu (isteğe bağlı) da **dahil değildir**: Paper, PaperMC'den (`fill-data.papermc.io`), Java
-  (Eclipse Temurin) da Adoptium'dan yalnızca paneldeki kurulumda, [Minecraft EULA](https://aka.ms/MinecraftEULA)
-  kabul edildikten sonra indirilir.
-- Geyser ve Floodgate (isteğe bağlı, Java sunucusundaki Bedrock oyuncuları için) da dahil değildir: yalnızca
-  panelde açıldıklarında GeyserMC'den (`download.geysermc.org`) indirilir.
-- Bu proje Mojang Studios ya da Microsoft ile bağlantılı değildir. Minecraft, Mojang Synergies AB'nin ticari markasıdır.
+Bu proje [MIT Lisansı](LICENSE) ile yayımlanır (Copyright (c) 2026 Minecraft Server Panel contributors).
+
+Aşağıdaki programların hiçbiri bu depoda ya da sürüm ZIP'inde yoktur. Her biri, yalnızca o özellik kullanıldığında,
+uygulamanın sizin bilgisayarınızdaki kopyası tarafından resmî kaynağından indirilir ve kullanılmadan önce SHA-256
+değeri (Bedrock sunucusu için Microsoft'un dijital imzası) kontrol edilir.
+
+| Bileşen | Ne için | Nereden | Lisans |
+|---|---|---|---|
+| Minecraft Bedrock Dedicated Server | Bedrock sunucusu | minecraft.net | [Minecraft EULA](https://www.minecraft.net/eula) ve [Microsoft Gizlilik Bildirimi](https://go.microsoft.com/fwlink/?LinkId=521839): her kullanıcı kurulumda kendisi kabul eder |
+| Paper | Java Edition sunucusu (isteğe bağlı) | fill-data.papermc.io | GPL-3.0; Minecraft sunucusunu çalıştırır, bunun için [Minecraft EULA](https://aka.ms/MinecraftEULA) gerekir: her kullanıcı panelde kendisi kabul eder |
+| Eclipse Temurin (Java) | Paper'ı çalıştırmak | Adoptium (api.adoptium.net) | Classpath istisnalı GPLv2 |
+| Geyser ve Floodgate | Java sunucusunda Bedrock oyuncuları (isteğe bağlı) | download.geysermc.org | MIT |
+
+Ağ notları:
+- Paper ilk açılışta Minecraft sunucu dosyalarını Mojang'dan indirir; Geyser de ilk açılışta aynısını yapar.
+- Geyser açıkken, Bedrock oyuncularının bağlanabilmesi için bu ağın adresini herkese açık STUN sunucularına
+  (Cloudflare, Google) sorar. Oraya oyun verisi gönderilmez.
+- Bulut yedeği (isteğe bağlı) yalnızca Google Drive ve/veya OneDrive ile, yalnızca giriş yaptıktan sonra konuşur ve
+  yalnızca kendi yüklediği dosyaları görebilir. Ayrıntılar: [PRIVACY.md](PRIVACY.md).
+
+Bu proje Mojang Studios ya da Microsoft ile bağlantılı değildir. Minecraft, Mojang Synergies AB'nin ticari markasıdır.
