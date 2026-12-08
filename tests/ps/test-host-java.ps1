@@ -118,6 +118,65 @@ Check ($names -ccontains 'worlds/world/level.dat' -and $names -ccontains 'worlds
 Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore -and -not [IO.Directory]::Exists((Join-Path $BedrockDir 'backups'))) 'Bedrock folder untouched (no backup there)'
 Check (@(Get-Process -Name 'java' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $JavaExe }).Count -eq 0) 'no fake java process left'
 
+# ================= Bedrock players through Geyser + Floodgate (JavaGeyserEnabled, both plugin jars present) =================
+[void][IO.Directory]::CreateDirectory((Join-Path $JavaDir 'plugins'))
+[IO.File]::WriteAllBytes((Join-Path $JavaDir 'plugins\Geyser-Spigot.jar'), [byte[]](0x50, 0x4B))
+[IO.File]::WriteAllBytes((Join-Path $JavaDir 'plugins\floodgate-spigot.jar'), [byte[]](0x50, 0x4B))
+[IO.File]::WriteAllText($ManagementSettingsFile, $settingsJson.Replace('"Language":"en"', '"Language":"en","JavaGeyserEnabled":true'), $utf8n)
+[IO.File]::WriteAllText($record, '', $utf8n)
+$h = Start-TestHost
+try {
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.Status -eq 'running' }) 'Geyser on: host reaches running'
+  Write-CommandFile 'test-join-floodgate .Steve_Phone'
+  Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players) -contains '.Steve_Phone' }) 'Floodgate join line (".Steve_Phone") -> Bedrock player in status.json'
+  $st = @((Read-StatusNow).PlayerDetails | Where-Object { $_.Name -ceq '.Steve_Phone' })[0]
+  Check ($st.Uuid -ceq '00000000-0000-0000-0009-01f64f65c7c3') ('Bedrock player keyed by the Floodgate UUID: ' + ($st | ConvertTo-Json -Compress))
+  Check (Wait-Until { (Get-RecordText).Contains('IN=tellraw .Steve_Phone {"text":"Welcome, .Steve_Phone! Players online: 1.","color":"yellow"}') }) 'welcome sent to the Bedrock player (name not quoted)'
+  Write-CommandFile 'test-chat .Steve_Phone .Mallory joined the game'
+  Write-CommandFile '__POSITION__'
+  Check (Wait-Until { $p = $null; try { $p = [IO.File]::ReadAllText($PositionsFile) | ConvertFrom-Json } catch { }; $p -and @($p.Players | Where-Object { $_.Name -ceq '.Steve_Phone' }).Count -eq 1 }) 'position of the Bedrock player read'
+  Check (-not (@((Read-StatusNow).Players) -contains '.Mallory')) 'chat ".Mallory joined the game" did not add a player'
+  $log = Get-HostLog
+  Check ($log.Contains('Bedrock players (phones, tablets): Play > Servers > Add Server > address: ') -and $log.Contains(', port 19132')) 'ready log line tells Bedrock players the address and port 19132'
+  Write-CommandFile 'test-leave .Steve_Phone'
+  Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players).Count -eq 0 }) 'Floodgate leave line -> nobody online'
+  Write-CommandFile '__STOP__'
+  Check ($h.WaitForExit(60000)) 'host exits'
+} finally {
+  if (-not $h.HasExited) { try { $h.Kill() } catch { } }
+  Stop-FakeJava
+}
+$hist = [IO.File]::ReadAllText((Join-Path $JavaStateDir 'players.json')) | ConvertFrom-Json
+Check (@($hist | Where-Object { $_.Name -ceq '.Steve_Phone' -and $_.Uuid -ceq '00000000-0000-0000-0009-01f64f65c7c3' }).Count -eq 1) 'Bedrock player in the Java player history'
+# Geyser off: the same line is not a player (the prefix is accepted only while it is on)
+[IO.File]::WriteAllText($ManagementSettingsFile, $settingsJson, $utf8n)
+$h = Start-TestHost
+try {
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.Status -eq 'running' }) 'Geyser off: host reaches running'
+  Write-CommandFile "test-join-floodgate .Eve`ntest-join Zed"
+  Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players) -contains 'Zed' }) 'Geyser off: Java player joins'
+  Check (-not (@((Read-StatusNow).Players) -contains '.Eve') -and -not (Get-HostLog).Contains('Bedrock players (phones')) 'Geyser off: a Floodgate name is not taken as a player; no Bedrock address line'
+  Write-CommandFile '__STOP__'
+  Check ($h.WaitForExit(60000)) 'host exits'
+} finally {
+  if (-not $h.HasExited) { try { $h.Kill() } catch { } }
+  Stop-FakeJava
+}
+# Geyser on but the jars are missing: warned in the log, the server still starts
+Remove-Item -LiteralPath (Join-Path $JavaDir 'plugins\floodgate-spigot.jar') -Force
+[IO.File]::WriteAllText($ManagementSettingsFile, $settingsJson.Replace('"Language":"en"', '"Language":"en","JavaGeyserEnabled":true'), $utf8n)
+$h = Start-TestHost
+try {
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.Status -eq 'running' }) 'Geyser on without the jars: host still reaches running'
+  Check ((Get-HostLog).Contains('WARNING: Bedrock players are on, but the Geyser/Floodgate plugins are not in java\plugins')) 'warning about the missing plugins in the log'
+  Write-CommandFile '__STOP__'
+  Check ($h.WaitForExit(60000)) 'host exits'
+} finally {
+  if (-not $h.HasExited) { try { $h.Kill() } catch { } }
+  Stop-FakeJava
+}
+[IO.File]::WriteAllText($ManagementSettingsFile, $settingsJson, $utf8n)
+
 # ================= refusals =================
 function Invoke-RefusedHost([string]$label) {
   [IO.File]::WriteAllText($record, '', $utf8n)
@@ -142,6 +201,28 @@ $o = Invoke-RefusedHost 'crash'
 Check ($o.Exited -and $o.Started -and $null -eq $o.Backup -and @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count -eq $backupsBefore -and $o.Errors.Contains('before it was ready')) ('server exits before "Done" -> no backup: ' + $o.Errors)
 $env:FAKE_JAVA_MODE = 'normal'
 Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore) 'Bedrock folder still untouched'
+# The other edition's server (here bedrock_server.exe of this install) running without a host: the Java host refuses to start,
+# as both can use port 19132 and only one may run.
+$bedrockExe = Join-Path $BedrockDir 'bedrock_server.exe'
+$bedrockSaved = [IO.File]::ReadAllBytes($bedrockExe)
+$bedrockTime = [IO.File]::GetLastWriteTimeUtc($bedrockExe)
+Copy-Item -LiteralPath $JavaExe -Destination $bedrockExe -Force
+$psiB = New-Object System.Diagnostics.ProcessStartInfo($bedrockExe)
+$psiB.UseShellExecute = $false; $psiB.CreateNoWindow = $true; $psiB.RedirectStandardInput = $true; $psiB.RedirectStandardOutput = $true
+$env:FAKE_JAVA_LOG = $null
+$bp = [System.Diagnostics.Process]::Start($psiB)
+try {
+  $env:FAKE_JAVA_LOG = $record
+  $o = Invoke-RefusedHost 'other'
+  Check ($o.Exited -and -not $o.Started -and $o.Errors.Contains('other edition')) ('Bedrock server running without a host -> the Java host refuses: ' + $o.Errors)
+} finally {
+  try { $bp.Kill() } catch { }
+  $bp.WaitForExit(10000) | Out-Null
+  $bp.Dispose()
+  for ($i = 0; $i -lt 50; $i++) { try { [IO.File]::WriteAllBytes($bedrockExe, $bedrockSaved); [IO.File]::SetLastWriteTimeUtc($bedrockExe, $bedrockTime); break } catch { Start-Sleep -Milliseconds 100 } }
+}
+Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore) 'Bedrock folder restored as before'
+
 Remove-Item Env:\FAKE_JAVA_LOG, Env:\FAKE_JAVA_MODE -ErrorAction SilentlyContinue
 
 # The console windows of the Start/Stop shortcuts name the edition in their title (the shortcut names are the same for both).

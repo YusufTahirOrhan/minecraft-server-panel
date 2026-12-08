@@ -6,6 +6,10 @@
 #  -FirstInstall  like -Upgrade into an empty java\ folder; needs the EULA accepted in the panel (java\eula.txt eula=true);
 #                 writes the default server.properties and creates java\worlds and java\backups
 #  -Check         only asks PaperMC what is available and writes app\versions-java.json (no download, no change)
+#  -Geyser        Bedrock players on the Java server: installs (or updates to the newest build) Geyser-Spigot and Floodgate-Spigot
+#                 from GeyserMC's download API into java\plugins (SHA-256 from the API), turns back on the copies in
+#                 java\plugins-disabled when they are still the newest (or GeyserMC cannot be reached), writes Geyser's config.yml
+#                 only if it is missing (Bedrock port 19132, Floodgate authentication) and sets JavaGeyserEnabled on success
 # Downloads: Paper from fill-data.papermc.io (SHA-256 from the PaperMC API), the runtime from Adoptium's GitHub releases
 # (SHA-256 from the Adoptium API; the hash is the trust anchor). The old paper.jar, paper.json and runtime are moved to
 # java\update\old-<version>-<build>\ (only the newest old-* is kept). A smoke test (java -Dpaperclip.patchonly=true -jar
@@ -15,7 +19,8 @@ param(
   [switch]$Panel,         # started from the panel (no window)
   [switch]$FirstInstall,
   [switch]$Upgrade,
-  [switch]$Check
+  [switch]$Check,
+  [switch]$Geyser
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -27,6 +32,8 @@ $FillApi           = 'https://fill.papermc.io/v3/projects/paper'
 $AdoptiumApi       = 'https://api.adoptium.net/v3'
 $PaperDownloadPattern   = '^https://fill-data\.papermc\.io/'          # where paper.jar may come from
 $RuntimeDownloadPattern = '^https://github\.com/adoptium/'            # where the runtime ZIP may come from (redirects are followed)
+$GeyserApi         = 'https://download.geysermc.org/v2/projects'
+$GeyserDownloadPattern  = '^https://download\.geysermc\.org/'       # where Geyser/Floodgate may come from (redirects are followed)
 $JavaUserAgent     = 'MinecraftServerPanel/' + $(if (Get-AppVersion) { Get-AppVersion } else { '0' }) + ' (+https://github.com/YusufTahirOrhan/minecraft-server-panel)'
 $SmokeTimeoutMinutes = 10
 $UpdateFile  = Join-Path $AppDir 'update.json'
@@ -46,6 +53,7 @@ $info = [ordered]@{
   Start   = (Get-Date).ToString('s')
   End     = $null
 }
+if ($Geyser) { $info.Kind = 'geyser' }   # the panel shows the progress in the Geyser card
 $script:lastWrite = [datetime]::MinValue
 $script:record = $null
 
@@ -230,6 +238,116 @@ function Invoke-SmokeTest {
   } finally { $p.Dispose() }
 }
 
+# ---- Geyser + Floodgate (-Geyser) ----
+
+# Newest build of a GeyserMC project: @{ Version; Build; Sha256; Url } (the Spigot download).
+function Get-GeyserLatest([string]$project) {
+  $d = Get-JsonDocument ($GeyserApi + '/' + $project + '/versions/latest/builds/latest')
+  $version = [string]$d.version
+  $build = 0
+  if ($version -cnotmatch '^[0-9A-Za-z.+-]{1,32}$' -or -not [int]::TryParse([string]$d.build, [ref]$build) -or $build -le 0) { throw ((Get-LocalizedText 'GeyserMC beklenmeyen bir yanıt verdi ({0}).' 'GeyserMC gave an unexpected answer ({0}).') -f $project) }
+  $sha = [string]$d.downloads.spigot.sha256
+  if ($sha -cnotmatch '^[0-9a-fA-F]{64}$') { throw ((Get-LocalizedText 'GeyserMC {0} için Spigot dosyası ya da SHA-256 bildirmedi.' 'GeyserMC gave no Spigot file or SHA-256 for {0}.') -f $project) }
+  return @{ Version = $version; Build = $build; Sha256 = $sha.ToLowerInvariant(); Url = ($GeyserApi + '/' + $project + '/versions/' + [Uri]::EscapeDataString($version) + '/builds/' + $build + '/downloads/spigot') }
+}
+
+function Get-FileSha256([string]$path) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $fs = [IO.File]::OpenRead($path)
+  try { return (-join ($sha.ComputeHash($fs) | ForEach-Object { $_.ToString('x2') })) } finally { $fs.Dispose(); $sha.Dispose() }
+}
+
+# Installs or updates Geyser and Floodgate (java\plugins). Every move is recorded and undone in reverse order on failure.
+function Install-Geyser {
+  $plugins = Join-Path $JavaDir 'plugins'
+  $disabled = Join-Path $JavaDir 'plugins-disabled'
+  $oldDir = Join-Path $JavaWorkDir 'old-geyser'
+  $infoFile = Join-Path $JavaDir 'geyser.json'
+  $record = Read-GeyserInfo $infoFile
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]12288
+  Set-UpdateStage (Get-LocalizedText 'GeyserMC''ye en son yapılar soruluyor' 'Asking GeyserMC for the newest builds') 3
+  $latest = @{}
+  $offline = $null
+  try { foreach ($g in $GeyserPlugins) { $latest[$g.Project] = Get-GeyserLatest $g.Project } }
+  catch { $offline = $_.Exception.Message; Write-Log ((Get-LocalizedText 'GeyserMC''ye ulaşılamadı: ' 'GeyserMC could not be reached: ') + $offline) }
+  $plan = @()
+  foreach ($g in $GeyserPlugins) {
+    $active = Join-Path $plugins $g.File
+    $inactive = Join-Path $disabled $g.File
+    $current = $null
+    if ([IO.File]::Exists($active)) { $current = $active } elseif ([IO.File]::Exists($inactive)) { $current = $inactive }
+    $currentSha = $null
+    if ($current) { $currentSha = Get-FileSha256 $current }
+    $l = $latest[$g.Project]
+    if ($offline) {
+      if (-not $current) { throw ((Get-LocalizedText 'GeyserMC''ye ulaşılamadı ve önceden indirilmiş bir {0} yok: {1}' 'GeyserMC could not be reached and there is no earlier copy of {0}: {1}') -f $g.Name, $offline) }
+      $plan += @{ G = $g; Active = $active; Current = $current; Download = $null; Text = $g.Name }
+    } elseif ($current -and $currentSha -ceq $l.Sha256) {
+      $plan += @{ G = $g; Active = $active; Current = $current; Download = $null; Text = ($g.Name + ' ' + $l.Version + ' #' + $l.Build); Latest = $l }
+    } else {
+      if ($l.Url -notmatch $GeyserDownloadPattern) { throw ((Get-LocalizedText 'Beklenmeyen indirme adresi: ' 'Unexpected download address: ') + $l.Url) }
+      $plan += @{ G = $g; Active = $active; Current = $current; Download = $l; Text = ($g.Name + ' ' + $l.Version + ' #' + $l.Build); Latest = $l }
+    }
+  }
+  $i = 0
+  foreach ($x in $plan) {
+    if (-not $x.Download) { continue }
+    $part = Join-Path $JavaWorkDir ($x.G.File + '.part')
+    $temps.Add($part)
+    $from = 10 + 40 * $i; $i++
+    Invoke-VerifiedDownload $x.Download.Url $part $x.Download.Sha256 0 $from ($from + 38) $x.G.Name
+    $x.Part = $part
+  }
+  if ((Test-HostRunning) -or (Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Sunucu bu sırada başlatılmış; değişiklik yapılmadı.' 'The server was started in the meantime; nothing was changed.') }
+  Set-UpdateStage (Get-LocalizedText 'Eklentiler yerleştiriliyor' 'Placing the plugins') 92
+  $moves = New-Object System.Collections.Generic.List[object]
+  try {
+    [void][IO.Directory]::CreateDirectory($plugins)
+    foreach ($x in $plan) {
+      if ($x.Download) {
+        if ($x.Current) {
+          [void][IO.Directory]::CreateDirectory($oldDir)
+          $old = Join-Path $oldDir $x.G.File
+          if ([IO.File]::Exists($old)) { [IO.File]::Delete($old) }   # only the newest old copy of each plugin is kept
+          Move-Item -LiteralPath $x.Current -Destination $old
+          $moves.Add(@{ From = $x.Current; To = $old })
+        }
+        Move-Item -LiteralPath $x.Part -Destination $x.Active
+        $moves.Add(@{ From = $x.Part; To = $x.Active })
+        Write-Log ((Get-LocalizedText '{0} kuruldu.' '{0} installed.') -f $x.Text)
+      } elseif ($x.Current -ne $x.Active) {
+        Move-Item -LiteralPath $x.Current -Destination $x.Active
+        $moves.Add(@{ From = $x.Current; To = $x.Active })
+        Write-Log ((Get-LocalizedText '{0}: kapalı kopya yeniden açıldı (java\plugins-disabled).' '{0}: the turned-off copy was turned back on (java\plugins-disabled).') -f $x.Text)
+      } else { Write-Log ((Get-LocalizedText '{0} zaten kurulu ve güncel.' '{0} is already installed and up to date.') -f $x.Text) }
+    }
+    if (Write-GeyserConfig $JavaDir) { Write-Log (Get-LocalizedText 'Geyser ayarları yazıldı (Bedrock bağlantı noktası 19132, Floodgate ile giriş).' 'Geyser settings written (Bedrock port 19132, sign-in through Floodgate).') }
+    $newRecord = [ordered]@{ Installed = (Get-Date).ToString('s') }
+    foreach ($x in $plan) {
+      if ($x.Latest) { $newRecord[$x.G.Name] = [ordered]@{ Version = $x.Latest.Version; Build = $x.Latest.Build; Sha256 = $x.Latest.Sha256 } }
+      elseif ($record -and $record.($x.G.Name)) { $newRecord[$x.G.Name] = $record.($x.G.Name) }
+    }
+    Write-FileDurable ($infoFile + '.tmp') (ConvertTo-Json -InputObject $newRecord -Depth 4)
+    Move-FileReplace ($infoFile + '.tmp') $infoFile
+    [void](Write-ManagementSetting @{ JavaGeyserEnabled = $true })
+  } catch {
+    $reason = $_.Exception.Message
+    Write-Log ((Get-LocalizedText 'ERROR: {0} Değişiklikler geri alınıyor.' 'ERROR: {0} Undoing the changes.') -f $reason)
+    for ($k = $moves.Count - 1; $k -ge 0; $k--) {
+      try { Move-Item -LiteralPath $moves[$k].To -Destination $moves[$k].From }
+      catch { Write-Log ((Get-LocalizedText 'ERROR: geri alınamadı: ' 'ERROR: could not undo: ') + $moves[$k].To + ' (' + $_.Exception.Message + ')') }
+    }
+    throw ((Get-LocalizedText 'Geyser kurulamadı ({0}). Eklenti klasörü eski haline getirildi.' 'Geyser could not be installed ({0}). The plugins folder was put back as it was.') -f $reason)
+  }
+  $info.New = ($plan | ForEach-Object { $_.Text }) -join ', '
+  $info.Status = 'done'
+  $info.Stage = Get-LocalizedText 'Tamamlandı' 'Done'
+  $info.Percent = 100
+  $info.Message = (Get-LocalizedText 'Bedrock oyuncuları açık: {0}. Sunucu bir sonraki açılışında Bedrock oyuncularını (telefon, tablet, konsol) bu bilgisayarın adresinden, bağlantı noktası 19132 ile kabul eder.' 'Bedrock players are on: {0}. From its next start the server accepts Bedrock players (phones, tablets, consoles) at this computer''s address, port 19132.') -f $info.New
+  if ($offline) { $info.Message += ' ' + (Get-LocalizedText 'GeyserMC''ye ulaşılamadığı için önceki kopyalar kullanıldı; daha yeni bir yapı olup olmadığı denetlenemedi.' 'GeyserMC could not be reached, so the earlier copies are used; whether a newer build exists could not be checked.') }
+  Write-Log $info.Message
+}
+
 # -Check: what is available (no lock needed; nothing in java\ changes).
 if ($Check) {
   $result = [ordered]@{ Time = (Get-Date).ToString('s'); Installed = $null; InstalledBuild = $null; LatestBuild = $null; LatestMinecraft = $null; LatestMinecraftBuild = $null; Error = $null }
@@ -280,6 +398,7 @@ try {
     $info.Old = Get-PaperVersionText $installedInfo
   }
   [void][IO.Directory]::CreateDirectory($JavaWorkDir)
+  if ($Geyser) { Install-Geyser; return }
 
   Set-UpdateStage (Get-LocalizedText 'PaperMC''ye sürümler soruluyor' 'Asking PaperMC for the versions') 2
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]12288

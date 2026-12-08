@@ -1368,6 +1368,9 @@ function Receive-JavaServerLine([string]$s) {
       if (-not $port) { $port = [string]$JavaServerPort }
       $addresses = @(Get-LocalIPs | ForEach-Object { $_ + ':' + $port })
       Write-Log ((Get-LocalizedText 'Sunucu hazır. Java oyuncuları: Çok Oyunculu > Sunucu Ekle > adres: ' 'Server ready. Java players: Multiplayer > Add Server > address: ') + ($addresses -join ', '))
+      if ($script:settings.JavaGeyserEnabled -and (Test-GeyserInstalled $JavaDir)) {
+        Write-Log ((Get-LocalizedText 'Bedrock oyuncuları (telefon, tablet): Oyna > Sunucular > Sunucu Ekle > adres: {0}, bağlantı noktası {1}' 'Bedrock players (phones, tablets): Play > Servers > Add Server > address: {0}, port {1}') -f ((@(Get-LocalIPs) -join ', ')), $GeyserPort)
+      }
     }
     'uuid' { $script:javaUuids[$e.Name] = $e.Uuid }
     'join' {
@@ -1484,6 +1487,13 @@ try {
     $script:serverVersion = Get-PaperVersionText $script:paperInfo
     Write-Log ((Get-LocalizedText 'Java sunucusu başlatılıyor ({0}).' 'Starting the Java server ({0}).') -f $script:serverVersion)
     if ((Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Yönetim süreci olmadan çalışan bir Java sunucusu (java.exe) var. Önce "Sunucuyu Kapat"ı çalıştırın.' 'A Java server (java.exe) is running without the server manager. Run "Stop Server" first.') }
+    # Bedrock players through Geyser + Floodgate: their names carry Floodgate's prefix (".Steve") and are accepted only while it is on.
+    if ($script:settings.JavaGeyserEnabled) {
+      if (Test-GeyserInstalled $JavaDir) {
+        Set-JavaBedrockPrefix (Get-FloodgatePrefix $JavaDir)
+        if (-not $script:JavaBedrockPrefix) { Write-Log (Get-LocalizedText 'UYARI: Floodgate ad öneki (username-prefix) panelin tanıdığı bir değer değil; Bedrock oyuncuları oyuncu listesinde görünmez.' 'WARNING: Floodgate''s username prefix is not a value the panel understands; Bedrock players will not show in the player list.') }
+      } else { Write-Log (Get-LocalizedText 'UYARI: Bedrock oyuncuları açık ama Geyser/Floodgate eklentileri java\plugins klasöründe yok; paneldeki Bedrock oyuncuları anahtarını kapatıp yeniden açın.' 'WARNING: Bedrock players are on, but the Geyser/Floodgate plugins are not in java\plugins; turn the Bedrock players switch in the panel off and on again.') }
+    }
   } else {
   if (-not (Test-Path -LiteralPath $ServerExe)) { throw ((Get-LocalizedText 'Sunucu programı bulunamadı: {0}. Sunucu kurulu değil; Setup.cmd ile kurun.' 'Server program not found: {0}. The server is not installed; install it with Setup.cmd.') -f $ServerExe) }
   $script:serverVersion = (Get-Item -LiteralPath $ServerExe).VersionInfo.FileVersion
@@ -1491,6 +1501,8 @@ try {
 
   if ((Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Yönetim süreci olmadan çalışan bir bedrock_server.exe var. Önce "Sunucuyu Kapat"ı çalıştırın.' 'A bedrock_server.exe is running without the server manager. Run "Stop Server" first.') }
   }
+  # The other edition's server must not run either: both can use port 19132 (the Java server with Geyser), and only one runs at a time.
+  if ((Get-OtherEditionProcesses).Count -gt 0) { throw (Get-LocalizedText 'Diğer sürüm türünün sunucusu yönetim süreci olmadan çalışıyor (bedrock_server.exe ya da java.exe). Önce "Sunucuyu Kapat"ı çalıştırın.' 'The other edition''s server is running without the server manager (bedrock_server.exe or java.exe). Run "Stop Server" first.') }
   if (Test-UpdateRunning) { throw (Get-LocalizedText 'Sunucu şu anda güncelleniyor. Güncelleme bitince yeniden başlatın.' 'The server is being updated right now. Start it again when the update finishes.') }
   if (Test-MaintenanceRunning) { throw (Get-LocalizedText 'Yedekten geri yükleme sürüyor; sunucu başlatılmadı. Geri yükleme bitince yeniden başlatın.' 'A backup is being restored; the server was not started. Start it again when the restore finishes.') }
   # An unfinished restore may have left the selected world in app\restore\previous-<name>-<time>:

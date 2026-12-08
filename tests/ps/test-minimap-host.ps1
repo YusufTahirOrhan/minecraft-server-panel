@@ -66,7 +66,7 @@ $expected = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetB
 Check ((Get-MinimapWorldKey $world) -ceq $expected -and $snap -ceq (Join-Path $MinimapDir ($expected + '\snapshot'))) ('world key with spaces/non-ASCII: ' + $expected)
 Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue
 $a = Get-ManagementSettings
-Check ($a.MinimapEnabled -eq $false -and $a.MinimapIntervalMinutes -eq 15 -and $a.Keys.Count -eq 15) 'settings: map off, 15 minutes by default; 15 keys'
+Check ($a.MinimapEnabled -eq $false -and $a.MinimapIntervalMinutes -eq 15 -and $a.Keys.Count -eq 16) 'settings: map off, 15 minutes by default; 16 keys'
 foreach ($c in @(@('{"MinimapEnabled":true,"MinimapIntervalMinutes":5}', $true, 5), @('{"MinimapEnabled":"true","MinimapIntervalMinutes":7}', $false, 15),
                  @('{"MinimapEnabled":1,"MinimapIntervalMinutes":"15"}', $false, 15), @('{"MinimapIntervalMinutes":60.0}', $false, 60), @('{"MinimapIntervalMinutes":1}', $false, 1),
                  @('{"MinimapIntervalMinutes":0}', $false, 15), @('{"MinimapIntervalMinutes":1e30}', $false, 15), @('{"MinimapIntervalMinutes":15.5}', $false, 15))) {

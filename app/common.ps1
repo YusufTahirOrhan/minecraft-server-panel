@@ -355,7 +355,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 15 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 16 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -378,6 +378,7 @@ function Get-ManagementSettings([switch]$Strict) {
     MinimapIntervalMinutes = 15                  # map refresh interval: 1, 5, 15, 30 or 60 minutes (15 if missing or invalid)
     ServerEdition        = 'bedrock'             # 'bedrock' or 'java'; any other value means 'bedrock'
     JavaMemoryMB         = 4096                  # Java server memory: 2048, 3072, 4096, 6144 or 8192 MB (4096 if missing or invalid)
+    JavaGeyserEnabled    = $false                # Java server: Bedrock players join through Geyser + Floodgate (off if missing; set by java-update.ps1 -Geyser / the panel)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -503,6 +504,8 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
       $d = [double]$p.Value
       if ($d -ge 1 -and $d -le 100000 -and $d -eq [math]::Floor($d) -and $JavaMemoryOptions -contains [int]$d) { $a.JavaMemoryMB = [int]$d }
     }
+    $p = $o['JavaGeyserEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.JavaGeyserEnabled = [bool]$p.Value }
   } catch { }
   return $a
 }
@@ -589,6 +592,15 @@ function Test-MaintenanceRunning {
 # Java runtime's java.exe inside the install folder; case-insensitive).
 function Get-ServerProcesses {
   @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($ServerExe)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq $ServerExe })
+}
+
+# This installation's server processes of the OTHER edition (the Java server's java.exe while the Bedrock server is the current
+# edition, and the other way round). Both editions can use port 19132 (Bedrock, and Java with Geyser), so the host never starts
+# while one of them runs.
+function Get-OtherEditionProcesses {
+  $other = $JavaExe
+  if ($Edition -ceq 'java') { $other = Join-Path $BedrockDir 'bedrock_server.exe' }
+  @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($other)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq $other })
 }
 
 # This installation's playitd processes (full path equal to $PlayitExe; case-insensitive).

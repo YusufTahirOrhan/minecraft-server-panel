@@ -13,7 +13,88 @@ $JavaEulaUrl = 'https://aka.ms/MinecraftEULA'
 $JvmFlagPattern = '^-XX:[+-]?[A-Za-z0-9]+(=[A-Za-z0-9.:]+)?$'   # recommended flags kept from paper.json; any other token is dropped
 $JavaDimensions = @{ 'minecraft:overworld' = 0; 'minecraft:the_nether' = 1; 'minecraft:the_end' = 2 }   # mapped like Bedrock's dimension ids
 
-function Test-JavaPlayerName([string]$name) { return ([string]$name -cmatch $JavaNamePattern) }
+# Geyser (optional, JavaGeyserEnabled): Bedrock players join the Java server through the Geyser-Spigot and Floodgate-Spigot
+# plugins (java\plugins). Floodgate gives them Java names with a prefix ("." by default: ".Steve"). Such names are accepted
+# only while $script:JavaBedrockPrefix is set (Set-JavaBedrockPrefix; the host does it when Geyser is on).
+$GeyserPort = 19132
+$FloodgateDefaultPrefix = '.'
+$FloodgatePrefixPattern = '^[!#$%&*+.=?^~-]{1,4}$'   # prefixes the panel understands (no letters, digits, _, spaces or quotes)
+$GeyserPlugins = @(
+  @{ Project = 'geyser'; File = 'Geyser-Spigot.jar'; Name = 'Geyser' },
+  @{ Project = 'floodgate'; File = 'floodgate-spigot.jar'; Name = 'Floodgate' }
+)
+$script:JavaBedrockPrefix = $null
+
+# Floodgate's username prefix from java\plugins\floodgate\config.yml ("username-prefix"): '.' if the file or the line is
+# missing (Floodgate's default); $null if it is set to something the panel does not accept (then no Bedrock names are accepted).
+function Get-FloodgatePrefix([string]$javaDir) {
+  $f = [IO.Path]::Combine($javaDir, 'plugins', 'floodgate', 'config.yml')
+  try {
+    if (-not [IO.File]::Exists($f)) { return $FloodgateDefaultPrefix }
+    foreach ($s in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
+      if ($s -cmatch '^username-prefix:\s*(.*?)\s*$') {
+        $v = $Matches[1]
+        if ($v -cmatch '^"(.*)"$' -or $v -cmatch "^'(.*)'$") { $v = $Matches[1] }
+        if ($v -cmatch $FloodgatePrefixPattern) { return $v }
+        return $null
+      }
+    }
+    return $FloodgateDefaultPrefix
+  } catch { return $FloodgateDefaultPrefix }
+}
+
+function Set-JavaBedrockPrefix([string]$prefix) {
+  if ($prefix -and $prefix -cmatch $FloodgatePrefixPattern) { $script:JavaBedrockPrefix = $prefix } else { $script:JavaBedrockPrefix = $null }
+}
+
+# Regex (no anchors) for a player name in a server line: a Java name, or while Geyser is on also a Floodgate name (prefix +
+# letters, digits or _; at most 16 characters in all, as Floodgate cuts longer names).
+function Get-JavaNameRegex {
+  $p = $script:JavaBedrockPrefix
+  if (-not $p) { return '[A-Za-z0-9_]{1,16}' }
+  return ('(?:[A-Za-z0-9_]{1,16}|' + [regex]::Escape($p) + '[A-Za-z0-9_]{1,' + (16 - $p.Length) + '})')
+}
+
+# Is the name a Bedrock player's name given by Floodgate (only while Geyser is on)?
+function Test-BedrockPlayerName([string]$name) {
+  $p = $script:JavaBedrockPrefix
+  if (-not $p) { return $false }
+  return ([string]$name -cmatch ('^' + [regex]::Escape($p) + '[A-Za-z0-9_]{1,' + (16 - $p.Length) + '}$'))
+}
+
+function Test-JavaPlayerName([string]$name) { return ([string]$name -cmatch $JavaNamePattern -or (Test-BedrockPlayerName $name)) }
+
+# Geyser's config.yml (java\plugins\Geyser-Spigot\config.yml), written only if it does not exist: Bedrock port 19132 and
+# Floodgate authentication. Geyser completes the file with its other settings on its first start. Returns $true if written.
+function Write-GeyserConfig([string]$javaDir) {
+  $folder = [IO.Path]::Combine($javaDir, 'plugins', 'Geyser-Spigot')
+  $file = Join-Path $folder 'config.yml'
+  if ([IO.File]::Exists($file)) { return $false }
+  [void][IO.Directory]::CreateDirectory($folder)
+  $text = "# Written by Minecraft Server Panel because the file was missing; Geyser adds its other settings on its first start.`r`n" +
+          "# Bedrock players (phones, tablets, consoles) connect to this computer's address, port $GeyserPort.`r`n" +
+          "bedrock:`r`n  port: $GeyserPort`r`njava:`r`n  auth-type: floodgate`r`n"
+  $temp = $file + '.tmp'
+  [IO.File]::WriteAllText($temp, $text, (New-Object Text.UTF8Encoding($false)))
+  [IO.File]::Move($temp, $file)
+  return $true
+}
+
+# java\geyser.json (written by java-update.ps1 -Geyser): Geyser and Floodgate { Version, Build, Sha256 }; $null if missing or invalid.
+function Read-GeyserInfo([string]$path = (Join-Path $JavaDir 'geyser.json')) {
+  try {
+    if (-not [IO.File]::Exists($path)) { return $null }
+    $j = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8))
+    if ($j -isnot [Management.Automation.PSCustomObject]) { return $null }
+    return $j
+  } catch { return $null }
+}
+
+# Are both plugin files in java\plugins (Geyser is active at the next start)?
+function Test-GeyserInstalled([string]$javaDir) {
+  foreach ($g in $GeyserPlugins) { if (-not [IO.File]::Exists([IO.Path]::Combine($javaDir, 'plugins', $g.File))) { return $false } }
+  return $true
+}
 
 # Removes ANSI colour sequences (ESC [ ... letter) and a trailing CR from a server output line.
 function Remove-AnsiCodes([string]$s) {
@@ -37,10 +118,11 @@ function Get-JavaLogMessage([string]$line) {
 function Get-JavaLogEvent([string]$line) {
   $m = Get-JavaLogMessage $line
   if ($null -eq $m) { return $null }
+  $n = Get-JavaNameRegex   # while Geyser is on also Floodgate names (".Steve")
   if ($m -cmatch '^Done \([0-9.,]+s\)! For help, type "help"') { return @{ Kind = 'ready' } }
-  if ($m -cmatch '^([A-Za-z0-9_]{1,16}) joined the game$') { return @{ Kind = 'join'; Name = $Matches[1] } }
-  if ($m -cmatch '^([A-Za-z0-9_]{1,16}) left the game$') { return @{ Kind = 'leave'; Name = $Matches[1] } }
-  if ($m -cmatch '^UUID of player ([A-Za-z0-9_]{1,16}) is ([0-9a-fA-F-]{32,36})$') {
+  if ($m -cmatch ('^(' + $n + ') joined the game$')) { return @{ Kind = 'join'; Name = $Matches[1] } }
+  if ($m -cmatch ('^(' + $n + ') left the game$')) { return @{ Kind = 'leave'; Name = $Matches[1] } }
+  if ($m -cmatch ('^UUID of player (' + $n + ') is ([0-9a-fA-F-]{32,36})$')) {
     $u = ConvertTo-JavaUuid $Matches[2]
     if ($u) { return @{ Kind = 'uuid'; Name = $Matches[1]; Uuid = $u } }
     return $null
@@ -72,7 +154,8 @@ function Get-OfflinePlayerUuid([string]$name) {
 function Get-JavaEntityData([string]$line) {
   $m = Get-JavaLogMessage $line
   if ($null -eq $m) { return $null }
-  if ($m -cmatch '^(?:System chat: )?([A-Za-z0-9_]{1,16}) has the following entity data: \[([^\]]*)\]$') {
+  $n = Get-JavaNameRegex
+  if ($m -cmatch ('^(?:System chat: )?(' + $n + ') has the following entity data: \[([^\]]*)\]$')) {
     $name = $Matches[1]
     $values = New-Object 'System.Collections.Generic.List[double]'
     foreach ($part in $Matches[2].Split(',')) {
@@ -82,7 +165,7 @@ function Get-JavaEntityData([string]$line) {
     }
     return @{ Name = $name; Numbers = $values.ToArray() }
   }
-  if ($m -cmatch '^(?:System chat: )?([A-Za-z0-9_]{1,16}) has the following entity data: "([a-z0-9_.:/-]{1,64})"$') { return @{ Name = $Matches[1]; Text = $Matches[2] } }
+  if ($m -cmatch ('^(?:System chat: )?(' + $n + ') has the following entity data: "([a-z0-9_.:/-]{1,64})"$')) { return @{ Name = $Matches[1]; Text = $Matches[2] } }
   return $null
 }
 

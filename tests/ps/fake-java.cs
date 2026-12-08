@@ -4,7 +4,8 @@
 //   java.exe ... -Dpaperclip.patchonly=true -jar paper.jar   smoke test of java-update.ps1: exit 0 (FAKE_JAVA_PATCH=fail: exit 3)
 //   java.exe -version                                         prints a version line
 //   java.exe ... -jar paper.jar --nogui ...                   a tiny "server": Paper-like log lines, answers list, data get entity,
-//                                                             stop, and test commands (test-join, test-leave, test-chat, ...)
+//                                                             stop, and test commands (test-join, test-join-floodgate, test-leave,
+//                                                             test-chat, ...)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -100,6 +101,14 @@ public static class FakeJava
                     var x = BitConverter.ToString(h).Replace("-", "").ToLowerInvariant();
                     Say("UUID of player " + parts[1] + " is " + x.Substring(0, 8) + "-" + x.Substring(8, 4) + "-4" + x.Substring(13, 3) + "-a" + x.Substring(17, 3) + "-" + x.Substring(20, 12));
                 }
+                players.Add(parts[1]);
+                Say(parts[1] + " joined the game");
+                continue;
+            }
+            // A Bedrock player through Geyser + Floodgate: the name carries Floodgate's prefix, the UUID is 0...0 + the XUID.
+            if (parts.Length == 2 && parts[0] == "test-join-floodgate")
+            {
+                Say("UUID of player " + parts[1] + " is 00000000-0000-0000-0009-01f64f65c7c3");
                 players.Add(parts[1]);
                 Say(parts[1] + " joined the game");
                 continue;

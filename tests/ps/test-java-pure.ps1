@@ -145,4 +145,49 @@ Check ((Get-JavaUserCachePath $jd) -ceq $uc) 'usercache path: java\usercache.jso
 [IO.File]::WriteAllText((Join-Path $jd 'worlds\usercache.json'), '[]', $utf8n)
 Check ((Get-JavaUserCachePath $jd) -ceq (Join-Path $jd 'worlds\usercache.json')) 'usercache path: java\worlds\usercache.json first (Paper 26.x)'
 
+# ---- Geyser + Floodgate: Bedrock players' names (".Steve") only while Geyser is on ----
+Set-JavaBedrockPrefix $null
+Check ($null -eq (Get-JavaLogEvent '[12:01:00 INFO]: .Steve joined the game') -and -not (Test-JavaPlayerName '.Steve') -and -not (Test-BedrockPlayerName '.Steve')) 'Geyser off: a Floodgate name is not a player name (no join, not accepted)'
+Set-JavaBedrockPrefix '.'
+$e = Get-JavaLogEvent '[12:01:00 INFO]: .Steve_Phone joined the game'
+Check ($e.Kind -ceq 'join' -and $e.Name -ceq '.Steve_Phone') 'Geyser on: Floodgate join line'
+$e = Get-JavaLogEvent '[12:01:00 INFO]: UUID of player .Steve is 00000000-0000-0000-0009-01f64f65c7c3'
+Check ($e.Kind -ceq 'uuid' -and $e.Name -ceq '.Steve' -and $e.Uuid -ceq '00000000-0000-0000-0009-01f64f65c7c3') 'Geyser on: Floodgate UUID line (0...0 + XUID)'
+Check ((Get-JavaLogEvent '[12:09:00 INFO]: .Steve left the game').Kind -ceq 'leave') 'Geyser on: Floodgate leave line'
+Check ((Get-JavaLogEvent '[12:01:00 INFO]: Alex joined the game').Name -ceq 'Alex') 'Geyser on: Java names still work'
+foreach ($line in '[12:03:00 INFO]: <.Steve> .Bob joined the game', '[12:03:00 INFO]: [Not Secure] <Alex> .Bob joined the game', '[12:03:00 INFO]: ..Bob joined the game',
+                  '[12:03:00 INFO]: .ThisNameIsTooLong joined the game', '[12:03:00 INFO]: !Bob joined the game', '[12:03:00 INFO]: . joined the game', '[12:03:00 INFO]: .Bo b joined the game') {
+  Check ($null -eq (Get-JavaLogEvent $line)) ('Geyser on, not a join: ' + $line)
+}
+Check ((Test-JavaPlayerName '.Steve') -and (Test-BedrockPlayerName '.Abcdefghijklmno') -and -not (Test-BedrockPlayerName '.Abcdefghijklmnop') -and -not (Test-BedrockPlayerName 'Steve') -and -not (Test-JavaPlayerName '.Ste ve') -and -not (Test-JavaPlayerName '.Steve"x')) 'Floodgate names: prefix + 1-15 letters, digits or _ (16 in all)'
+$d = Get-JavaEntityData '[12:00:00 INFO]: System chat: .Steve has the following entity data: [1.5d, 64.0d, -3.25d]'
+Check ($d.Name -ceq '.Steve' -and $d.Numbers.Count -eq 3) 'position answer for a Floodgate name'
+Check ((Get-JavaTellrawCommand '.Steve' 'Hi') -ceq 'tellraw .Steve {"text":"Hi"}' -and (Get-JavaPositionCommands '.Steve')[0] -ceq 'data get entity .Steve Pos') 'commands for a Floodgate name (no quotes)'
+Set-JavaBedrockPrefix '*'
+Check ((Get-JavaLogEvent '[12:01:00 INFO]: *Kim joined the game').Name -ceq '*Kim' -and $null -eq (Get-JavaLogEvent '[12:01:00 INFO]: .Kim joined the game')) 'another valid prefix (*) is used exactly'
+foreach ($bad in 'ab', '_', ' ', '"', '.....', '') { Set-JavaBedrockPrefix $bad; Check ($null -eq $script:JavaBedrockPrefix) ('prefix "' + $bad + '" not accepted') }
+$gd = Join-Path $work 'geyser-java'
+[void][IO.Directory]::CreateDirectory($gd)
+Check ((Get-FloodgatePrefix $gd) -ceq '.') 'Floodgate prefix: "." when config.yml is missing (Floodgate default)'
+[void][IO.Directory]::CreateDirectory((Join-Path $gd 'plugins\floodgate'))
+$fc = Join-Path $gd 'plugins\floodgate\config.yml'
+foreach ($c in @(@('username-prefix: "."', '.'), @("username-prefix: '*'", '*'), @('username-prefix: ~', '~'), @('username-prefix: "bedrock_"', $null), @('username-prefix: ""', $null), @('key-file-name: key.pem', '.'))) {
+  [IO.File]::WriteAllText($fc, "# test`r`n" + $c[0] + "`r`nreplace-spaces: true`r`n", $utf8n)
+  $got = Get-FloodgatePrefix $gd
+  Check ($got -ceq $c[1]) ('Floodgate prefix from "' + $c[0] + '" -> ' + $(if ($null -eq $c[1]) { 'not usable' } else { $c[1] }))
+}
+Check (-not (Test-GeyserInstalled $gd)) 'Test-GeyserInstalled: false without the jars'
+[IO.File]::WriteAllBytes((Join-Path $gd 'plugins\Geyser-Spigot.jar'), [byte[]](1))
+Check (-not (Test-GeyserInstalled $gd)) 'Test-GeyserInstalled: false with only Geyser'
+[IO.File]::WriteAllBytes((Join-Path $gd 'plugins\floodgate-spigot.jar'), [byte[]](1))
+Check ((Test-GeyserInstalled $gd)) 'Test-GeyserInstalled: true with both jars'
+Check ((Write-GeyserConfig $gd) -and [IO.File]::ReadAllText((Join-Path $gd 'plugins\Geyser-Spigot\config.yml')).Contains('auth-type: floodgate') -and -not (Write-GeyserConfig $gd)) 'Geyser config.yml written once, never overwritten'
+Set-JavaBedrockPrefix $null
+# the setting
+[IO.File]::WriteAllText($ManagementSettingsFile, '{"JavaGeyserEnabled":true}', $utf8n)
+Check ((Get-ManagementSettings).JavaGeyserEnabled -eq $true) 'JavaGeyserEnabled true read from the file'
+foreach ($v in '"true"', '1', 'null') { [IO.File]::WriteAllText($ManagementSettingsFile, '{"JavaGeyserEnabled":' + $v + '}', $utf8n); Check ((Get-ManagementSettings).JavaGeyserEnabled -eq $false) ('JavaGeyserEnabled ' + $v + ' -> off') }
+[IO.File]::Delete($ManagementSettingsFile)
+Check ((Get-ManagementSettings).JavaGeyserEnabled -eq $false) 'JavaGeyserEnabled off when missing'
+
 Write-Outcome

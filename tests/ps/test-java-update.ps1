@@ -30,6 +30,8 @@ function Set-UpdateAddress([string]$addr) {
     "'https://api.adoptium.net/v3'" = "'" + $addr + "/adoptium/v3'"
     "'^https://fill-data\.papermc\.io/'" = "'^http://127\.0\.0\.1:[0-9]+/paper-data/'"
     "'^https://github\.com/adoptium/'" = "'^http://127\.0\.0\.1:[0-9]+/adoptium-dl/'"
+    "'https://download.geysermc.org/v2/projects'" = "'" + $addr + "/geyser/v2/projects'"
+    "'^https://download\.geysermc\.org/'" = "'^http://127\.0\.0\.1:[0-9]+/geyser/'"
   }
   foreach ($k in $change.Keys) {
     if (-not $t.Contains($k)) { throw "patch anchor not found in java-update.ps1: $k" }
@@ -311,6 +313,120 @@ Check ([IO.File]::GetLastWriteTimeUtc($updateJson).Ticks -eq $updTime -and [int]
 $code = Invoke-JavaUpdate '-Check'
 $vj = [IO.File]::ReadAllText((Join-Path $fakeApp 'versions-java.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
 Check ($code -eq 1 -and [string]$vj.Error -ne '') '-Check without a reachable API: error written, exit code 1'
+
+# ================= L: -Geyser (Bedrock players through Geyser + Floodgate; fake GeyserMC download API) =================
+$plugins = Join-Path $JavaDir 'plugins'
+$disabledDir = Join-Path $JavaDir 'plugins-disabled'
+$geyserJar = Join-Path $plugins 'Geyser-Spigot.jar'
+$floodJar = Join-Path $plugins 'floodgate-spigot.jar'
+function New-PluginJar([int]$n) { $b = New-Object byte[] (3000 + $n); $b[0] = 0x50; $b[1] = 0x4B; for ($i = 2; $i -lt $b.Length; $i++) { $b[$i] = [byte](($i * 13 + $n) % 253) }; return ,$b }
+$gJar = @{ 1325 = (New-PluginJar 1); 1330 = (New-PluginJar 2) }
+$fJar = @{ 141 = (New-PluginJar 3); 142 = (New-PluginJar 4) }
+function Get-GeyserJson([string]$project, [string]$version, [int]$build, [byte[]]$jar, [switch]$WrongSha) {
+  $sha = Get-Sha $jar
+  if ($WrongSha) { $sha = Get-Sha ([byte[]](7, 7)) }
+  $fileName = $(if ($project -ceq 'geyser') { 'Geyser-Spigot.jar' } else { 'floodgate-spigot.jar' })
+  Get-JsonText ([ordered]@{ project_id = $project; project_name = $project; version = $version; build = $build; time = '2026-12-08T04:28:39.226Z'; channel = 'default'; promoted = $false; changes = @(); downloads = [ordered]@{ bungeecord = @{ name = 'x.jar'; sha256 = (Get-Sha ([byte[]](1))) }; spigot = [ordered]@{ name = $fileName; sha256 = $sha } } })
+}
+function Get-GeyserSettings { try { return ([IO.File]::ReadAllText($ManagementSettingsFile, [Text.Encoding]::UTF8) | ConvertFrom-Json) } catch { return $null } }
+$geyserConfig = Join-Path $plugins 'Geyser-Spigot\config.yml'
+
+# L1: install both (newest builds), Geyser's config written, setting on
+$f = Start-Fake 4
+$f.Replies[0].Body = Get-GeyserJson 'geyser' '2.12.1' 1325 $gJar[1325]
+$f.Replies[1].Body = Get-GeyserJson 'floodgate' '2.2.5' 141 $fJar[141]
+$f.Replies[2].Body = $gJar[1325]; $f.Replies[2].ContentType = 'application/java-archive'
+$f.Replies[3].Body = $fJar[141]; $f.Replies[3].ContentType = 'application/java-archive'
+$javaBefore = Get-Listing (Join-Path $JavaDir 'worlds')
+$code = Invoke-JavaUpdate '-Geyser'
+$recs = Stop-HttpServer $f.Srv
+$u = Read-UpdateJson
+Check ($code -eq 0 -and $u.Status -ceq 'done' -and $u.Kind -ceq 'geyser' -and $u.Edition -ceq 'java' -and [string]$u.New -ceq 'Geyser 2.12.1 #1325, Floodgate 2.2.5 #141' -and [string]$u.Message -like '*port 19132*') ('Geyser installed: ' + $u.Message)
+Check ((Get-JsonText (Get-RequestPaths $recs)) -ceq (Get-JsonText @('/geyser/v2/projects/geyser/versions/latest/builds/latest', '/geyser/v2/projects/floodgate/versions/latest/builds/latest', '/geyser/v2/projects/geyser/versions/2.12.1/builds/1325/downloads/spigot', '/geyser/v2/projects/floodgate/versions/2.2.5/builds/141/downloads/spigot'))) ('requests: latest build of both, then the Spigot downloads of exactly those builds: ' + ((Get-RequestPaths $recs) -join ' '))
+Check (@($recs | Where-Object { $_.Headers -match '(?im)^User-Agent: MinecraftServerPanel/' }).Count -eq 4) 'GeyserMC requests name the software in the User-Agent'
+Check ((Get-Sha ([IO.File]::ReadAllBytes($geyserJar))) -ceq (Get-Sha $gJar[1325]) -and (Get-Sha ([IO.File]::ReadAllBytes($floodJar))) -ceq (Get-Sha $fJar[141])) 'plugins\Geyser-Spigot.jar and plugins\floodgate-spigot.jar are the verified downloads'
+$cfg = [IO.File]::ReadAllText($geyserConfig)
+Check ($cfg.Contains("bedrock:`r`n  port: 19132`r`n") -and $cfg.Contains("java:`r`n  auth-type: floodgate`r`n") -and -not [IO.File]::Exists($geyserConfig + '.tmp')) ('Geyser config.yml seeded (port 19132, auth-type floodgate): ' + $cfg)
+$gi = Read-GeyserInfo (Join-Path $JavaDir 'geyser.json')
+Check ($gi.Geyser.Version -ceq '2.12.1' -and [int]$gi.Geyser.Build -eq 1325 -and $gi.Floodgate.Build -eq 141 -and $gi.Geyser.Sha256 -ceq (Get-Sha $gJar[1325])) ('java\geyser.json records the builds: ' + (Get-JsonText $gi))
+Check ((Get-GeyserSettings).JavaGeyserEnabled -eq $true -and (Get-GeyserSettings).ServerEdition -ceq 'java' -and (Get-ManagementSettings).JavaGeyserEnabled -eq $true) 'JavaGeyserEnabled set on success; other settings kept'
+Check ((Test-NoTemps) -and -not (Test-Path -LiteralPath (Join-Path $JavaDir 'update\Geyser-Spigot.jar.part')) -and -not (Test-Path -LiteralPath (Join-Path $JavaDir 'update\old-geyser'))) 'no temporary files; nothing to keep as old copies'
+Check ((Get-Listing (Join-Path $JavaDir 'worlds')) -ceq $javaBefore -and (Test-GeyserInstalled $JavaDir)) 'worlds untouched; Test-GeyserInstalled true'
+
+# L2: up to date -> only the two API requests, nothing changes; an existing config.yml is never overwritten
+[IO.File]::WriteAllText($geyserConfig, "# mine`r`nbedrock:`r`n  port: 19140`r`n", $utf8n)
+$before = Get-Listing $plugins
+$f = Start-Fake 2
+$f.Replies[0].Body = Get-GeyserJson 'geyser' '2.12.1' 1325 $gJar[1325]
+$f.Replies[1].Body = Get-GeyserJson 'floodgate' '2.2.5' 141 $fJar[141]
+$code = Invoke-JavaUpdate '-Geyser'
+$recs = Stop-HttpServer $f.Srv
+Check ($code -eq 0 -and $recs.Count -eq 2 -and (Get-Listing $plugins) -ceq $before -and [IO.File]::ReadAllText($geyserConfig).Contains('19140')) 'up to date: no download, plugins and the user''s config.yml unchanged'
+
+# L3: turned off (the panel moves both jars to java\plugins-disabled) and on again: the same builds are reused (no download)
+[void][IO.Directory]::CreateDirectory($disabledDir)
+Move-Item -LiteralPath $geyserJar -Destination (Join-Path $disabledDir 'Geyser-Spigot.jar')
+Move-Item -LiteralPath $floodJar -Destination (Join-Path $disabledDir 'floodgate-spigot.jar')
+Write-ManagementSetting @{ JavaGeyserEnabled = $false } | Out-Null
+$f = Start-Fake 2
+$f.Replies[0].Body = Get-GeyserJson 'geyser' '2.12.1' 1325 $gJar[1325]
+$f.Replies[1].Body = Get-GeyserJson 'floodgate' '2.2.5' 141 $fJar[141]
+$code = Invoke-JavaUpdate '-Geyser'
+$recs = Stop-HttpServer $f.Srv
+Check ($code -eq 0 -and $recs.Count -eq 2 -and (Test-GeyserInstalled $JavaDir) -and @(Get-ChildItem -LiteralPath $disabledDir -File).Count -eq 0 -and (Get-GeyserSettings).JavaGeyserEnabled -eq $true) 'on again: the turned-off copies are moved back, nothing downloaded, setting on'
+Check ((Get-LatestUpdateLog).Contains('the turned-off copy was turned back on')) 'log: copies turned back on'
+
+# L4: off again, then a newer Geyser build exists: Geyser downloaded, Floodgate reused; the old Geyser kept in java\update\old-geyser
+Move-Item -LiteralPath $geyserJar -Destination (Join-Path $disabledDir 'Geyser-Spigot.jar')
+Move-Item -LiteralPath $floodJar -Destination (Join-Path $disabledDir 'floodgate-spigot.jar')
+$f = Start-Fake 3
+$f.Replies[0].Body = Get-GeyserJson 'geyser' '2.12.2' 1330 $gJar[1330]
+$f.Replies[1].Body = Get-GeyserJson 'floodgate' '2.2.5' 141 $fJar[141]
+$f.Replies[2].Body = $gJar[1330]
+$code = Invoke-JavaUpdate '-Geyser'
+$recs = Stop-HttpServer $f.Srv
+Check ($code -eq 0 -and (Get-RequestPaths $recs)[2] -ceq '/geyser/v2/projects/geyser/versions/2.12.2/builds/1330/downloads/spigot' -and $recs.Count -eq 3) 'newer Geyser build: only Geyser downloaded'
+Check ((Get-Sha ([IO.File]::ReadAllBytes($geyserJar))) -ceq (Get-Sha $gJar[1330]) -and (Get-Sha ([IO.File]::ReadAllBytes($floodJar))) -ceq (Get-Sha $fJar[141]) -and @(Get-ChildItem -LiteralPath $disabledDir -File).Count -eq 0) 'new Geyser active, Floodgate turned back on'
+Check ((Get-Sha ([IO.File]::ReadAllBytes((Join-Path $JavaDir 'update\old-geyser\Geyser-Spigot.jar')))) -ceq (Get-Sha $gJar[1325])) 'the old Geyser jar was kept (java\update\old-geyser), not deleted'
+Check ([int](Read-GeyserInfo (Join-Path $JavaDir 'geyser.json')).Geyser.Build -eq 1330) 'geyser.json: Geyser 1330'
+
+# L5: SHA-256 mismatch: nothing in java\plugins changes, the setting stays as it was
+Write-ManagementSetting @{ JavaGeyserEnabled = $false } | Out-Null
+$before = Get-Listing $plugins
+$f = Start-Fake 3
+$f.Replies[0].Body = Get-GeyserJson 'geyser' '2.13.0' 1400 $gJar[1325] -WrongSha
+$f.Replies[1].Body = Get-GeyserJson 'floodgate' '2.2.5' 141 $fJar[141]
+$f.Replies[2].Body = $gJar[1325]
+$code = Invoke-JavaUpdate '-Geyser'
+[void](Stop-HttpServer $f.Srv)
+$u = Read-UpdateJson
+Check ($code -eq 1 -and $u.Status -ceq 'error' -and [string]$u.Message -like '*SHA-256*' -and $u.Kind -ceq 'geyser') ('SHA-256 mismatch -> error: ' + $u.Message)
+Check ((Get-Listing $plugins) -ceq $before -and (Get-GeyserSettings).JavaGeyserEnabled -eq $false -and -not (Test-Path -LiteralPath (Join-Path $JavaDir 'update\Geyser-Spigot.jar.part'))) 'mismatch: plugins unchanged, setting not turned on, no temporary file'
+
+# L6: GeyserMC unreachable: the copies on disk are used (with a note); without any copy it fails and changes nothing
+Move-Item -LiteralPath $geyserJar -Destination (Join-Path $disabledDir 'Geyser-Spigot.jar')
+Move-Item -LiteralPath $floodJar -Destination (Join-Path $disabledDir 'floodgate-spigot.jar')
+Set-UpdateAddress ('http://127.0.0.1:' + $deadPort)
+$code = Invoke-JavaUpdate '-Geyser'
+$u = Read-UpdateJson
+Check ($code -eq 0 -and (Test-GeyserInstalled $JavaDir) -and [string]$u.Message -like '*could not be reached*' -and (Get-GeyserSettings).JavaGeyserEnabled -eq $true) ('offline: earlier copies turned back on: ' + $u.Message)
+Remove-Item -LiteralPath $geyserJar -Force
+Write-ManagementSetting @{ JavaGeyserEnabled = $false } | Out-Null
+$before = Get-Listing $plugins
+$code = Invoke-JavaUpdate '-Geyser'
+$u = Read-UpdateJson
+Check ($code -eq 1 -and [string]$u.Message -like '*no earlier copy of Geyser*' -and (Get-Listing $plugins) -ceq $before -and (Get-GeyserSettings).JavaGeyserEnabled -eq $false) ('offline without a copy: refused, nothing moved: ' + $u.Message)
+
+# L7: refused while the server host runs (before any request) and while Java is not installed
+$f = Start-Fake 1
+$hold = New-Object System.Threading.Mutex($true, $HostMutexName)
+try { $code = Invoke-JavaUpdate '-Geyser' } finally { $hold.ReleaseMutex(); $hold.Dispose() }
+$recs = Stop-HttpServer $f.Srv
+Check ($code -eq 1 -and [string](Read-UpdateJson).Message -like '*Stop the server first*' -and $recs.Count -eq 0) '-Geyser refused while the server runs'
+Move-Item -LiteralPath $PaperJar -Destination ($PaperJar + '.away')
+$code = Invoke-JavaUpdate '-Geyser'
+Move-Item -LiteralPath ($PaperJar + '.away') -Destination $PaperJar
+Check ($code -eq 1 -and [string](Read-UpdateJson).Message -like '*not installed*') '-Geyser refused while the Java server is not installed'
 
 $bedrockAfter = Get-Listing $BedrockDir
 Check ($bedrockAfter -ceq $bedrockBefore) ('bedrock\ was never touched' + $(if ($bedrockAfter -cne $bedrockBefore) { ': ' + $bedrockBefore + ' => ' + $bedrockAfter }))
