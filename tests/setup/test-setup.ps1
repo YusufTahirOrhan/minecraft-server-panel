@@ -1497,6 +1497,11 @@ Check ($missingUi.Count -eq 0 -and $missingRd.Count -eq 0) 'R README.md: card, s
 $oldName = @('Join over the internet', 'Remove connection', 'Link your playit.gg account', 'allowed players', 'playit tool') | Where-Object { $en.Contains($_) }
 Check (@($oldName).Count -eq 0) 'R README.md: none of the old labels that the English UI does not show' (@($oldName) -join ', ')
 Check (($en -replace '\s+', ' ').Contains("recreated with names in the panel's language") -and ($tr -replace '\s+', ' ').Contains('panelin dilindeki adlarla yeniden oluşturulur')) 'R both READMEs: update recreates the shortcuts with names in the panel language'
+Check ($en.Contains("`r`n## Java Edition server (optional)`r`n") -and $tr.Contains("`r`n## Java Edition sunucusu (isteğe bağlı)`r`n")) 'R both READMEs: a Java Edition server section'
+Check ($pjs.Contains("'javaSetup.title': 'Install the Java server (Paper)'") -and $en.Contains('**Install the Java server (Paper)**') -and $pjs.Contains("'javaSetup.title': 'Java sunucusunu kur (Paper)'") -and $tr.Contains('**Java sunucusunu kur (Paper)**')) 'R both READMEs: the Java setup card is named with the panel''s own label'
+foreach ($p in @(@{ N = 'README.md'; T = $en }, @{ N = 'README.tr.md'; T = $tr })) {
+  Check ($p.T.Contains('fill-data.papermc.io') -and $p.T.Contains('Adoptium') -and $p.T.Contains('25565') -and $p.T.Contains('https://aka.ms/MinecraftEULA') -and $p.T.Contains('SHA-256')) ('R ' + $p.N + ': Java section names the download sources, the EULA, the checksum and the port')
+}
 $cmdBytes = [IO.File]::ReadAllBytes($CmdPath)
 $cmdText = [Text.Encoding]::ASCII.GetString($cmdBytes)
 Check (@($cmdBytes | Where-Object { $_ -gt 127 }).Count -eq 0 -and -not [regex]::IsMatch($cmdText, '[^\r]\n') -and $cmdText.Contains('Kurulum tamamlanamadi, hata kodu: %EXIT_CODE%') -and $cmdText.Contains('Setup did not complete, error code: %EXIT_CODE%') -and $cmdText.Contains('First right-click the ZIP file') -and $cmdText.Contains('-File "%~dp0setup.ps1" %*')) 'R Setup.cmd: ASCII only, CRLF, messages in both languages, same launch line (setup.ps1)'

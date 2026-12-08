@@ -633,7 +633,59 @@
       'overlay.closed': 'Panel kapandı',
       'overlay.unreachable': 'Panele ulaşılamıyor',
       'overlay.localNote': 'Masaüstündeki **Sunucu Paneli** kısayoluyla yeniden açabilirsiniz. Minecraft sunucusu bundan etkilenmez.',
-      'overlay.remoteNote': 'Bilgisayar kapalı ya da uykuda olabilir, telefon aynı Wi-Fi ağında olmayabilir ya da telefondan erişim kapatılmış olabilir. Bağlantı gelince sayfa kendiliğinden düzelir.'
+      'overlay.remoteNote': 'Bilgisayar kapalı ya da uykuda olabilir, telefon aynı Wi-Fi ağında olmayabilir ya da telefondan erişim kapatılmış olabilir. Bağlantı gelince sayfa kendiliğinden düzelir.',
+      'edition.label': 'Sunucu türü',
+      'banner.javaSetup': 'Java sunucusu henüz kurulu değil. Aşağıdaki "Java sunucusunu kur" bölümünden kurabilir ya da üstten Bedrock sunucusuna dönebilirsiniz.',
+      'javaSetup.title': 'Java sunucusunu kur (Paper)',
+      'javaSetup.note': 'Java Edition oyuncuları için ayrı bir sunucu kurulur: Paper sunucusu ve onu çalıştıran Java (Eclipse Temurin) internetten indirilir (yaklaşık 100 MB) ve indirilen dosyaların özeti doğrulanır. Bedrock sunucusu ve dünyaları olduğu gibi kalır; sunucu kapalıyken üstteki düğmeyle istediğiniz zaman geri dönebilirsiniz.',
+      'javaSetup.eula': "Minecraft Son Kullanıcı Lisans Sözleşmesi'ni (EULA) okudum ve kabul ediyorum",
+      'javaSetup.eulaLink': 'Sözleşmeyi aç (aka.ms/MinecraftEULA)',
+      'javaSetup.memory': 'Sunucunun kullanabileceği bellek',
+      'javaSetup.memoryRecommended': '4 GB (önerilen)',
+      'javaSetup.memoryNote': 'Bellek, bilgisayarın toplam belleğinin yarısını geçemez; 10 oyuncuya kadar 4 GB yeterlidir. Sonradan Sunucu ayarları > Yönetim bölümünden değiştirilebilir.',
+      'javaSetup.install': 'Kur',
+      'javaSetup.installing': 'Kuruluyor…',
+      'javaSetup.computerOnly': 'Kurulum yalnızca bilgisayardaki panelden yapılabilir.',
+      'javaSetup.progress': 'Java sunucusunun kurulma ilerlemesi',
+      'javaSetup.eulaRequired': "Kurmak için önce Minecraft EULA'yı kabul edin.",
+      'javaSetup.stopFirst': 'Kurmak için önce sunucuyu kapatın.',
+      'javaSetup.failed': 'Kurulum tamamlanamadı: {message}',
+      'javaSetup.interrupted': 'Kurulum yarıda kesildi. Yeniden deneyebilirsiniz.',
+      'settings.motd': 'Sunucu açıklaması (sunucu listesinde görünen)',
+      'settings.viewDistanceJava': 'Görüş mesafesi (3–32)',
+      'settings.simulationDistanceJava': 'Simülasyon mesafesi (3–32)',
+      'settings.spawnProtection': 'Doğma noktası koruması (blok, 0–64)',
+      'settings.allowFlight': 'Uçmaya izin ver (kapalıyken uçan oyuncular hile şüphesiyle atılır)',
+      'settings.pvp': 'Oyuncular birbirine zarar verebilsin (PvP)',
+      'management.javaMemory': 'Java sunucusunun belleği',
+      'management.javaMemoryNote': 'Sunucu bir sonraki açılışında geçerli olur. Bilgisayarın toplam belleğinin yarısını geçemez; 10 oyuncuya kadar 4 GB yeterlidir.',
+      'allowlist.noteJava': 'Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. Ad, oyuncunun Java Edition kullanıcı adıyla aynı olmalı. Sunucu kapalıyken yalnızca daha önce bu sunucuya girmiş oyuncular eklenebilir; yeni bir oyuncuyu eklemek için sunucuyu açın.',
+      'allowlist.offlineMode': 'server.properties dosyasında online-mode kapalı: oyuncu adları Mojang hesabıyla doğrulanmıyor, herkes listedeki bir adla girebilir.',
+      'allowlist.inputPlaceholderJava': 'Java kullanıcı adı',
+      'allowlist.nameRuleJava': 'Java kullanıcı adı 3–16 karakter olmalı; yalnızca İngilizce harfler, rakamlar ve _ olabilir.',
+      'world.levelType': 'Dünya türü',
+      'world.levelTypeNormal': 'Normal',
+      'world.levelTypeFlat': 'Düz',
+      'world.levelTypeLargeBiomes': 'Büyük biyomlar',
+      'world.levelTypeAmplified': 'Yükseltilmiş (bilgisayarı yorar)',
+      'version.newerMinecraft': 'Yeni Minecraft sürümü',
+      'version.noteJava': 'Oyuncunun Minecraft Java sürümü sunucununkiyle aynı olmalı (oyunun başlatıcısında sürüm seçilebilir). Aynı Minecraft sürümünün yeni Paper yapıları hata düzeltmesidir; yeni bir Minecraft sürümüne geçiş ise dünyaları kalıcı olarak dönüştürür.',
+      'version.runtime': 'Java: {name}',
+      'version.newBuildStart': 'Yeni Paper yapısı çıktı: ',
+      'version.newBuildEnd': '. Hata düzeltmeleri içerir; dünyalar ve ayarlar korunur.',
+      'version.upgradeStart': 'Yeni Minecraft sürümü çıktı: ',
+      'version.upgradeEnd': '. Geçiş dünyaları yeni sürüme dönüştürür ve geri alınamaz (önce yedek alınır). Oyuncuların da oyunda bu sürümü seçmesi gerekir.',
+      'version.upgradeButton': 'Minecraft {version} sürümüne geç',
+      'version.upgradeQuestion': 'Minecraft {version} sürümüne geçilsin mi?',
+      'version.upgradeQuestionText': 'Sunucu {old} sürümünden Minecraft {new} sürümüne geçecek. Önce yedek alınır. Dünyalar yeni sürümde açıldıktan sonra eski sürümle açılamaz; oyuncuların da bu sürümü seçmesi gerekir.',
+      'version.upgrade': 'Geç',
+      'version.javaQuestionText': '{old} yerine {new} kurulacak. Önce yedek alınır; dünyalar ve ayarlar korunur.',
+      'rule.doInsomnia': 'Uzun süre uyumayanlara fantomlar gelsin',
+      'rule.showDeathMessages': 'Ölüm mesajları sohbette görünsün',
+      'rule.announceAdvancements': 'Başarımlar sohbette duyurulsun',
+      'rule.fallDamage': 'Düşme hasarı olsun',
+      'rule.fireDamage': 'Ateş hasarı olsun',
+      'rule.drowningDamage': 'Boğulma hasarı olsun'
     },
     en: {
       'page.title': 'Server Panel',
@@ -1262,7 +1314,59 @@
       'overlay.closed': 'The panel has closed',
       'overlay.unreachable': 'Cannot reach the panel',
       'overlay.localNote': 'You can reopen it with the panel shortcut on the desktop. The Minecraft server is not affected.',
-      'overlay.remoteNote': 'The computer may be off or asleep, the phone may not be on the same Wi-Fi network, or phone access may have been turned off. The page recovers by itself once the connection is back.'
+      'overlay.remoteNote': 'The computer may be off or asleep, the phone may not be on the same Wi-Fi network, or phone access may have been turned off. The page recovers by itself once the connection is back.',
+      'edition.label': 'Server type',
+      'banner.javaSetup': 'The Java server is not installed yet. You can install it in the "Install the Java server" section below, or switch back to the Bedrock server at the top.',
+      'javaSetup.title': 'Install the Java server (Paper)',
+      'javaSetup.note': 'A separate server is installed for Java Edition players: the Paper server and the Java runtime that runs it (Eclipse Temurin) are downloaded from the internet (about 100 MB) and their checksums are verified. The Bedrock server and its worlds stay as they are; while the server is stopped you can switch back at any time with the switch at the top.',
+      'javaSetup.eula': 'I have read and accept the Minecraft End User License Agreement (EULA)',
+      'javaSetup.eulaLink': 'Open the agreement (aka.ms/MinecraftEULA)',
+      'javaSetup.memory': 'Memory the server may use',
+      'javaSetup.memoryRecommended': '4 GB (recommended)',
+      'javaSetup.memoryNote': 'The memory can be at most half of the computer\'s total memory; 4 GB is enough for up to 10 players. You can change it later under Server settings > Management.',
+      'javaSetup.install': 'Install',
+      'javaSetup.installing': 'Installing…',
+      'javaSetup.computerOnly': 'The installation can only be started from the panel on the computer.',
+      'javaSetup.progress': 'Java server installation progress',
+      'javaSetup.eulaRequired': 'Accept the Minecraft EULA first to install.',
+      'javaSetup.stopFirst': 'Stop the server first to install.',
+      'javaSetup.failed': 'The installation could not be completed: {message}',
+      'javaSetup.interrupted': 'The installation was interrupted. You can try again.',
+      'settings.motd': 'Server description (shown in the server list)',
+      'settings.viewDistanceJava': 'View distance (3–32)',
+      'settings.simulationDistanceJava': 'Simulation distance (3–32)',
+      'settings.spawnProtection': 'Spawn protection (blocks, 0–64)',
+      'settings.allowFlight': 'Allow flying (when off, flying players are kicked as suspected cheaters)',
+      'settings.pvp': 'Players can hurt each other (PvP)',
+      'management.javaMemory': 'Java server memory',
+      'management.javaMemoryNote': 'Takes effect the next time the server starts. It can be at most half of the computer\'s total memory; 4 GB is enough for up to 10 players.',
+      'allowlist.noteJava': 'When on, the server refuses anyone who is not on the list. The name must match the player\'s Java Edition username. While the server is stopped, only players who have joined this server before can be added; start the server to add a new player.',
+      'allowlist.offlineMode': 'online-mode is off in server.properties: player names are not verified with a Mojang account, so anyone can join with a name on the list.',
+      'allowlist.inputPlaceholderJava': 'Java username',
+      'allowlist.nameRuleJava': 'A Java username must be 3 to 16 characters long and can only contain English letters, digits and _.',
+      'world.levelType': 'World type',
+      'world.levelTypeNormal': 'Normal',
+      'world.levelTypeFlat': 'Flat',
+      'world.levelTypeLargeBiomes': 'Large biomes',
+      'world.levelTypeAmplified': 'Amplified (heavy on the computer)',
+      'version.newerMinecraft': 'Newer Minecraft version',
+      'version.noteJava': 'Players need the same Minecraft Java version as the server (the version can be chosen in the game launcher). New Paper builds of the same Minecraft version are bug fixes; moving to a new Minecraft version converts the worlds for good.',
+      'version.runtime': 'Java: {name}',
+      'version.newBuildStart': 'A new Paper build is out: ',
+      'version.newBuildEnd': '. It contains bug fixes; worlds and settings are kept.',
+      'version.upgradeStart': 'A new Minecraft version is out: ',
+      'version.upgradeEnd': '. Moving to it converts the worlds to the new version and cannot be undone (a backup is made first). Players also need to choose this version in the game.',
+      'version.upgradeButton': 'Move to Minecraft {version}',
+      'version.upgradeQuestion': 'Move to Minecraft {version}?',
+      'version.upgradeQuestionText': 'The server will move from {old} to Minecraft {new}. A backup is made first. Once opened in the new version, worlds cannot be opened with the old version; players also need to choose this version.',
+      'version.upgrade': 'Move',
+      'version.javaQuestionText': '{new} will be installed in place of {old}. A backup is made first; worlds and settings are kept.',
+      'rule.doInsomnia': 'Phantoms come to players who have not slept for a long time',
+      'rule.showDeathMessages': 'Show death messages in chat',
+      'rule.announceAdvancements': 'Announce advancements in chat',
+      'rule.fallDamage': 'Fall damage',
+      'rule.fireDamage': 'Fire damage',
+      'rule.drowningDamage': 'Drowning damage'
     }
   };
 
@@ -1290,6 +1394,7 @@
 
   const state = {
     status: null,      // /api/status
+    edition: null,     // server type the page shows ('bedrock' / 'java'); null until the first status
     history: [],       // /api/players
     worlds: null,   // /api/worlds
     version: null,      // /api/version
@@ -1357,9 +1462,31 @@
     { name: 'naturalRegeneration' },
     { name: 'doImmediateRespawn' }
   ];
-  const ruleText = (r) => t('rule.' + r.name);
+  // Java server game rules (the panel asks for each; a server that reports them in snake_case is also understood).
+  const JAVA_RULES = [
+    { name: 'keepInventory' },
+    { name: 'playersSleepingPercentage', on: '1', off: '100', isOn: (v) => Number(v) <= 1 },
+    { name: 'doDaylightCycle', text: 'doDayLightCycle' },
+    { name: 'doWeatherCycle' },
+    { name: 'doMobSpawning' },
+    { name: 'mobGriefing' },
+    { name: 'doFireTick' },
+    { name: 'naturalRegeneration' },
+    { name: 'doImmediateRespawn' },
+    { name: 'doInsomnia' },
+    { name: 'showDeathMessages' },
+    { name: 'announceAdvancements' },
+    { name: 'fallDamage' },
+    { name: 'fireDamage' },
+    { name: 'drowningDamage' }
+  ];
+  const ruleText = (r) => t('rule.' + (r.text || r.name));
+  const snakeCase = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
   const SETTING_FIELDS = ['server-name', 'gamemode', 'difficulty', 'max-players', 'player-idle-timeout',
     'view-distance', 'tick-distance', 'default-player-permission-level', 'force-gamemode', 'allow-cheats'];
+  // Java server (server.properties of Paper); pvp only if the file has it.
+  const JAVA_SETTING_FIELDS = ['motd', 'gamemode', 'difficulty', 'max-players', 'player-idle-timeout',
+    'view-distance', 'simulation-distance', 'spawn-protection', 'force-gamemode', 'allow-flight', 'pvp'];
 
   // ------------------------------------------------------------ Helpers
 
@@ -1661,11 +1788,19 @@
   const serverReady = () => connected() && state.status.status === 'running';
   const updateRunning = () =>
     !!((state.status && state.status.updateRunning) || (state.version && state.version.update && state.version.update.running));
+  // The panel runs the Java server (edition in /api/status; an older panel without editions is always Bedrock).
+  const isJava = () => !!state.status && state.status.edition === 'java';
+  const javaInfo = () => (state.status && state.status.editions && state.status.editions.java) || null;
+  const javaMissing = () => isJava() && !!javaInfo() && !javaInfo().installed;
+  const settingFields = () => (isJava() ? JAVA_SETTING_FIELDS : SETTING_FIELDS);
+  // Java usernames: 3-16 English letters, digits and _ (commands take them without quotes).
+  const JAVA_NAME = /^[A-Za-z0-9_]{3,16}$/;
 
   // ------------------------------------------------------------ Status
 
   function renderStatus() {
     if (state.loginRequired) return;
+    applyEdition();
     const d = state.status;
     const status = state.disconnected >= 2 || !d ? 'disconnected' : d.status;
     $('badge').dataset.status = status;
@@ -1815,7 +1950,7 @@
     const operation = m.has('start') || m.has('stop');
     const start = $('btnStart');
     const stop = $('btnStop');
-    start.disabled = !d || operation || d.status !== 'off' || !!d.updateRunning || maintenanceRunning();
+    start.disabled = !d || operation || d.status !== 'off' || !!d.updateRunning || maintenanceRunning() || javaMissing();
     stop.disabled = !d || operation || !(d.status === 'running' || d.status === 'starting');
     start.textContent = m.has('start') ? t('common.starting') : t('button.start');
     stop.textContent = m.has('stop') ? t('button.stopping') : t('button.stop');
@@ -1843,6 +1978,8 @@
     renderBackup();
     renderPhone();
     renderInternet();
+    renderEditionSwitch();
+    renderJavaSetup();
   }
 
   function renderBanner() {
@@ -1859,6 +1996,8 @@
         text = t('banner.update');
       } else if (maintenanceRunning()) {
         text = t('banner.maintenance');
+      } else if (javaMissing()) {
+        text = t('banner.javaSetup');
       } else if (state.oldSession >= 2) {
         text = t('banner.oldSession');
         button = el('button', { class: 'button secondary small', onclick: fixPower }, t('banner.fixPower'));
@@ -1883,6 +2022,99 @@
     e.currentTarget.disabled = true;
     await action('/api/stop', {});
     state.oldSession = 0;
+  }
+
+  // ------------------------------------------------------------ Server type (Bedrock / Java)
+
+  // The page follows the server type the panel reports: Bedrock-only parts are hidden for the Java server and the other way
+  // round (body.java, see panel.css). Form fields of the hidden type are disabled so they are not validated or sent.
+  function applyEdition() {
+    if (!state.status) return;
+    const edition = isJava() ? 'java' : 'bedrock';
+    if (state.edition === edition) return;
+    const switched = state.edition !== null;
+    state.edition = edition;
+    const java = edition === 'java';
+    document.body.classList.toggle('java', java);
+    for (const form of [$('formSetting'), $('formWorld')]) {
+      for (const g of form.querySelectorAll('[data-java] input, [data-java] select')) g.disabled = !java;
+      for (const g of form.querySelectorAll('[data-bedrock] input, [data-bedrock] select')) g.disabled = java;
+    }
+    $('formSetting').elements.namedItem('view-distance').min = java ? '3' : '5';
+    const input = $('inputAllowlist');
+    input.dataset.i18nPlaceholder = java ? 'allowlist.inputPlaceholderJava' : 'allowlist.inputPlaceholder';
+    input.setAttribute('placeholder', t(input.dataset.i18nPlaceholder));
+    input.maxLength = java ? 16 : 32;
+    if (switched) {
+      // Everything read for the other server type is stale: it is read again (statusTask asks the tasks).
+      state.settings = null;
+      state.settingDirty = false;
+      state.rules = null;
+      state.worlds = null;
+      state.backups = null;
+      state.version = null;
+      state.allowlist = null;
+      for (const e of document.querySelectorAll('[data-signature]')) e.removeAttribute('data-signature');
+      $('worldList').textContent = '';
+      $('backupList').textContent = '';
+    }
+  }
+
+  function renderEditionSwitch() {
+    const box = $('editionSwitch');
+    const d = connected() ? state.status : null;
+    // An older panel that does not know the Java server reports no editions: the switch stays hidden.
+    box.classList.toggle('hidden', !d || !d.editions);
+    if (!d || !d.editions) return;
+    const busy = state.busy.has('edition');
+    for (const [b, edition] of [[$('btnEditionBedrock'), 'bedrock'], [$('btnEditionJava'), 'java']]) {
+      const selected = (d.edition === 'java' ? 'java' : 'bedrock') === edition;
+      b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      b.disabled = busy || selected || !d.canSwitch;
+      b.title = !selected && !d.canSwitch && d.switchBlock ? String(d.switchBlock) : '';
+    }
+  }
+
+  async function switchEdition(edition) {
+    if (state.busy.has('edition')) return;
+    state.busy.add('edition');
+    renderEditionSwitch();
+    try {
+      await action('/api/edition', { edition });
+    } finally {
+      state.busy.delete('edition');
+      statusTask.now();
+    }
+  }
+
+  // Java server setup card: shown for the Java server while it is not installed (and while its installation runs).
+  function renderJavaSetup() {
+    const card = $('cardJavaSetup');
+    const d = connected() ? state.status : null;
+    const g = state.version && state.version.edition === 'java' ? state.version.update : null;
+    const installing = !!(g && g.running) || state.busy.has('javaSetup');
+    card.classList.toggle('hidden', !javaMissing());
+    if (!javaMissing()) return;
+    const eula = $('javaEula');
+    const button = $('btnJavaInstall');
+    eula.disabled = installing;
+    $('javaMemory').disabled = installing;
+    button.disabled = installing || !serverOff() || !d;
+    button.textContent = installing ? t('javaSetup.installing') : t('javaSetup.install');
+    button.title = d && !serverOff() && !installing ? t('javaSetup.stopFirst') : '';
+    const progress = $('javaSetupProgress');
+    progress.classList.toggle('hidden', !(g && g.running));
+    if (g && g.running) {
+      const percent = g.Percent == null ? null : Math.max(0, Math.min(100, Number(g.Percent)));
+      $('javaSetupStage').textContent = g.Stage || t('javaSetup.installing');
+      $('javaSetupPercent').textContent = percent == null ? '' : '%' + Math.round(percent);
+      const bar = $('javaSetupBar');
+      if (percent == null) bar.removeAttribute('value');
+      else bar.value = percent;
+    }
+    writeResult($('javaSetupResult'), g && !g.running && g.Status === 'running' ? t('javaSetup.interrupted')
+      : g && g.Status === 'error' && near(g.End, 72) ? t('javaSetup.failed', { message: g.Message || t('version.unknownError') })
+      : null);
   }
 
   // ------------------------------------------------------------ Players
@@ -1979,26 +2211,32 @@
     s.go.disabled = !others.length;
   }
 
+  // A player name in a command: quoted for the Bedrock server; the Java server takes usernames without quotes.
+  const commandName = (name) => (isJava() ? name : '"' + name + '"');
+  const commandNameOk = (name) => safeName(name) && (!isJava() || JAVA_NAME.test(name));
+
   async function teleport(name, target) {
-    if (!safeName(name) || !safeName(target)) return;
-    await sendCommand('tp "' + name + '" "' + target + '"', t('player.teleported', { name, target }));
+    if (!commandNameOk(name) || !commandNameOk(target)) return;
+    await sendCommand('tp ' + commandName(name) + ' ' + commandName(target), t('player.teleported', { name, target }));
   }
 
   async function summonEveryone(name) {
-    if (!safeName(name)) return;
+    if (!commandNameOk(name)) return;
     const done = await ask(t('player.everyoneQuestion', { name }), t('player.everyoneQuestionText', { name }), t('player.teleport'));
-    if (done) await sendCommand('tp @a "' + name + '"', t('player.everyoneTeleported', { name }));
+    if (done) await sendCommand('tp @a ' + commandName(name), t('player.everyoneTeleported', { name }));
   }
 
   async function changeMode(name, mode) {
-    if (!safeName(name)) return;
-    await sendCommand('gamemode ' + mode + ' "' + name + '"', t('player.inMode', { name, mode: modeName(mode) }));
+    if (!commandNameOk(name)) return;
+    await sendCommand('gamemode ' + mode + ' ' + commandName(name), t('player.inMode', { name, mode: modeName(mode) }));
   }
 
   async function heal(name) {
-    if (!safeName(name)) return;
-    await sendCommand(['effect "' + name + '" instant_health 1 4 true', 'effect "' + name + '" saturation 1 10 true'],
-      t('player.healed', { name }));
+    if (!commandNameOk(name)) return;
+    const commands = isJava()
+      ? ['effect give ' + name + ' minecraft:instant_health 1 4 true', 'effect give ' + name + ' minecraft:saturation 1 10 true']
+      : ['effect "' + name + '" instant_health 1 4 true', 'effect "' + name + '" saturation 1 10 true'];
+    await sendCommand(commands, t('player.healed', { name }));
   }
 
   function writePosition(container, k) {
@@ -2038,7 +2276,7 @@
       const g = date(o.login);
       s.duration.textContent = g ? t('player.onlineFor', { duration: duration((Date.now() - g.getTime()) / 60000) }) : t('player.connectedShort');
       writePosition(s.position, o.position);
-      s.view3d.classList.toggle('hidden', !(mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
+      s.view3d.classList.toggle('hidden', !(!isJava() && mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
       showPermission(s, o);
       s.at.disabled = d.status !== 'running';
       s.operation.disabled = d.status !== 'running';
@@ -2130,12 +2368,14 @@
       ul.append(el('li', { class: 'empty' }, state.ruleLoading ? t('rule.reading') : t('rule.unreadable')));
       return;
     }
-    for (const r of RULES) {
-      if (!(r.name in k)) continue;
+    for (const r of isJava() ? JAVA_RULES : RULES) {
+      // The name the server reported (the Java server may use snake_case names).
+      const key = r.name in k ? r.name : isJava() && snakeCase(r.name) in k ? snakeCase(r.name) : null;
+      if (!key) continue;
       const box = el('input', { type: 'checkbox' });
-      box.checked = r.isOn ? r.isOn(k[r.name]) : k[r.name] === 'true';
-      box.addEventListener('change', () => changeRule(r, box));
-      ul.append(el('li', null, el('label', { class: 'rule', title: 'gamerule ' + r.name }, box, el('span', null, ruleText(r)))));
+      box.checked = r.isOn ? r.isOn(k[key]) : k[key] === 'true';
+      box.addEventListener('change', () => changeRule(r, box, key));
+      ul.append(el('li', null, el('label', { class: 'rule', title: 'gamerule ' + key }, box, el('span', null, ruleText(r)))));
     }
     if (!ul.childElementCount) ul.append(el('li', { class: 'empty' }, t('rule.notReported')));
   }
@@ -2157,15 +2397,15 @@
     }
   }
 
-  async function changeRule(r, box) {
+  async function changeRule(r, box, key) {
     const on = box.checked;
     const value = on ? (r.on || 'true') : (r.off || 'false');
     box.disabled = true;
-    const done = await sendCommand('gamerule ' + r.name + ' ' + value,
+    const done = await sendCommand('gamerule ' + key + ' ' + value,
       t('rule.changed', { text: ruleText(r), status: on ? t('common.onLower') : t('common.offLower') }));
     box.disabled = false;
     if (done && state.rules) {
-      state.rules[r.name] = value;
+      state.rules[key] = value;
       renderRule();
     } else {
       box.checked = !on;
@@ -2179,9 +2419,11 @@
     for (const b of $('quickDifficulty').querySelectorAll('button')) {
       b.classList.toggle('selected', !!a && a.difficulty === b.dataset.difficulty);
     }
+    // Newer Paper versions have no pvp key in server.properties: the row is shown only if the server reported it.
+    $('rowPvp').classList.toggle('hidden', !(a && 'pvp' in a));
     if (!a || (state.settingDirty && !forced)) return;
     const f = $('formSetting');
-    for (const name of SETTING_FIELDS) {
+    for (const name of settingFields()) {
       const g = f.elements.namedItem(name);
       if (!g) continue;
       const v = a[name] == null ? '' : String(a[name]);
@@ -2249,6 +2491,7 @@
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
       }
       if (packExists) f.namedItem('world3dPackPath').value = a.world3dPackPath == null ? '' : String(a.world3dPackPath);
+      if (settingExists(a, 'javaMemoryMB') && a.javaMemoryMB != null) f.namedItem('javaMemoryMB').value = String(a.javaMemoryMB);
       f.namedItem('welcomeEnabled').checked = !!a.welcomeEnabled;
       f.namedItem('welcomeText').value = a.welcomeText == null ? '' : String(a.welcomeText);
       state.managementDirty = false;
@@ -2366,6 +2609,7 @@
       : t('allowlist.statusEmpty');
     status.classList.toggle('error-text', !!trace && (unreadable || (on && !list.length)));
     $('allowlistCounter').textContent = trace && !unreadable ? t('allowlist.counter', { n: list.length }) : '';
+    $('allowlistOnlineMode').classList.toggle('hidden', !(isJava() && trace && trace.onlineMode === false));
     renderCondition();   // Allowlist condition on the internet join card
 
     const locked = !d || !trace || busy || unreadable;
@@ -2795,7 +3039,7 @@
     const ul = $('worldList');
     refreshTimes(ul);
     renderImport();
-    const signature = JSON.stringify([w, off, on, state.exporting || null, state.busy.has('transfer')]);
+    const signature = JSON.stringify([w, off, on, state.exporting || null, state.busy.has('transfer'), isJava()]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
     renderKeepingFocus([ul], () => {
@@ -2827,7 +3071,8 @@
           'data-key': 'export:' + x.folder,
           onclick: () => exportWorld(x)
         }, state.exporting === x.folder ? t('transfer.exporting') : t('transfer.export'));
-        const right = el('span', { class: 'button-line' }, exportButton, choice);
+        // .mcworld export is for the Bedrock server only.
+        const right = el('span', { class: 'button-line' }, isJava() ? null : exportButton, choice);
         ul.append(el('li', { class: 'world' + (x.active ? ' active' : '') },
           el('div', { class: 'body' },
             el('div', { class: 'name' }, x.name, x.name !== x.folder ? el('span', { class: 'alt' }, t('world.folder', { folder: x.folder })) : null),
@@ -3001,6 +3246,10 @@
     const signature = JSON.stringify([s, off, maintenance, state.busy.has('update'), state.local, Math.floor(Date.now() / 60000)]);
     if (card.dataset.signature === signature) return;
     card.dataset.signature = signature;
+    if (s.edition === 'java') {
+      renderJavaVersion(s, off, maintenance);
+      return;
+    }
 
     $('sInstalled').textContent = s.installed || t('version.unknown');
     const stable = $('sStable');
@@ -3013,31 +3262,14 @@
 
     const box = $('sUpdate');
     box.textContent = '';
-    const g = s.update;
     if (s.error) box.append(el('p', { class: 'message error' }, s.error));
-    if (g && g.running) {
-      const percent = g.Percent == null ? null : Math.max(0, Math.min(100, Number(g.Percent)));
-      box.append(el('div', { class: 'progress' },
-        el('div', { class: 'progress-top' },
-          el('span', null, g.Stage || t('version.updating')),
-          el('span', { class: 'muted' }, percent == null ? '' : '%' + Math.round(percent))),
-        el('progress', { max: '100', value: percent == null ? null : String(percent), 'aria-label': t('version.progress') })));
-      return;
-    }
-    if (g && g.Status === 'running' && !g.running) {
-      box.append(el('p', { class: 'message error' }, t('version.interrupted')));
-    } else if (g && g.Status === 'error' && near(g.End, 72)) {
-      box.append(el('p', { class: 'message error' }, t('version.failed', { message: g.Message || t('version.unknownError') })));
-    } else if (g && g.Status === 'done' && g.New && near(g.End, 72)) {
-      const msg = g.Old && g.Old !== g.New ? t('version.updated', { old: g.Old, new: g.New }) : t('version.reinstalled', { new: g.New });
-      box.append(el('p', { class: 'message done' }, msg + ' (' + relative(g.End) + ').'));
-    }
+    if (writeUpdateState(box, s.update)) return;
     if (s.updateAvailable) {
       // An update can only be started from the panel on the server computer (no button on a phone).
       const button = state.local ? el('button', {
         class: 'button primary',
         disabled: !off || state.busy.has('update'),
-        onclick: update
+        onclick: () => update(false)
       }, state.busy.has('update') ? t('common.starting') : t('version.updateButton')) : null;
       box.append(el('div', { class: 'update-box' },
         el('p', null, t('version.newReleasedStart'), el('b', null, s.stable), t('version.newReleasedEnd')),
@@ -3064,14 +3296,96 @@
     if (!ul.childElementCount) ul.append(el('li', { class: 'empty' }, t('version.recordNone')));
   }
 
-  async function update() {
+  // Progress of a running update or the result of the last one; true while an update runs.
+  function writeUpdateState(box, g) {
+    if (g && g.running) {
+      const percent = g.Percent == null ? null : Math.max(0, Math.min(100, Number(g.Percent)));
+      box.append(el('div', { class: 'progress' },
+        el('div', { class: 'progress-top' },
+          el('span', null, g.Stage || t('version.updating')),
+          el('span', { class: 'muted' }, percent == null ? '' : '%' + Math.round(percent))),
+        el('progress', { max: '100', value: percent == null ? null : String(percent), 'aria-label': t('version.progress') })));
+      return true;
+    }
+    if (g && g.Status === 'running' && !g.running) {
+      box.append(el('p', { class: 'message error' }, t('version.interrupted')));
+    } else if (g && g.Status === 'error' && near(g.End, 72)) {
+      box.append(el('p', { class: 'message error' }, t('version.failed', { message: g.Message || t('version.unknownError') })));
+    } else if (g && g.Status === 'done' && g.New && near(g.End, 72)) {
+      const msg = g.Old && g.Old !== g.New ? t('version.updated', { old: g.Old, new: g.New }) : t('version.reinstalled', { new: g.New });
+      box.append(el('p', { class: 'message done' }, msg + ' (' + relative(g.End) + ').'));
+    }
+    return false;
+  }
+
+  // Java server: installed Paper build and runtime, a newer build of the same Minecraft version (update) and a newer
+  // Minecraft version (upgrade: the worlds are converted and cannot go back, so it is offered separately).
+  function renderJavaVersion(s, off, maintenance) {
+    const newLabel = () => el('span', { class: 'label warning' }, t('version.newLabel'));
+    const installed = $('sInstalled');
+    installed.textContent = '';
+    installed.append(s.installed || t('version.unknown'));
+    if (s.runtime) installed.append(el('span', { class: 'alt' }, t('version.runtime', { name: s.runtime })));
+    const latestText = s.latestBuild && s.installedMinecraft ? 'Paper ' + s.installedMinecraft + ' #' + s.latestBuild : null;
+    const latest = $('sStable');
+    latest.textContent = '';
+    latest.append(latestText || '—');
+    if (s.updateAvailable) latest.append(' ', newLabel());
+    else if (latestText && latestText === s.installed) latest.append(' ', el('span', { class: 'label on' }, t('version.installedLabel')));
+    const minecraft = $('sMinecraft');
+    minecraft.textContent = '';
+    minecraft.append(s.upgradeAvailable && s.latestMinecraft ? s.latestMinecraft : '—');
+    if (s.upgradeAvailable) minecraft.append(' ', newLabel());
+    $('sChecked').textContent = s.checking ? t('version.checking') : s.lastCheck ? relative(s.lastCheck) : t('version.notYetChecked');
+
+    const box = $('sUpdate');
+    box.textContent = '';
+    if (s.error) box.append(el('p', { class: 'message error' }, s.error));
+    if (writeUpdateState(box, s.update)) return;
+    const busy = state.busy.has('update');
+    // As for the Bedrock server, updates are started only from the panel on the server computer.
+    const button = (text, upgrade) => (state.local ? el('button', {
+      class: 'button ' + (upgrade ? 'secondary' : 'primary'),
+      disabled: !off || busy,
+      onclick: () => update(upgrade)
+    }, busy ? t('common.starting') : text) : null);
+    const note = () => el('p', { class: 'note' }, !state.local ? t('version.computerOnly')
+      : off ? t('version.backupFirst')
+      : maintenance ? t('version.inMaintenance')
+      : t('version.stopFirst'));
+    if (s.updateAvailable) {
+      box.append(el('div', { class: 'update-box' },
+        el('p', null, t('version.newBuildStart'), el('b', null, latestText), t('version.newBuildEnd')),
+        button(t('version.updateButton'), false), note()));
+    }
+    if (s.upgradeAvailable && s.latestMinecraft) {
+      box.append(el('div', { class: 'update-box' },
+        el('p', null, t('version.upgradeStart'), el('b', null, 'Minecraft ' + s.latestMinecraft), t('version.upgradeEnd')),
+        button(t('version.upgradeButton', { version: s.latestMinecraft }), true), note()));
+    }
+    if (!s.updateAvailable && !s.upgradeAvailable && s.installed && s.lastCheck && !s.error) {
+      box.append(el('p', { class: 'message done' }, t('version.upToDate')));
+    }
+  }
+
+  async function update(upgrade) {
     const s = state.version;
-    const done = await ask(t('version.question'), t('version.questionText', { old: s.installed || '?', new: s.stable }), t('version.update'));
+    const java = s.edition === 'java';
+    let done;
+    if (java && upgrade) {
+      done = await ask(t('version.upgradeQuestion', { version: s.latestMinecraft }),
+        t('version.upgradeQuestionText', { old: s.installed || '?', new: s.latestMinecraft }), t('version.upgrade'), true);
+    } else if (java) {
+      done = await ask(t('version.question'),
+        t('version.javaQuestionText', { old: s.installed || '?', new: 'Paper ' + s.installedMinecraft + ' #' + s.latestBuild }), t('version.update'));
+    } else {
+      done = await ask(t('version.question'), t('version.questionText', { old: s.installed || '?', new: s.stable }), t('version.update'));
+    }
     if (!done) return;
     state.busy.add('update');
     renderVersion();
     try {
-      await action('/api/update', {});
+      await action('/api/update', java ? { upgrade: !!upgrade } : {});
     } finally {
       state.busy.delete('update');
       versionTask.now();
@@ -3594,7 +3908,7 @@
     state.oldSession = d.oldSession && d.status === 'off' ? state.oldSession + 1 : 0;
     if (!d.maintenanceRunning && !state.busy.has('restoring')) state.backLoaded = null;
     renderStatus();
-    const changed = !previous || reconnected || previous.status !== d.status ||
+    const changed = !previous || reconnected || previous.status !== d.status || previous.edition !== d.edition ||
       previous.updateRunning !== d.updateRunning || !!previous.maintenanceRunning !== !!d.maintenanceRunning;
     if (changed) {
       playerTask.now();
@@ -3859,6 +4173,7 @@
       mode: f.elements.namedItem('mode').value,
       difficulty: f.elements.namedItem('difficulty').value
     };
+    if (isJava()) data.levelType = f.elements.namedItem('levelType').value;
     state.busy.add('world');
     renderWorld();
     try {
@@ -3980,8 +4295,9 @@
           $('formSetting').elements.namedItem('difficulty').value = z;
         }
       } else {
-        // data-notification is the key of the text to show.
-        await sendCommand(b.dataset.command.split('|'), b.dataset.notification ? t(b.dataset.notification) : null);
+        // data-notification is the key of the text to show; data-command-java holds the Java server's form of the command.
+        const command = isJava() && b.dataset.commandJava ? b.dataset.commandJava : b.dataset.command;
+        await sendCommand(command.split('|'), b.dataset.notification ? t(b.dataset.notification) : null);
       }
     } finally {
       delete b.dataset.waiting;
@@ -3990,6 +4306,27 @@
   });
 
   $('btnRefreshRules').addEventListener('click', () => loadRules(true));
+
+  $('btnEditionBedrock').addEventListener('click', () => switchEdition('bedrock'));
+  $('btnEditionJava').addEventListener('click', () => switchEdition('java'));
+
+  $('formJavaSetup').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (state.busy.has('javaSetup') || !state.local) return;
+    if (!$('javaEula').checked) {
+      report(t('javaSetup.eulaRequired'), true);
+      return;
+    }
+    state.busy.add('javaSetup');
+    renderJavaSetup();
+    try {
+      await action('/api/java/setup', { acceptEula: true, memoryMB: Number($('javaMemory').value) });
+    } finally {
+      state.busy.delete('javaSetup');
+      versionTask.now();
+      statusTask.now();
+    }
+  });
 
   const settingForm = $('formSetting');
   const settingChanged = () => {
@@ -4009,9 +4346,9 @@
     if (!settingForm.reportValidity()) return;
     const old = (state.settings && state.settings.values) || {};
     const values = {};
-    for (const name of SETTING_FIELDS) {
+    for (const name of settingFields()) {
       const g = settingForm.elements.namedItem(name);
-      if (!g) continue;
+      if (!g || (name === 'pvp' && !('pvp' in old))) continue;
       const v = g.type === 'checkbox' ? g.checked : g.value.trim();
       if (String(v) !== String(old[name])) values[name] = v;
     }
@@ -4085,6 +4422,8 @@
       newValue.minimapIntervalMinutes = Number(f.namedItem('minimapIntervalMinutes').value);
     }
     if (state.local && settingExists(old, 'world3dPackPath')) newValue.world3dPackPath = f.namedItem('world3dPackPath').value.trim();
+    // Java server memory (the row is shown only for the Java server).
+    if (isJava() && settingExists(old, 'javaMemoryMB')) newValue.javaMemoryMB = Number(f.namedItem('javaMemoryMB').value);
     const values = {};
     for (const [k, v] of Object.entries(newValue)) {
       if (v != null && v !== old[k]) values[k] = v;
@@ -4132,8 +4471,8 @@
     const g = $('inputAllowlist');
     const name = g.value.trim();
     if (!name) return;
-    if (name.length > 32 || !PLAYER_NAME.test(name)) {
-      report(t('allowlist.nameRule'), true);
+    if (isJava() ? !JAVA_NAME.test(name) : name.length > 32 || !PLAYER_NAME.test(name)) {
+      report(t(isJava() ? 'allowlist.nameRuleJava' : 'allowlist.nameRule'), true);
       return;
     }
     const s = await addAllowlist(name);

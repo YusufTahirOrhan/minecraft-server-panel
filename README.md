@@ -32,6 +32,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - backups and **restore from backup**, optionally with a **second backup folder** (USB drive or OneDrive folder)
   - one-click Minecraft server updates (Microsoft's signature is verified)
 - **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
+- **Java Edition server (optional).** Instead of the Bedrock server, the panel can also install and run a Paper server for Minecraft: Java Edition players; details below.
 - **Online play (optional, off by default).** Friends who are not at your home can join too; details below.
 
 ## Requirements
@@ -235,6 +236,41 @@ When Minecraft is updated on the phones, the server may need an update too (the 
 message). While the server is stopped, update it with one click in the panel's **Version** card: a backup is
 made first, the new version is downloaded only from minecraft.net and Microsoft's signature is verified;
 worlds and settings are kept.
+
+## Java Edition server (optional)
+
+Besides the Bedrock server for phones and tablets, the panel can run a **Java Edition** server
+([Paper](https://papermc.io)) for players with Minecraft: Java Edition on a computer. Only one of the two runs at a
+time; the Bedrock server, its worlds and its backups stay as they are.
+
+1. While the server is stopped, choose **Java** in the **Bedrock | Java** switch at the top of the panel (on this
+   computer).
+2. The **Install the Java server (Paper)** card appears. Read and accept the Minecraft EULA, choose how much memory
+   the server may use (4 GB is enough for up to 10 players; at most half of the computer's memory) and press
+   **Install**. The newest stable Paper build is downloaded from `fill-data.papermc.io` and the Java runtime it
+   needs (Eclipse Temurin) from Adoptium, about 100 MB in total; the SHA-256 checksum of every download is
+   verified. Everything is kept in the `java` folder inside the install folder.
+3. Start the server as usual with **Start Server** or in the panel. Players add the server in Minecraft under
+   *Multiplayer > Add Server* with the address shown in the panel and port **25565**. The first start creates the
+   world and takes longer.
+
+What is different for the Java server:
+
+- **Server settings**: server description (shown in the server list), view and simulation distance, spawn
+  protection, flying and PvP (only if the server's settings file has it). The memory size is in **Management**
+  and takes effect on the next start.
+- **Allowlist**: names are Java usernames. While the server is stopped, only players who have joined this server
+  before can be added; start the server to add a new player. The server checks names with Mojang's account
+  servers (online-mode); the panel does not change that setting and shows a warning if it was turned off.
+- **Worlds**: a new world can be Normal, Flat, Large biomes or Amplified. A world's Nether and End folders are
+  shown, backed up and restored together with it.
+- Not available for the Java server: the world map and 3D view, online play (playit.gg), `.mcworld` import and
+  export, and packs.
+- **Version** card: a new Paper build of the same Minecraft version is installed with **Update server** (a
+  backup is made first; if the new build does not start, the old one is put back). A newer Minecraft version is
+  offered separately: moving to it converts the worlds and cannot be undone, and players need to pick the same
+  version in their launcher.
+- To go back, stop the server and choose **Bedrock**. Each server keeps its own worlds, backups and settings.
 
 ## Backups and restore
 
@@ -453,4 +489,7 @@ tag with `app\VERSION`.
   downloads it directly from minecraft.net. Using it means accepting the
   [Minecraft End User License Agreement](https://www.minecraft.net/eula) and the
   [Microsoft Privacy Statement](https://go.microsoft.com/fwlink/?LinkId=521839).
+- The Java Edition server (optional) is **not included either**: Paper is downloaded from PaperMC
+  (`fill-data.papermc.io`) and the Java runtime (Eclipse Temurin) from Adoptium only when you install it from the
+  panel, after you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 - This project is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Synergies AB.

@@ -232,6 +232,29 @@ button, input, select { font: inherit; color: inherit; }
 body:not(.local) [data-local],
 body:not(.remote) [data-remote] { display: none !important; }
 
+/* Shown only for the Bedrock server or only for the Java server (body.java while the panel runs the Java server). */
+body.java [data-bedrock],
+body:not(.java) [data-java] { display: none !important; }
+body.java .grid > #cardAllowlist { grid-column: span 12; }
+#cardJavaSetup { grid-column: span 12; }
+#cardJavaSetup .form { margin-top: 10px; }
+
+/* Bedrock | Java switch in the top bar */
+.edition-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+.edition-switch .segment {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.edition-switch .segment + .segment { border-left: 1px solid var(--line); }
+.edition-switch .segment[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.edition-switch .segment:disabled { cursor: default; }
+.edition-switch .segment:disabled:not([aria-pressed="true"]) { opacity: .55; }
+
 /* While the internet join card is hidden (the panel's old version does not know this feature) the allowlist card fills the row alone;
    while it is visible the 5 + 7 layout above applies (6 + 6 at <=1100 px). */
 .grid:not(:has(> #cardInternet:not(.hidden))) > #cardAllowlist { grid-column: span 12; }

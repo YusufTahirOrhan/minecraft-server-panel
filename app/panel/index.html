@@ -35,6 +35,10 @@
     </div>
   </div>
   <div class="top-right">
+    <div class="edition-switch hidden" id="editionSwitch" role="group" aria-label="Sunucu türü" data-i18n-aria-label="edition.label" data-local>
+      <button type="button" class="segment" id="btnEditionBedrock" aria-pressed="true">Bedrock</button>
+      <button type="button" class="segment" id="btnEditionJava" aria-pressed="false">Java</button>
+    </div>
     <span class="badge" id="badge"><span class="dot"></span><span id="badgeText" data-i18n="common.connecting">Bağlanıyor…</span></span>
     <button class="button primary" id="btnStart" disabled data-i18n="button.start">Başlat</button>
     <button class="button danger" id="btnStop" disabled data-i18n="button.stop">Kapat</button>
@@ -48,6 +52,34 @@
 </div>
 
 <main class="grid">
+  <section class="card hidden" id="cardJavaSetup" aria-labelledby="hJavaSetup" data-java>
+    <h2 id="hJavaSetup" data-i18n="javaSetup.title">Java sunucusunu kur (Paper)</h2>
+    <p class="note top-note" data-i18n="javaSetup.note">Java Edition oyuncuları için ayrı bir sunucu kurulur: Paper sunucusu ve onu çalıştıran Java (Eclipse Temurin) internetten indirilir (yaklaşık 100 MB) ve indirilen dosyaların özeti doğrulanır. Bedrock sunucusu ve dünyaları olduğu gibi kalır; sunucu kapalıyken üstteki düğmeyle istediğiniz zaman geri dönebilirsiniz.</p>
+    <form id="formJavaSetup" class="form" novalidate>
+      <label class="box full"><input type="checkbox" id="javaEula" name="acceptEula"> <span data-i18n="javaSetup.eula">Minecraft Son Kullanıcı Lisans Sözleşmesi'ni (EULA) okudum ve kabul ediyorum</span></label>
+      <p class="note full"><a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener noreferrer" data-i18n="javaSetup.eulaLink">Sözleşmeyi aç (aka.ms/MinecraftEULA)</a></p>
+      <label><span data-i18n="javaSetup.memory">Sunucunun kullanabileceği bellek</span>
+        <select name="memoryMB" id="javaMemory">
+          <option value="2048">2 GB</option>
+          <option value="3072">3 GB</option>
+          <option value="4096" selected data-i18n="javaSetup.memoryRecommended">4 GB (önerilen)</option>
+          <option value="6144">6 GB</option>
+          <option value="8192">8 GB</option>
+        </select>
+      </label>
+      <div class="full button-line" data-local>
+        <button class="button primary" id="btnJavaInstall" disabled data-i18n="javaSetup.install">Kur</button>
+      </div>
+      <p class="note full" data-remote data-i18n="javaSetup.computerOnly">Kurulum yalnızca bilgisayardaki panelden yapılabilir.</p>
+    </form>
+    <div class="progress hidden" id="javaSetupProgress">
+      <div class="progress-top"><span id="javaSetupStage" data-i18n="common.starting">Başlatılıyor…</span><span class="muted" id="javaSetupPercent"></span></div>
+      <progress max="100" id="javaSetupBar" aria-label="Java sunucusunun kurulma ilerlemesi" data-i18n-aria-label="javaSetup.progress"></progress>
+    </div>
+    <p class="message error hidden" id="javaSetupResult" role="status"></p>
+    <p class="note" data-i18n="javaSetup.memoryNote">Bellek, bilgisayarın toplam belleğinin yarısını geçemez; 10 oyuncuya kadar 4 GB yeterlidir. Sonradan Sunucu ayarları &gt; Yönetim bölümünden değiştirilebilir.</p>
+  </section>
+
   <section class="card" id="cardStatus" aria-labelledby="hStatus">
     <h2 id="hStatus" data-i18n="status.title">Durum</h2>
     <dl class="info-list">
@@ -69,7 +101,7 @@
     <ul class="list" id="historyList"></ul>
   </section>
 
-  <section class="card hidden" id="cardMap" aria-labelledby="hMap">
+  <section class="card hidden" id="cardMap" aria-labelledby="hMap" data-bedrock>
     <h2 id="hMap"><span data-i18n="map.title">Dünya haritası</span> <span class="counter" id="mapWorld"></span></h2>
     <div class="button-line map-tools">
       <button type="button" class="button secondary small" id="btnMapZoomOut" title="Uzaklaştır" aria-label="Uzaklaştır" data-i18n-title="map.zoomOut" data-i18n-aria-label="map.zoomOut">−</button>
@@ -107,9 +139,9 @@
       <div>
         <h3 data-i18n="command.time">Zaman</h3>
         <div class="button-line">
-          <button type="button" class="button secondary small" data-command="time set sunrise" data-notification="command.timeMorningNotification" data-i18n="command.timeMorning">Sabah</button>
+          <button type="button" class="button secondary small" data-command="time set sunrise" data-command-java="time set 23000" data-notification="command.timeMorningNotification" data-i18n="command.timeMorning">Sabah</button>
           <button type="button" class="button secondary small" data-command="time set noon" data-notification="command.timeNoonNotification" data-i18n="command.timeNoon">Öğle</button>
-          <button type="button" class="button secondary small" data-command="time set sunset" data-notification="command.timeEveningNotification" data-i18n="command.timeEvening">Akşam</button>
+          <button type="button" class="button secondary small" data-command="time set sunset" data-command-java="time set 12000" data-notification="command.timeEveningNotification" data-i18n="command.timeEvening">Akşam</button>
           <button type="button" class="button secondary small" data-command="time set midnight" data-notification="command.timeNightNotification" data-i18n="command.timeNight">Gece</button>
         </div>
       </div>
@@ -133,7 +165,7 @@
       <div>
         <h3 data-i18n="command.everyone">Herkes için</h3>
         <div class="button-line">
-          <button type="button" class="button secondary small" data-player data-command="effect @a instant_health 1 4 true|effect @a saturation 1 10 true" data-notification="command.everyoneHealedNotification" data-i18n="player.heal">İyileştir ve doyur</button>
+          <button type="button" class="button secondary small" data-player data-command="effect @a instant_health 1 4 true|effect @a saturation 1 10 true" data-command-java="effect give @a minecraft:instant_health 1 4 true|effect give @a minecraft:saturation 1 10 true" data-notification="command.everyoneHealedNotification" data-i18n="player.heal">İyileştir ve doyur</button>
           <button type="button" class="button secondary small" data-player data-command="gamemode survival @a" data-notification="command.everyoneAliveNotification" data-i18n="command.everyoneAlive">Hayatta kalma moduna al</button>
         </div>
       </div>
@@ -146,7 +178,8 @@
   <section class="card" id="cardSettings" aria-labelledby="hSettings">
     <h2 id="hSettings" data-i18n="settings.title">Sunucu ayarları</h2>
     <form id="formSetting" class="form setting-form" novalidate>
-      <label class="full"><span data-i18n="settings.serverName">Sunucu adı (oyundaki listede görünen)</span><input name="server-name" maxlength="50" required></label>
+      <label class="full" data-bedrock><span data-i18n="settings.serverName">Sunucu adı (oyundaki listede görünen)</span><input name="server-name" maxlength="50" required></label>
+      <label class="full" data-java><span data-i18n="settings.motd">Sunucu açıklaması (sunucu listesinde görünen)</span><input name="motd" maxlength="59"></label>
       <label><span data-i18n="settings.newMode">Yeni oyuncuların oyun modu</span>
         <select name="gamemode">
           <option value="survival" data-i18n="mode.survival">Hayatta kalma</option>
@@ -164,9 +197,11 @@
       </label>
       <label><span data-i18n="settings.maxPlayers">En fazla oyuncu</span><input name="max-players" type="number" min="1" max="30" required></label>
       <label><span data-i18n="settings.idleTimeout">Hareketsiz kalanı çıkar (dk, 0 = hiç)</span><input name="player-idle-timeout" type="number" min="0" max="1440" required></label>
-      <label><span data-i18n="settings.viewDistance">Görüş mesafesi (5–32)</span><input name="view-distance" type="number" min="5" max="32" required></label>
-      <label><span data-i18n="settings.simulationDistance">Simülasyon mesafesi (4–12)</span><input name="tick-distance" type="number" min="4" max="12" required></label>
-      <label class="full"><span data-i18n="settings.defaultPermission">Yeni oyuncuların yetkisi</span>
+      <label><span data-bedrock data-i18n="settings.viewDistance">Görüş mesafesi (5–32)</span><span data-java data-i18n="settings.viewDistanceJava">Görüş mesafesi (3–32)</span><input name="view-distance" type="number" min="5" max="32" required></label>
+      <label data-bedrock><span data-i18n="settings.simulationDistance">Simülasyon mesafesi (4–12)</span><input name="tick-distance" type="number" min="4" max="12" required></label>
+      <label data-java><span data-i18n="settings.simulationDistanceJava">Simülasyon mesafesi (3–32)</span><input name="simulation-distance" type="number" min="3" max="32" required></label>
+      <label data-java><span data-i18n="settings.spawnProtection">Doğma noktası koruması (blok, 0–64)</span><input name="spawn-protection" type="number" min="0" max="64" required></label>
+      <label class="full" data-bedrock><span data-i18n="settings.defaultPermission">Yeni oyuncuların yetkisi</span>
         <select name="default-player-permission-level">
           <option value="visitor" data-i18n="settings.permissionVisitor">Ziyaretçi (yalnızca gezer, blok kıramaz)</option>
           <option value="member" data-i18n="settings.permissionMember">Üye (normal oyuncu)</option>
@@ -174,7 +209,9 @@
         </select>
       </label>
       <label class="box full"><input type="checkbox" name="force-gamemode"> <span data-i18n="settings.forceMode">Oyun modu her girişte herkese yeniden uygulansın</span></label>
-      <label class="box full"><input type="checkbox" name="allow-cheats"> <span data-i18n="settings.cheats">Oyun içinden komut kullanılabilsin (hileler)</span></label>
+      <label class="box full" data-bedrock><input type="checkbox" name="allow-cheats"> <span data-i18n="settings.cheats">Oyun içinden komut kullanılabilsin (hileler)</span></label>
+      <label class="box full" data-java><input type="checkbox" name="allow-flight"> <span data-i18n="settings.allowFlight">Uçmaya izin ver (kapalıyken uçan oyuncular hile şüphesiyle atılır)</span></label>
+      <label class="box full hidden" id="rowPvp" data-java><input type="checkbox" name="pvp"> <span data-i18n="settings.pvp">Oyuncular birbirine zarar verebilsin (PvP)</span></label>
       <div class="full button-line">
         <button class="button primary" id="btnSettingsSave" disabled data-i18n="common.save">Kaydet</button>
         <button type="button" class="button secondary" id="btnSettingsRevert" disabled data-i18n="common.revert">Geri al</button>
@@ -206,12 +243,22 @@
         <label class="box full"><input type="checkbox" name="scheduledStopEnabled"> <span data-i18n="management.scheduledStop">Her gün belirli bir saatte kapat (planlı gece kapanışı)</span></label>
         <label class="full"><span data-i18n="management.scheduledStopTime">Kapanış saati</span><input name="scheduledStopTime" type="time" step="60" value="23:00" disabled></label>
         <p class="note" data-i18n="management.scheduledStopNote">Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.</p>
+        <label class="full" data-java><span data-i18n="management.javaMemory">Java sunucusunun belleği</span>
+          <select name="javaMemoryMB">
+            <option value="2048">2 GB</option>
+            <option value="3072">3 GB</option>
+            <option value="4096" selected>4 GB</option>
+            <option value="6144">6 GB</option>
+            <option value="8192">8 GB</option>
+          </select>
+        </label>
+        <p class="note" data-java data-i18n="management.javaMemoryNote">Sunucu bir sonraki açılışında geçerli olur. Bilgisayarın toplam belleğinin yarısını geçemez; 10 oyuncuya kadar 4 GB yeterlidir.</p>
         <label class="full" data-local><span data-i18n="management.secondBackup">İkinci yedek klasörü (isteğe bağlı)</span><input name="secondBackupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="örn. D:\Yedekler" data-i18n-placeholder="management.secondBackupExample"></label>
         <p class="note" data-local data-i18n="management.secondBackupNote">Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_&lt;tarih&gt;.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.</p>
         <label class="box full" data-local><input type="checkbox" name="updateCheckEnabled" checked> <span data-i18n="management.updateCheck">Panelin yeni sürümü çıkınca haber ver</span></label>
         <p class="note" data-local data-i18n="management.updateCheckNote">Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.</p>
-        <label class="box full hidden" id="rowMinimap" data-local><input type="checkbox" name="minimapEnabled"> <span data-i18n="management.minimap">Dünya haritası (panelde üstten görünüm)</span></label>
-        <label class="full hidden" id="rowMinimapInterval" data-local><span data-i18n="management.minimapInterval">Harita yenileme aralığı</span>
+        <label class="box full hidden" id="rowMinimap" data-local data-bedrock><input type="checkbox" name="minimapEnabled"> <span data-i18n="management.minimap">Dünya haritası (panelde üstten görünüm)</span></label>
+        <label class="full hidden" id="rowMinimapInterval" data-local data-bedrock><span data-i18n="management.minimapInterval">Harita yenileme aralığı</span>
           <select name="minimapIntervalMinutes" disabled>
             <option value="1" data-i18n="management.min1">1 dk</option>
             <option value="5" data-i18n="management.min5">5 dk</option>
@@ -220,10 +267,10 @@
             <option value="60" data-i18n="management.min60">1 saat</option>
           </select>
         </label>
-        <p class="note hidden" id="noteMinimap" data-local data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
-        <label class="full hidden" id="rowWorld3dPack" data-local><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:\bedrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
-        <p class="note hidden" id="noteWorld3dAtlas" data-local role="status"></p>
-        <p class="note hidden" id="noteWorld3dPack" data-local data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>
+        <p class="note hidden" id="noteMinimap" data-local data-bedrock data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
+        <label class="full hidden" id="rowWorld3dPack" data-local data-bedrock><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:\bedrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
+        <p class="note hidden" id="noteWorld3dAtlas" data-local data-bedrock role="status"></p>
+        <p class="note hidden" id="noteWorld3dPack" data-local data-bedrock data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>
@@ -243,7 +290,9 @@
       <input type="checkbox" class="key" id="allowlistEnabled" role="switch" disabled>
       <span><span data-i18n="allowlist.key">Yalnızca listedekiler girebilsin</span><span class="alt" id="allowlistStatus"></span></span>
     </label>
-    <p class="note" data-i18n="allowlist.note">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. İnternetten katılım için bu ayarın açık olması gerekir. Ad, oyuncunun oyunda görünen Xbox adıyla (gamertag) aynı olmalı.</p>
+    <p class="note" data-bedrock data-i18n="allowlist.note">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. İnternetten katılım için bu ayarın açık olması gerekir. Ad, oyuncunun oyunda görünen Xbox adıyla (gamertag) aynı olmalı.</p>
+    <p class="note" data-java data-i18n="allowlist.noteJava">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. Ad, oyuncunun Java Edition kullanıcı adıyla aynı olmalı. Sunucu kapalıyken yalnızca daha önce bu sunucuya girmiş oyuncular eklenebilir; yeni bir oyuncuyu eklemek için sunucuyu açın.</p>
+    <p class="note warning-text hidden" id="allowlistOnlineMode" data-java data-i18n="allowlist.offlineMode">server.properties dosyasında online-mode kapalı: oyuncu adları Mojang hesabıyla doğrulanmıyor, herkes listedeki bir adla girebilir.</p>
     <h3 data-i18n="allowlist.listed">Listedekiler</h3>
     <ul class="list allowlist-list" id="allowlistList"></ul>
     <form class="line add-allowlist" id="formAllowlist">
@@ -256,7 +305,7 @@
     </div>
   </section>
 
-  <section class="card" id="cardInternet" aria-labelledby="bInternet">
+  <section class="card" id="cardInternet" aria-labelledby="bInternet" data-bedrock>
     <h2><span id="bInternet" data-i18n="internet.title">İnternetten katılım (playit.gg)</span> <span class="badge tiny" id="internetBadge" data-status="off"><span class="dot"></span><span id="internetBadgeText" data-i18n="internet.status.off">Kapalı</span></span></h2>
     <p class="note top-note" data-i18n="internet.note">Farklı ağdaki arkadaşlarınız (mobil veri, kendi evleri) da katılabilir. Ücretsiz playit.gg hizmetiyle çalışır; modeminizde ayar gerekmez. İsteğe bağlıdır; kapalıyken hiçbir şey çalışmaz.</p>
     <div class="condition" id="internetCondition">
@@ -356,6 +405,14 @@
             <option value="adventure" data-i18n="mode.adventure">Macera</option>
           </select>
         </label>
+        <label data-java><span data-i18n="world.levelType">Dünya türü</span>
+          <select name="levelType">
+            <option value="minecraft:normal" data-i18n="world.levelTypeNormal">Normal</option>
+            <option value="minecraft:flat" data-i18n="world.levelTypeFlat">Düz</option>
+            <option value="minecraft:large_biomes" data-i18n="world.levelTypeLargeBiomes">Büyük biyomlar</option>
+            <option value="minecraft:amplified" data-i18n="world.levelTypeAmplified">Yükseltilmiş (bilgisayarı yorar)</option>
+          </select>
+        </label>
         <label><span data-i18n="settings.difficulty">Zorluk</span>
           <select name="difficulty">
             <option value="peaceful" data-i18n="difficulty.peaceful">Barışçıl</option>
@@ -368,7 +425,7 @@
         <p class="note" data-i18n="world.note">Dünya, sunucu bir sonraki başlatılışında oluşturulur. Eski dünyalar silinmez; listeden yeniden açabilirsiniz.</p>
       </form>
     </details>
-    <details id="importWorld">
+    <details id="importWorld" data-bedrock>
       <summary data-i18n="transfer.importTitle">Dünya içe aktar (.mcworld)</summary>
       <form id="formImport" class="form">
         <label class="full"><span data-i18n="transfer.file">Dosya</span><input type="file" name="file" accept=".mcworld,.zip" required></label>
@@ -384,15 +441,17 @@
     <dl class="info-list">
       <div><dt data-i18n="version.installed">Kurulu sürüm</dt><dd id="sInstalled">—</dd></div>
       <div><dt data-i18n="version.latest">En son sürüm</dt><dd id="sStable">—</dd></div>
-      <div><dt data-i18n="version.preview">Önizleme (Preview)</dt><dd id="sPreview">—</dd></div>
+      <div data-bedrock><dt data-i18n="version.preview">Önizleme (Preview)</dt><dd id="sPreview">—</dd></div>
+      <div data-java><dt data-i18n="version.newerMinecraft">Yeni Minecraft sürümü</dt><dd id="sMinecraft">—</dd></div>
       <div><dt data-i18n="version.lastCheck">Son kontrol</dt><dd id="sChecked">—</dd></div>
     </dl>
     <div id="sUpdate"></div>
-    <details>
+    <details data-bedrock>
       <summary data-i18n="version.seen">Görülen sürümler</summary>
       <ul class="list compact" id="sHistory"></ul>
     </details>
-    <p class="note" data-i18n="version.note">Telefondaki sürüm oyunun ana ekranında sağ altta yazar. Telefon sunucudan yeniyse sunucuyu güncelleyin. Preview sürümünü kullanan telefonlar bu sunucuya giremez.</p>
+    <p class="note" data-bedrock data-i18n="version.note">Telefondaki sürüm oyunun ana ekranında sağ altta yazar. Telefon sunucudan yeniyse sunucuyu güncelleyin. Preview sürümünü kullanan telefonlar bu sunucuya giremez.</p>
+    <p class="note" data-java data-i18n="version.noteJava">Oyuncunun Minecraft Java sürümü sunucununkiyle aynı olmalı (oyunun başlatıcısında sürüm seçilebilir). Aynı Minecraft sürümünün yeni Paper yapıları hata düzeltmesidir; yeni bir Minecraft sürümüne geçiş ise dünyaları kalıcı olarak dönüştürür.</p>
   </section>
 
   <section class="card" id="cardBackup" aria-labelledby="hBackup">
@@ -402,7 +461,7 @@
     <p class="note" data-i18n-rich="backup.note">Her kapanışta otomatik alınır; en yeni 10 yedek tutulur. <b>Geri yükle</b>, yedekteki bir dünyayı geri getirir; o dünyanın şu anki hali önce yedeklenir. Yalnızca sunucu kapalıyken yapılabilir.</p>
   </section>
 
-  <section class="card" id="cardPacks" aria-labelledby="hPacks">
+  <section class="card" id="cardPacks" aria-labelledby="hPacks" data-bedrock>
     <h2 id="hPacks" data-i18n="packs.title">Kaynak ve davranış paketleri</h2>
     <p class="note top-note hidden" id="packsInfo"></p>
     <label class="packs-world"><span data-i18n="packs.world">Dünya</span> <select id="packsWorld"></select></label>

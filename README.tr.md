@@ -227,6 +227,39 @@ Telefonlardaki Minecraft güncellenince sunucunun da güncellenmesi gerekebilir 
 uyarısı çıkar). Sunucu kapalıyken panelde **Sürüm** kartından tek tıkla güncellenir: önce yedek alınır,
 yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrulanır; dünyalar ve ayarlar korunur.
 
+## Java Edition sunucusu (isteğe bağlı)
+
+Panel, telefon ve tabletler için olan Bedrock sunucusunun yanında, bilgisayarda Minecraft: Java Edition oynayanlar
+için bir **Java Edition** sunucusu ([Paper](https://papermc.io)) da çalıştırabilir. Aynı anda ikisinden yalnızca
+biri çalışır; Bedrock sunucusu, dünyaları ve yedekleri olduğu gibi kalır.
+
+1. Sunucu kapalıyken panelin üstündeki **Bedrock | Java** düğmesinden **Java**'yı seçin (bu bilgisayarda).
+2. **Java sunucusunu kur (Paper)** kartı çıkar. Minecraft EULA'yı okuyup kabul edin, sunucunun kullanabileceği
+   belleği seçin (10 oyuncuya kadar 4 GB yeterlidir; en fazla bilgisayar belleğinin yarısı) ve **Kur**'a basın.
+   En yeni kararlı Paper yapısı `fill-data.papermc.io` adresinden, onu çalıştıran Java (Eclipse Temurin) da
+   Adoptium'dan indirilir; toplam yaklaşık 100 MB. Her indirmenin SHA-256 özeti doğrulanır. Hepsi kurulum
+   klasöründeki `java` klasöründe tutulur.
+3. Sunucuyu her zamanki gibi **Sunucuyu Başlat** kısayoluyla ya da panelden açın. Oyuncular sunucuyu Minecraft'ta
+   *Çok Oyunculu > Sunucu Ekle* bölümünden, panelde görünen adres ve **25565** bağlantı noktasıyla ekler. İlk
+   açılışta dünya oluşturulduğu için açılış daha uzun sürer.
+
+Java sunucusunda farklı olanlar:
+
+- **Sunucu ayarları**: sunucu açıklaması (sunucu listesinde görünen), görüş ve simülasyon mesafesi, doğma noktası
+  koruması, uçma ve PvP (yalnızca sunucunun ayar dosyasında varsa). Bellek miktarı **Yönetim** bölümündedir ve
+  sunucu bir sonraki açılışında geçerli olur.
+- **İzinli oyuncular**: adlar Java kullanıcı adlarıdır. Sunucu kapalıyken yalnızca daha önce bu sunucuya girmiş
+  oyuncular eklenebilir; yeni bir oyuncuyu eklemek için sunucuyu açın. Sunucu adları Mojang hesap sunucularıyla
+  doğrular (online-mode); panel bu ayarı değiştirmez, kapatılmışsa uyarı gösterir.
+- **Dünyalar**: yeni dünya Normal, Düz, Büyük biyomlar ya da Yükseltilmiş olabilir. Bir dünyanın Nether ve End
+  klasörleri onunla birlikte gösterilir, yedeklenir ve geri yüklenir.
+- Java sunucusunda olmayanlar: dünya haritası ve 3B görünüm, internetten katılım (playit.gg), `.mcworld` içe ve
+  dışa aktarma ve paketler.
+- **Sürüm** kartı: aynı Minecraft sürümünün yeni Paper yapısı **Sunucuyu güncelle** ile kurulur (önce yedek
+  alınır; yeni yapı açılmazsa eskisi geri konur). Yeni bir Minecraft sürümü ayrıca önerilir: geçiş dünyaları
+  dönüştürür ve geri alınamaz; oyuncuların da başlatıcıda aynı sürümü seçmesi gerekir.
+- Geri dönmek için sunucuyu kapatıp **Bedrock**'u seçin. Her sunucunun dünyaları, yedekleri ve ayarları ayrıdır.
+
 ## Yedekler ve geri yükleme
 
 - Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. İstisna: Windows sunucu açıkken
@@ -440,4 +473,7 @@ bu etiketi `app\VERSION` ile karşılaştırır.
 - Minecraft sunucu yazılımı (Bedrock Dedicated Server) **bu depoya dahil değildir**; kurulum onu doğrudan
   minecraft.net'ten indirir. Kullanmak, [Minecraft Son Kullanıcı Lisans Sözleşmesi](https://www.minecraft.net/eula)
   ile [Microsoft Gizlilik Bildirimi](https://go.microsoft.com/fwlink/?LinkId=521839)'ni kabul etmek demektir.
+- Java Edition sunucusu (isteğe bağlı) da **dahil değildir**: Paper, PaperMC'den (`fill-data.papermc.io`), Java
+  (Eclipse Temurin) da Adoptium'dan yalnızca paneldeki kurulumda, [Minecraft EULA](https://aka.ms/MinecraftEULA)
+  kabul edildikten sonra indirilir.
 - Bu proje Mojang Studios ya da Microsoft ile bağlantılı değildir. Minecraft, Mojang Synergies AB'nin ticari markasıdır.

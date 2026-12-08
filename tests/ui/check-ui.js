@@ -45,7 +45,9 @@ const prefixes = { 'status.name.': ['off', 'starting', 'running', 'stopping', 'o
   'difficulty.': ['peaceful', 'easy', 'normal', 'hard'], 'dimension.': ['0', '1', '2'], 'releaseType.': ['stable', 'preview'],
   'internet.status.': ['off', 'starting', 'on', 'error'],   // tunnel state "connecting" is shown with internet.status.starting
   'rule.': ['showCoordinates', 'keepInventory', 'playersSleepingPercentage', 'doDayLightCycle', 'doWeatherCycle', 'doMobSpawning',
-    'mobGriefing', 'pvp', 'doFireTick', 'tntExplodes', 'naturalRegeneration', 'doImmediateRespawn'] };
+    'mobGriefing', 'pvp', 'doFireTick', 'tntExplodes', 'naturalRegeneration', 'doImmediateRespawn',
+    // Java server rules (JAVA_RULES; doDaylightCycle uses the doDayLightCycle text)
+    'doInsomnia', 'showDeathMessages', 'announceAdvancements', 'fallDamage', 'fireDamage', 'drowningDamage'] };
 for (const [o, l] of Object.entries(prefixes)) for (const x of l) if (!((o + x) in TEXTS.tr)) fail('prefixed key missing: ' + o + x);
 // Unused keys (info)
 const used = new Set([...htmlKeys, ...jsKeys]);
@@ -62,6 +64,18 @@ for (const i of jsIds) if (!count[i]) fail('$() id not in HTML: ' + i);
 const loopIds = [...js.matchAll(/for \(const id of \[([^\]]+)\]\)/g)].flatMap((m) => m[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1)));
 for (const i of loopIds) if (!count[i]) fail('loop id missing: ' + i);
 console.log('$() id count:', jsIds.size, 'HTML ids:', ids.length);
+// Server type (Bedrock / Java): Bedrock-only cards carry data-bedrock; quick commands whose Bedrock form is not valid on the
+// Java server have a data-command-java variant; the switch and the Java setup card exist.
+const tagOf = (id) => { const m = html.match(new RegExp('<[a-z]+[^>]*\\sid="' + id + '"[^>]*>')); return m ? m[0] : ''; };
+for (const id of ['cardMap', 'cardInternet', 'cardPacks', 'importWorld']) if (!/\sdata-bedrock[\s>]/.test(tagOf(id))) fail('Bedrock-only part without data-bedrock: ' + id);
+for (const id of ['cardJavaSetup', 'allowlistOnlineMode', 'rowPvp']) if (!/\sdata-java[\s>]/.test(tagOf(id))) fail('Java-only part without data-java: ' + id);
+for (const id of ['editionSwitch', 'btnEditionBedrock', 'btnEditionJava', 'formJavaSetup', 'javaEula', 'javaMemory', 'btnJavaInstall']) if (!tagOf(id)) fail('missing: ' + id);
+for (const m of html.matchAll(/<button[^>]*\sdata-command="([^"]*)"[^>]*>/g)) {
+  if (/time set (sunrise|sunset)|effect @/.test(m[1]) && !/\sdata-command-java="[^"]+"/.test(m[0])) fail('quick command without a Java form: ' + m[1]);
+}
+for (const m of html.matchAll(/\sdata-command-java="([^"]*)"/g)) if (/sunrise|sunset|effect @/.test(m[1])) fail('Bedrock syntax in data-command-java: ' + m[1]);
+if (!/href="https:\/\/aka\.ms\/MinecraftEULA"/.test(html)) fail('EULA link missing');
+console.log('server type parts checked');
 // Inline styles and events
 if (/\sstyle\s*=/.test(html)) fail('style= present');
 if (/\son[a-z]+\s*=/i.test(html)) fail('on*= present');
