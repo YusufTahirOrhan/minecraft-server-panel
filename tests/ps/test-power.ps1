@@ -296,5 +296,9 @@ Check ((Test-Path -LiteralPath (Join-Path $BackupsDir 'backup_2020-01-01_10-00-0
 Start-Sleep -Milliseconds 1100
 $y = New-Backup
 Check (-not (Test-Path -LiteralPath (Join-Path $BackupsDir 'backup_2020-01-01_10-00-00.zip')) -and @($y.Deleted).Count -eq 2 -and $y.Total -eq 10 -and $null -eq $y.Kept) 'ps-10: next normal backup trims back to 10'
+# Two backups within the same second: the second one waits for the next second instead of failing (names have one-second resolution).
+$wasThrown = $null
+try { $ya = New-Backup; $yb = New-Backup } catch { $wasThrown = $_.Exception.Message }
+Check ($null -eq $wasThrown -and $ya.Path -ne $yb.Path -and (Test-Path -LiteralPath $ya.Path) -and (Test-Path -LiteralPath $yb.Path) -and [IO.Path]::GetFileName($yb.Path) -match $BackupFilePattern) ('back-to-back backups get different names: ' + $wasThrown)
 Remove-Item -LiteralPath $ServerExe -Force
 Write-Outcome

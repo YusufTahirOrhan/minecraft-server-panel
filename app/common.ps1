@@ -727,7 +727,13 @@ function New-Backup([string]$Keep) {
   Initialize-Folders
   Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
   Get-ChildItem -LiteralPath $BackupsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'backup_*.zip.tmp' } | Remove-Item -Force -ErrorAction SilentlyContinue
+  # Backup names have one-second resolution (other code expects exactly this form): a backup made in the same second as
+  # the previous one (e.g. a shutdown backup right before an update's backup) waits for the next second instead of failing.
   $target = Join-Path $BackupsDir ('backup_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.zip')
+  for ($i = 0; $i -lt 30 -and [IO.File]::Exists($target); $i++) {
+    Start-Sleep -Milliseconds 100
+    $target = Join-Path $BackupsDir ('backup_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.zip')
+  }
   $temp = $target + '.tmp'
   $count = 0
   $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
