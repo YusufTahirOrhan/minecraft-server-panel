@@ -236,7 +236,7 @@ body:not(.remote) [data-remote] { display: none !important; }
 body.java [data-bedrock],
 body:not(.java) [data-java] { display: none !important; }
 body.java .grid > #cardAllowlist { grid-column: span 12; }
-#cardJavaSetup { grid-column: span 12; }
+#cardJavaSetup, #cardGeyser { grid-column: span 12; }
 #cardJavaSetup .form { margin-top: 10px; }
 
 /* Bedrock | Java switch in the top bar */
