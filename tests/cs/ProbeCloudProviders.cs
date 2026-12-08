@@ -1,4 +1,4 @@
-// Provider parts of the cloud backup against fake servers on 127.0.0.1 (ProbeCloudFake.cs): Google sign-in (code exchange, refresh,
+// Provider parts of the cloud backup against fake servers on 127.0.0.1 (ProbeCloudFake.cs): Microsoft sign-in (token rotation), Google sign-in (code exchange, refresh,
 // revocation) and Google Drive uploads (folders, resumable chunks, resume, verify, rotation). Nothing here reaches Google or Microsoft.
 using System;
 using System.Collections.Generic;
@@ -13,6 +13,7 @@ static partial class ProbeCloud
     {
         GoogleAuthTests();
         GoogleDriveTests();
+        MicrosoftAuthTests();
     }
 
     internal static string FakeIdToken(string json)
@@ -291,6 +292,69 @@ static partial class ProbeCloud
             finally
             {
                 Endpoints.GoogleToken = saved[0]; Endpoints.GoogleApi = saved[1]; Endpoints.GoogleClientId = saved[2];
+                Allow(false);
+            }
+        }
+    }
+
+    static void MicrosoftAuthTests()
+    {
+        Console.WriteLine("== Microsoft sign-in (fake token server)");
+        var saved = new[] { Endpoints.MicrosoftToken, Endpoints.MicrosoftClientId };
+        var dir = Path.Combine(Work, "ms-auth");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        using (var fake = new FakeHttp())
+        {
+            try
+            {
+                Allow(true);
+                Endpoints.MicrosoftToken = fake.Base + "/common/oauth2/v2.0/token";
+                Endpoints.MicrosoftClientId = "00000000-1111-2222-3333-444444444444";
+                Check(Providers.IsConfigured(Providers.OneDrive), "a client ID makes OneDrive available", null);
+                var url = MicrosoftAuth.AuthorizeUrl("STATE1", "CHALLENGE2");
+                var query = FakeRequest.ParseForm(url.Substring(url.IndexOf('?') + 1));
+                Check(url.StartsWith("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?") && query["client_id"] == Endpoints.MicrosoftClientId
+                    && query["redirect_uri"] == "http://localhost:19150/oauth/callback" && query["scope"] == "openid profile offline_access Files.ReadWrite.AppFolder"
+                    && query["code_challenge_method"] == "S256" && query["code_challenge"] == "CHALLENGE2" && query["state"] == "STATE1" && query["response_mode"] == "query"
+                    && query["prompt"] == "select_account", "authorize address: common authority, localhost redirect, app folder only, PKCE", url);
+
+                int n = 0;
+                fake.Handler = q =>
+                {
+                    var f = q.Form();
+                    if (f["grant_type"] == "authorization_code" && f["code"] == "MSCODE")
+                        return FakeResponse.Json(200, "{\"access_token\":\"ACCESSSECRET-M\",\"refresh_token\":\"REFRESHSECRET-M0\",\"scope\":\"Files.ReadWrite.AppFolder\",\"id_token\":\"" + FakeIdToken("{\"preferred_username\":\"player@outlook.com\"}") + "\"}");
+                    if (f["grant_type"] == "refresh_token" && f["refresh_token"].StartsWith("REFRESHSECRET-M"))
+                        return FakeResponse.Json(200, "{\"access_token\":\"ACCESSSECRET-M\",\"refresh_token\":\"REFRESHSECRET-M" + (++n) + "\"}");
+                    return FakeResponse.Json(400, "{\"error\":\"invalid_grant\",\"error_description\":\"AADSTS70000\"}");
+                };
+                var t = MicrosoftAuth.Exchange("MSCODE", "VERIFIERX");
+                var form = fake.Snapshot().Last().Form();
+                Check(t.RefreshToken == "REFRESHSECRET-M0" && t.Account == "player@outlook.com", "code exchange: refresh token and the account name", t.Account);
+                Check(form["code_verifier"] == "VERIFIERX" && form["redirect_uri"] == "http://localhost:19150/oauth/callback" && form["scope"].Contains("offline_access")
+                    && !form.ContainsKey("client_secret"), "code exchange: verifier, the same redirect, no secret", form);
+                t.Generation = 7;
+                TokenStore.Save(dir, Providers.OneDrive, t);
+                var loaded = TokenStore.Load(dir, Providers.OneDrive);
+                Check(MicrosoftAuth.AccessToken(loaded, dir) == "ACCESSSECRET-M" && TokenStore.Load(dir, Providers.OneDrive).RefreshToken == "REFRESHSECRET-M1", "refresh: the rotated refresh token is stored", null);
+                var stale = TokenStore.Load(dir, Providers.OneDrive);
+                var fresh = new TokenRecord { RefreshToken = "REFRESHSECRET-new", Account = "other@outlook.com", Generation = 8 };
+                TokenStore.Save(dir, Providers.OneDrive, fresh);   // a new sign-in meanwhile
+                string code = null;
+                try { MicrosoftAuth.AccessToken(stale, dir); } catch (CloudException e) { code = e.Code; }
+                Check(code == "signin" && TokenStore.Load(dir, Providers.OneDrive).RefreshToken == "REFRESHSECRET-new", "a rotated token of an older sign-in is not written over the new one", code);
+                TokenStore.Delete(dir, Providers.OneDrive);
+                code = null;
+                try { MicrosoftAuth.AccessToken(stale, dir); } catch (CloudException e) { code = e.Code; }
+                Check(code == "signin" && !File.Exists(TokenStore.TokenFile(dir, Providers.OneDrive)), "signed out during an upload: the token is not written back", code);
+                stale.RefreshToken = "expired";
+                code = null;
+                try { MicrosoftAuth.AccessToken(stale, dir); } catch (CloudException e) { code = e.Code; }
+                Check(code == "signin", "an expired refresh token: signin", code);
+            }
+            finally
+            {
+                Endpoints.MicrosoftToken = saved[0]; Endpoints.MicrosoftClientId = saved[1];
                 Allow(false);
             }
         }

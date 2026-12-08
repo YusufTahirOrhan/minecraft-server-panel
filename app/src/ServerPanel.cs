@@ -5587,12 +5587,14 @@ namespace ServerPanel
         static string CloudAuthorizeUrl(string p, string state, string challenge)
         {
             if (p == MinecraftServerPanel.Cloud.Providers.Google) return MinecraftServerPanel.Cloud.GoogleAuth.AuthorizeUrl(state, challenge);
+            if (p == MinecraftServerPanel.Cloud.Providers.OneDrive) return MinecraftServerPanel.Cloud.MicrosoftAuth.AuthorizeUrl(state, challenge);
             return null;
         }
 
         static MinecraftServerPanel.Cloud.TokenRecord CloudExchange(string p, string code, string verifier)
         {
             if (p == MinecraftServerPanel.Cloud.Providers.Google) return MinecraftServerPanel.Cloud.GoogleAuth.Exchange(code, verifier);
+            if (p == MinecraftServerPanel.Cloud.Providers.OneDrive) return MinecraftServerPanel.Cloud.MicrosoftAuth.Exchange(code, verifier);
             throw new MinecraftServerPanel.Cloud.CloudException("local", "provider not available");
         }
 
@@ -5729,6 +5731,14 @@ namespace ServerPanel
                 t["state"] = "signedOut";
             });
             var name = CloudProviderName(p);
+            // Microsoft has no revocation of a single sign-in: the user removes the app's permission on the account pages.
+            if (p == MinecraftServerPanel.Cloud.Providers.OneDrive)
+            {
+                var m = Result(true, T("Bu bilgisayarda oturum kapatıldı. Yüklenmiş yedekler OneDrive'da (Uygulamalar\\Minecraft Server Panel) kalır. Uygulamanın iznini tamamen kaldırmak için: kişisel hesapta https://account.live.com/consent/Manage, iş ya da okul hesabında https://myapps.microsoft.com",
+                    "Signed out on this computer. Uploaded backups stay in OneDrive (Apps\\Minecraft Server Panel). To remove the app's permission completely: personal account https://account.live.com/consent/Manage, work or school account https://myapps.microsoft.com"));
+                m["revoked"] = false;
+                return m;
+            }
             var r = Result(true, p == MinecraftServerPanel.Cloud.Providers.Google && !revoked && token != null
                 ? T("Bu bilgisayarda oturum kapatıldı, ancak Google'a ulaşılamadı. Erişimi tamamen kaldırmak için Google hesabınızın \"Üçüncü taraf uygulamalar\" sayfasından Minecraft Server Panel'i kaldırın. Yüklenmiş yedekler " + name + " içinde kalır.",
                     "Signed out on this computer, but Google could not be reached. To remove the access completely, remove Minecraft Server Panel on your Google Account's \"Third-party apps\" page. Uploaded backups stay in " + name + ".")

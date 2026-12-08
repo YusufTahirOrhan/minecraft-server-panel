@@ -62,3 +62,39 @@ incelemesi olmadan yayımlanabilir.
 
 Kullanıcı olarak erişimi sonradan görmek ya da kaldırmak için: Google Hesabı → **Güvenlik** → **Üçüncü taraf
 uygulamalar ve hizmetler**. Paneldeki **Oturumu kapat** düğmesi de Google'daki erişimi kaldırır.
+
+## OneDrive (Microsoft Entra)
+
+Uygulama `Files.ReadWrite.AppFolder` iznini ister: yalnızca kullanıcının OneDrive'ındaki kendi klasörüne,
+`Uygulamalar\Minecraft Server Panel` klasörüne erişebilir (klasör, uygulama kaydının adını taşır); hesabı göstermek ve
+oturumu sürdürmek için de `openid`, `profile` ve `offline_access` izinlerini ister. Kişisel Microsoft hesapları da iş
+ya da okul hesapları da çalışır (`common` yetkilisi).
+
+1. https://entra.microsoft.com/ adresini açın ve oturum açın. Uygulama kayıtları bir dizinde (tenant) durur; hesabınızın
+   dizini yoksa örneğin ücretsiz bir Azure hesabıyla bir tane oluşturun.
+2. **Identity** → **Applications** → **App registrations** → **New registration**.
+3. Ad: `Minecraft Server Panel`. Bu ad OneDrive'daki `Uygulamalar\Minecraft Server Panel` klasörünün adı olur; sonradan
+   değiştirmeyin.
+4. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
+5. Redirect URI: platform **Public client/native (mobile & desktop)**, adres `http://localhost/oauth/callback`.
+   **Register** düğmesine basın. (Microsoft `localhost` için bağlantı noktasına bakmaz; bu adres panelin
+   `http://localhost:19150/oauth/callback` adresiyle eşleşir.)
+6. **Overview** sayfasındaki **Application (client) ID** değerini `MicrosoftClientId` içine kopyalayın.
+7. **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions** →
+   `Files.ReadWrite.AppFolder`, `offline_access`, `openid` ve `profile` işaretleyin → **Add permissions**.
+   "Grant admin consent" düğmesine basmayın; kullanıcılar oturum açarken izni kendileri verir.
+8. **Authentication**: **Allow public client flows** ayarını **No** bırakın. İleride oturum açma AADSTS7000218
+   hatasıyla biterse **Yes** yapıp kaydedin.
+9. İsteğe bağlı, daha sağlam: panel yalnızca IPv4'te dinler. `localhost` adresini önce IPv6 ile deneyen tarayıcılar
+   IPv4'e geri döner; dönmeyen bir tarayıcı olursa **Manifest** içinde `http://127.0.0.1/oauth/callback` adresini
+   ekleyin (portaldaki kutu `127.0.0.1` kabul etmez) ve `app\src\CloudMicrosoft.cs` içindeki
+   `MicrosoftAuth.RedirectUri` değerini `http://127.0.0.1:19150/oauth/callback` yapın.
+10. İsteğe bağlı, iş hesapları için: **Branding & properties** → yayımcı etki alanı. Doğrulanmış yayımcı olmadan bazı
+    kuruluşlar uygulamanın bir yönetici tarafından onaylanmasını ister.
+11. Derleyin, **Yedekler** → **Bulut hesapları** → OneDrive ile kişisel bir hesapla ve olabiliyorsa bir iş hesabıyla
+    oturum açın, sunucuyu bir kez kapatın ve OneDrive'da `Uygulamalar\Minecraft Server Panel` klasörünü kontrol edin.
+    `Cloud.cs` dosyasını commit edin.
+
+Microsoft'ta uygulamanın tek bir oturumu geri alması mümkün değildir. Paneldeki **Oturumu kapat** düğmesi sunucu
+bilgisayarındaki oturumu siler; izni tamamen kaldırmak için kişisel hesapta https://account.live.com/consent/Manage,
+iş ya da okul hesabında https://myapps.microsoft.com kullanılır.

@@ -58,3 +58,38 @@ The app asks only for `drive.file`: it can see and change only the files it crea
 
 To check or remove the access later as a user: Google Account → **Security** → **Third-party apps & services**.
 **Sign out** in the panel also revokes the access at Google.
+
+## OneDrive (Microsoft Entra)
+
+The app asks for `Files.ReadWrite.AppFolder`: it can reach only its own folder, `Apps\Minecraft Server Panel` in the
+user's OneDrive (the folder is named after the app registration), plus `openid`, `profile` and `offline_access` to
+show the account and keep the sign-in. Personal Microsoft accounts and work or school accounts both work (the
+`common` authority).
+
+1. Open https://entra.microsoft.com/ and sign in. App registrations live in a directory (tenant); if your account
+   has none, create one, for example with a free Azure account.
+2. **Identity** → **Applications** → **App registrations** → **New registration**.
+3. Name: `Minecraft Server Panel`. This becomes the OneDrive folder name `Apps\Minecraft Server Panel`, so do not
+   rename it later.
+4. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
+5. Redirect URI: platform **Public client/native (mobile & desktop)**, address `http://localhost/oauth/callback`.
+   Click **Register**. (For `localhost` Microsoft ignores the port, so this matches the panel's
+   `http://localhost:19150/oauth/callback`.)
+6. On the **Overview** page copy the **Application (client) ID** into `MicrosoftClientId`.
+7. **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions** → tick
+   `Files.ReadWrite.AppFolder`, `offline_access`, `openid` and `profile` → **Add permissions**. Do not click
+   "Grant admin consent"; users consent themselves when they sign in.
+8. **Authentication**: leave **Allow public client flows** at **No**. If a sign-in later fails with error
+   AADSTS7000218, set it to **Yes** and save.
+9. Optional, more robust: the panel listens on IPv4 only. Browsers that try `localhost` over IPv6 first fall back to
+   IPv4, but if a browser does not, add `http://127.0.0.1/oauth/callback` in the **Manifest** (the portal's text box
+   does not accept `127.0.0.1`) and change `MicrosoftAuth.RedirectUri` in `app\src\CloudMicrosoft.cs` to
+   `http://127.0.0.1:19150/oauth/callback`.
+10. Optional, for work accounts: **Branding & properties** → publisher domain. Without a verified publisher some
+    organizations require an administrator to approve the app.
+11. Build, sign in from **Backups** → **Cloud accounts** → OneDrive with a personal account and, if possible, a work
+    account, stop the server once and check `Apps\Minecraft Server Panel` in OneDrive. Commit `Cloud.cs`.
+
+Microsoft has no way to revoke a single sign-in from the app. **Sign out** in the panel deletes the sign-in on the
+server computer; to remove the permission completely, a personal account uses https://account.live.com/consent/Manage
+and a work or school account https://myapps.microsoft.com.

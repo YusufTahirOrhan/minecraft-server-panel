@@ -60,7 +60,7 @@ static partial class ProbeFeatures
         P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
         P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -478,6 +478,57 @@ static partial class ProbeFeatures
                 allow.SetValue(null, false);
                 opener.SetValue(null, oldOpener);
                 try { ts.GetMethod("Delete").Invoke(null, new object[] { dir, "google" }); } catch { }
+                if (File.Exists(Path.Combine(dir, "status.json"))) File.Delete(Path.Combine(dir, "status.json"));
+                if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+                else WriteSettings(saved);
+            }
+        }
+    }
+
+    static void CloudSignInMicrosoftTests()
+    {
+        Console.WriteLine("== cloud backup: OneDrive sign-in through the panel (fake Microsoft on 127.0.0.1)");
+        var saved = ReadSettings();
+        var dir = (string)P.GetField("cloudDataDir", SF).GetValue(null);
+        var ep = P.Assembly.GetType("MinecraftServerPanel.Cloud.Endpoints", true);
+        var ts = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenStore", true);
+        var names = new[] { "MicrosoftToken", "MicrosoftClientId" };
+        var old = names.Select(n => ep.GetField(n).GetValue(null)).ToArray();
+        var allow = ep.GetField("AllowLoopbackHttpForTests", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        var opener = P.GetField("cloudBrowserOpener", SF);
+        var oldOpener = opener.GetValue(null);
+        opener.SetValue(null, (Func<string, bool>)(u => false));   // the browser could not be opened: the link is shown instead
+        using (var fake = new FakeHttp())
+        {
+            try
+            {
+                WriteSettings("{\"Language\":\"en\"}");
+                allow.SetValue(null, true);
+                ep.GetField("MicrosoftToken").SetValue(null, fake.Base + "/token");
+                ep.GetField("MicrosoftClientId").SetValue(null, "00000000-1111-2222-3333-444444444444");
+                fake.Handler = q => q.Form()["code"] == "MSCODE"
+                    ? FakeResponse.Json(200, "{\"access_token\":\"ACCESSSECRET-M\",\"refresh_token\":\"REFRESHSECRET-M\",\"id_token\":\"e30." + Convert.ToBase64String(Encoding.UTF8.GetBytes("{\"preferred_username\":\"player@outlook.com\"}")).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".x\"}")
+                    : FakeResponse.Json(400, "{\"error\":\"invalid_grant\"}");
+                var r = J(Post("/api/cloud/signin", "{\"provider\":\"onedrive\"}"));
+                var url = (string)D(r, "authUrl");
+                Check((bool)D(r, "done") && ((string)D(r, "message")).Contains("could not be opened") && url.StartsWith("https://login.microsoftonline.com/common/")
+                    && url.Contains(Uri.EscapeDataString("http://localhost:19150/oauth/callback")), "OneDrive sign-in: Microsoft's page with the localhost redirect; the link when no browser opened", r);
+                var state = FakeRequest.ParseForm(url.Split('?')[1])["state"];
+                int status;
+                var page = GetPage("/oauth/callback?code=MSCODE&state=" + Uri.EscapeDataString(state), out status);
+                Check(status == 200 && page.Contains("Signed in to OneDrive (player@outlook.com)") && (bool)ts.GetMethod("Exists").Invoke(null, new object[] { dir, "onedrive" })
+                    && (ReadSettings() ?? "").Contains("\"CloudOneDriveEnabled\":true"), "callback: OneDrive signed in and turned on", status);
+                fake.Clear();
+                r = J(Post("/api/cloud/signout", "{\"provider\":\"onedrive\"}"));
+                Check((bool)D(r, "done") && !(bool)D(r, "revoked") && ((string)D(r, "message")).Contains("account.live.com/consent/Manage") && fake.Snapshot().Count == 0
+                    && !(bool)ts.GetMethod("Exists").Invoke(null, new object[] { dir, "onedrive" }), "sign-out: token deleted; the message tells where to remove the permission", r);
+            }
+            finally
+            {
+                for (int k = 0; k < names.Length; k++) ep.GetField(names[k]).SetValue(null, old[k]);
+                allow.SetValue(null, false);
+                opener.SetValue(null, oldOpener);
+                try { ts.GetMethod("Delete").Invoke(null, new object[] { dir, "onedrive" }); } catch { }
                 if (File.Exists(Path.Combine(dir, "status.json"))) File.Delete(Path.Combine(dir, "status.json"));
                 if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
                 else WriteSettings(saved);
