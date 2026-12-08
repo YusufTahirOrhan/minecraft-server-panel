@@ -822,7 +822,12 @@ namespace MinecraftServerPanel.Cloud
         public static TimeSpan MaxRun = TimeSpan.FromHours(3);
         public static TimeSpan StayFor = TimeSpan.FromMinutes(30);
 
-        static ICloudTarget CreateTarget(string provider, string dataDir) { return null; }
+        static ICloudTarget CreateTarget(string provider, string dataDir)
+        {
+            if (!Providers.IsConfigured(provider)) return null;
+            if (provider == Providers.Google) return new GoogleDriveTarget(dataDir);
+            return null;
+        }
 
         // ServerPanel.exe --cloud-worker --app <app folder> [--data <cloud data folder>]. Exit 0 done, 2 bad arguments, 3 already running.
         public static int Run(string[] args, TextWriter output)

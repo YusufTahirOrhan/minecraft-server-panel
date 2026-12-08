@@ -1,7 +1,8 @@
 // Provider parts of the cloud backup against fake servers on 127.0.0.1 (ProbeCloudFake.cs): Google sign-in (code exchange, refresh,
-// revocation). Nothing here reaches Google or Microsoft.
+// revocation) and Google Drive uploads (folders, resumable chunks, resume, verify, rotation). Nothing here reaches Google or Microsoft.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using MinecraftServerPanel.Cloud;
@@ -11,6 +12,7 @@ static partial class ProbeCloud
     static partial void ProviderTestsImpl()
     {
         GoogleAuthTests();
+        GoogleDriveTests();
     }
 
     internal static string FakeIdToken(string json)
@@ -79,6 +81,216 @@ static partial class ProbeCloud
             {
                 Endpoints.GoogleAuthorize = saved[0]; Endpoints.GoogleToken = saved[1]; Endpoints.GoogleRevoke = saved[2];
                 Endpoints.GoogleClientId = saved[3]; Endpoints.GoogleClientSecret = saved[4];
+                Allow(false);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ fake Google Drive (folders, resumable uploads, list, delete)
+    sealed class FakeDrive
+    {
+        public sealed class Entry { public string Id, Name, Parent, Mime; public byte[] Data = new byte[0]; public Dictionary<string, object> Props; }
+        sealed class Session { public string Name, Parent; public long Size; public Dictionary<string, object> Props; public string DoneId; public System.IO.MemoryStream Got = new System.IO.MemoryStream(); }
+        public readonly Dictionary<string, Entry> Items = new Dictionary<string, Entry>();
+        readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>();
+        int next;
+        public string Base;
+        public Func<FakeRequest, FakeResponse> Before;   // a test's interference (drop, 404, quota); null = none
+        public bool CorruptMd5;
+        public int Chunks;
+        public int DropAtChunk;   // store that chunk, then drop the connection without an answer (the answer is lost)
+
+        public string Add(string name, string parent, string mime, byte[] data, Dictionary<string, object> props)
+        {
+            var e = new Entry { Id = "id" + (++next), Name = name, Parent = parent, Mime = mime, Data = data ?? new byte[0], Props = props };
+            Items[e.Id] = e;
+            return e.Id;
+        }
+
+        public List<Entry> In(string parent) { return Items.Values.Where(x => x.Parent == parent).OrderBy(x => x.Name).ToList(); }
+        public Entry Folder(string name, string parent) { return Items.Values.FirstOrDefault(x => x.Name == name && x.Parent == parent && x.Mime == "application/vnd.google-apps.folder"); }
+
+        static string FileJson(Entry e, bool md5Bad)
+        {
+            var d = new Dictionary<string, object>();
+            d["id"] = e.Id; d["name"] = e.Name; d["size"] = e.Data.Length.ToString();
+            using (var md5 = System.Security.Cryptography.MD5.Create())
+                d["md5Checksum"] = md5Bad ? "00000000000000000000000000000000" : BitConverter.ToString(md5.ComputeHash(e.Data)).Replace("-", "").ToLowerInvariant();
+            if (e.Props != null) d["appProperties"] = e.Props;
+            return Json.Write(d);
+        }
+
+        static FakeResponse Resume(Session s)
+        {
+            var r = FakeResponse.Json(308, "");
+            if (s.Got.Length > 0) r.Headers["Range"] = "bytes=0-" + (s.Got.Length - 1);
+            return r;
+        }
+
+        public FakeResponse Handle(FakeRequest q)
+        {
+            if (q.Path == "/token") return FakeResponse.Json(200, "{\"access_token\":\"ACCESSSECRET-D\",\"expires_in\":3599}");
+            if (q.Header("Authorization") != "Bearer ACCESSSECRET-D") return FakeResponse.Json(401, "{\"error\":\"unauthenticated\"}");
+            if (Before != null) { var b = Before(q); if (b != null) return b; }
+            var v = q.QueryValues();
+            if (q.Method == "GET" && q.Path == "/drive/v3/files")
+            {
+                var query = v["q"];
+                var m = System.Text.RegularExpressions.Regex.Match(query, "'([^']+)' in parents");
+                var parent = m.Groups[1].Value;
+                var nameMatch = System.Text.RegularExpressions.Regex.Match(query, "name='([^']+)'");
+                var list = In(parent).Where(x => !nameMatch.Success || (x.Name == nameMatch.Groups[1].Value && x.Mime == "application/vnd.google-apps.folder")).ToList();
+                int start = v.ContainsKey("pageToken") ? int.Parse(v["pageToken"]) : 0;
+                var page = list.Skip(start).Take(5).ToList();   // small pages: the panel must follow nextPageToken
+                var body = "{\"files\":[" + string.Join(",", page.Select(e => FileJson(e, false))) + "]" + (start + 5 < list.Count ? ",\"nextPageToken\":\"" + (start + 5) + "\"" : "") + "}";
+                return FakeResponse.Json(200, body);
+            }
+            if (q.Method == "POST" && q.Path == "/drive/v3/files")
+            {
+                var d = Json.Parse(q.Text);
+                var id = Add(Json.Str(d, "name"), (string)((object[])d["parents"])[0], Json.Str(d, "mimeType"), null, null);
+                return FakeResponse.Json(200, "{\"id\":\"" + id + "\"}");
+            }
+            if (q.Method == "POST" && q.Path == "/upload/drive/v3/files" && v["uploadType"] == "resumable")
+            {
+                var d = Json.Parse(q.Text);
+                var s = new Session { Name = Json.Str(d, "name"), Parent = (string)((object[])d["parents"])[0], Size = long.Parse(q.Header("X-Upload-Content-Length")), Props = Json.Obj(d, "appProperties") };
+                var url = "/session/" + (++next);
+                sessions[url] = s;
+                var r = FakeResponse.Json(200, "{}");
+                r.Headers["Location"] = Base + url + "?upload_id=SESSIONSECRET-" + next;
+                return r;
+            }
+            if (q.Method == "PUT" && q.Path.StartsWith("/session/"))
+            {
+                Session s;
+                if (!sessions.TryGetValue(q.Path, out s)) return FakeResponse.Json(404, "{}");
+                var range = q.Header("Content-Range");
+                if (range.StartsWith("bytes */"))
+                {
+                    if (s.Got.Length < s.Size) return Resume(s);
+                }
+                else
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(range, @"^bytes (\d+)-(\d+)/(\d+)$");
+                    long from = long.Parse(m.Groups[1].Value);
+                    if (from != s.Got.Length) return Resume(s);
+                    s.Got.Write(q.Body, 0, q.Body.Length);
+                    Chunks++;
+                    if (Chunks == DropAtChunk) return new FakeResponse { Status = -1 };
+                    if (s.Got.Length < s.Size) return Resume(s);
+                }
+                if (s.DoneId == null || !Items.ContainsKey(s.DoneId)) s.DoneId = Add(s.Name, s.Parent, "application/zip", s.Got.ToArray(), s.Props);
+                return FakeResponse.Json(200, FileJson(Items[s.DoneId], CorruptMd5));
+            }
+            if (q.Method == "DELETE" && q.Path.StartsWith("/drive/v3/files/"))
+            {
+                var id = Uri.UnescapeDataString(q.Path.Substring("/drive/v3/files/".Length));
+                return FakeResponse.Json(Items.Remove(id) ? 204 : 404, "");
+            }
+            return FakeResponse.Json(400, "{\"error\":\"fake: unknown request\"}");
+        }
+    }
+
+    static void GoogleDriveTests()
+    {
+        Console.WriteLine("== Google Drive uploads (fake Drive)");
+        var saved = new[] { Endpoints.GoogleToken, Endpoints.GoogleApi, Endpoints.GoogleClientId };
+        var dir = Path.Combine(Work, "gdrive-data");
+        var root = Path.Combine(Work, "gdrive-root");
+        foreach (var d in new[] { dir, root }) if (Directory.Exists(d)) Directory.Delete(d, true);   // a fresh start on every run
+        Directory.CreateDirectory(Path.Combine(root, "bedrock", "backups"));
+        Directory.CreateDirectory(Path.Combine(root, "java", "backups"));
+        using (var fake = new FakeHttp())
+        {
+            var drive = new FakeDrive();
+            drive.Base = fake.Base;
+            fake.Handler = q => { lock (drive) return drive.Handle(q); };
+            try
+            {
+                Allow(true);
+                Endpoints.GoogleToken = fake.Base + "/token";
+                Endpoints.GoogleApi = fake.Base;
+                Endpoints.GoogleClientId = "test-client.apps.googleusercontent.com";
+                var t = new TokenRecord { RefreshToken = "REFRESHSECRET-D", Account = "player@example.com", Generation = 1 };
+                TokenStore.Save(dir, "google", t);
+                var target = Worker.TargetFactory("google", dir);
+                Check(target is GoogleDriveTarget, "worker: the Google target once a client ID is set", target == null ? null : target.GetType().Name);
+
+                var rnd = new Random(5);
+                var data = new byte[11 * 1024 * 1024 + 123];
+                rnd.NextBytes(data);
+                var b1 = Path.Combine(root, "bedrock", "backups", "backup_2031-01-02_10-00-00.zip");
+                File.WriteAllBytes(b1, data);
+                // a user's own file and an unmarked look-alike in the folder are never touched; 11 old backups of ours
+                var folder = drive.Add(GoogleDriveTarget.FolderName, "root", "application/vnd.google-apps.folder", null, null);
+                drive.Add("notes.txt", folder, "text/plain", new byte[] { 1 }, null);
+                drive.Add("backup_2000-01-01_00-00-00.zip", folder, "application/zip", new byte[] { 2 }, null);
+                for (int i = 0; i < 11; i++)
+                    drive.Add(string.Format("backup_2030-01-{0:00}_00-00-00.zip", i + 1), folder, "application/zip", new byte[] { 3 }, new Dictionary<string, object> { { "mcspBackup", "1" }, { "edition", "bedrock" } });
+                fake.Clear();
+                var state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                var reqs = fake.Snapshot();
+                var mine = drive.In(folder).Where(x => x.Props != null).Select(x => x.Name).ToList();
+                var uploaded = drive.In(folder).FirstOrDefault(x => x.Name == "backup_2031-01-02_10-00-00.zip");
+                Check(state == "idle" && uploaded != null && uploaded.Data.SequenceEqual(data), "upload: the backup arrives complete in the existing folder", state);
+                Check(drive.Chunks == 3 && reqs.Where(q => q.Method == "PUT").All(q => q.Body.Length <= Uploader.ChunkSize), "upload: three 5 MiB chunks", drive.Chunks);
+                Check(reqs.Where(q => q.Path != "/token").All(q => q.Header("Authorization") == "Bearer ACCESSSECRET-D"), "every Drive request carries the access token", null);
+                var start = reqs.First(q => q.Path == "/upload/drive/v3/files");
+                var sd = Json.Parse(start.Text);
+                Check(start.Header("X-Upload-Content-Length") == data.Length.ToString() && start.Header("X-Upload-Content-Type") == "application/zip"
+                    && Json.Str(Json.Obj(sd, "appProperties"), "mcspBackup") == "1" && (string)((object[])sd["parents"])[0] == folder, "upload start: size, type, our marker, the panel's folder", start.Text);
+                Check(mine.Count == 10 && mine.Contains("backup_2031-01-02_10-00-00.zip") && !mine.Contains("backup_2030-01-01_00-00-00.zip"), "rotation: 10 newest of ours kept", mine);
+                Check(drive.In(folder).Any(x => x.Name == "notes.txt") && drive.In(folder).Any(x => x.Name == "backup_2000-01-01_00-00-00.zip"), "rotation: files without our marker are never deleted", null);
+                Check(reqs.Count(q => q.Method == "POST" && q.Path == "/drive/v3/files") == 0, "an existing folder is reused (not created again)", null);
+                var st = StatusFile.Target(StatusFile.Read(dir), "google");
+                Check(Json.Str(Json.Obj(st, "lastUploaded"), "bedrock") == "backup_2031-01-02_10-00-00.zip" && !File.ReadAllText(StatusFile.PathOf(dir)).Contains("SESSIONSECRET"), "status: last uploaded recorded, no session address", null);
+
+                // Java edition: the "java" subfolder is created; a dropped connection mid-upload is resumed from Google's Range
+                var j1 = Path.Combine(root, "java", "backups", "backup_2031-01-03_10-00-00.zip");
+                File.WriteAllBytes(j1, data.Take(7 * 1024 * 1024).ToArray());
+                drive.DropAtChunk = drive.Chunks + 2;
+                fake.Clear();
+                state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                var java = drive.Folder("java", folder);
+                Check(state == "idle" && java != null && drive.In(java.Id).Count == 1 && drive.In(java.Id)[0].Data.Length == 7 * 1024 * 1024, "java: uploaded into the java subfolder after a dropped connection", state);
+                Check(fake.Snapshot().Any(q => q.Method == "PUT" && q.Header("Content-Range").StartsWith("bytes */")), "resume: the upload status is asked with bytes */total", null);
+
+                // the session expired (404) at the second chunk: started again from the first byte
+                drive.DropAtChunk = 0;
+                var b2 = Path.Combine(root, "bedrock", "backups", "backup_2031-01-04_10-00-00.zip");
+                File.WriteAllBytes(b2, data);
+                int puts = 0;
+                drive.Before = q => q.Method == "PUT" && q.Body.Length > 0 && ++puts == 2 ? FakeResponse.Json(404, "{}") : null;
+                state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                Check(state == "idle" && drive.In(folder).Any(x => x.Name == "backup_2031-01-04_10-00-00.zip" && x.Data.Length == data.Length), "an expired session: started again and completed", state);
+
+                // MD5 mismatch: the remote file is deleted and the run reports verify
+                drive.Before = null;
+                drive.CorruptMd5 = true;
+                var b3 = Path.Combine(root, "bedrock", "backups", "backup_2031-01-05_10-00-00.zip");
+                File.WriteAllBytes(b3, data.Take(1000).ToArray());
+                state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                st = StatusFile.Target(StatusFile.Read(dir), "google");
+                Check(state == "waiting" && Json.Str(Json.Obj(st, "lastError"), "code") == "verify" && !drive.In(folder).Any(x => x.Name == "backup_2031-01-05_10-00-00.zip"), "a wrong checksum: verify error, the remote copy deleted", state);
+                drive.CorruptMd5 = false;
+
+                // Drive full: quota, not retried until a newer backup exists
+                drive.Before = q => q.Path == "/upload/drive/v3/files" ? FakeResponse.Json(403, "{\"error\":{\"errors\":[{\"reason\":\"storageQuotaExceeded\"}]}}") : null;
+                state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                st = StatusFile.Target(StatusFile.Read(dir), "google");
+                Check(state == "error" && Json.Str(Json.Obj(st, "lastError"), "code") == "quota" && !Uploader.IsDue(st, Uploader.NewestBackups(root), DateTime.UtcNow), "a full Drive: quota error, not retried for the same backup", state);
+
+                // the token was revoked at Google: needsSignIn
+                drive.Before = null;
+                fake.Handler = q => q.Path == "/token" ? FakeResponse.Json(400, "{\"error\":\"invalid_grant\"}") : drive.Handle(q);
+                File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-01-06_10-00-00.zip"), new byte[] { 9 });
+                state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                Check(state == "needsSignIn", "a revoked sign-in: needsSignIn (no retry loop)", state);
+            }
+            finally
+            {
+                Endpoints.GoogleToken = saved[0]; Endpoints.GoogleApi = saved[1]; Endpoints.GoogleClientId = saved[2];
                 Allow(false);
             }
         }
