@@ -75,6 +75,14 @@ for (const m of html.matchAll(/<button[^>]*\sdata-command="([^"]*)"[^>]*>/g)) {
 }
 for (const m of html.matchAll(/\sdata-command-java="([^"]*)"/g)) if (/sunrise|sunset|effect @/.test(m[1])) fail('Bedrock syntax in data-command-java: ' + m[1]);
 if (!/href="https:\/\/aka\.ms\/MinecraftEULA"/.test(html)) fail('EULA link missing');
+// Bedrock players on the Java server (Geyser): a Java-only card whose switch and update button work only on the computer; Floodgate
+// names are accepted in the allow-list and commands only through the prefix the panel reports.
+for (const id of ['cardGeyser', 'allowlistGeyser']) if (!/\sdata-java[\s>]/.test(tagOf(id))) fail('Java-only part without data-java: ' + id);
+if (!/role="switch"/.test(tagOf('geyserEnabled'))) fail('Geyser switch missing');
+if (!/<div[^>]*id="geyserButtons"[^>]*\sdata-local[\s>]/.test(html)) fail('Geyser update button not local-only');
+if (!/action\('\/api\/java\/geyser', \{ on \}\)/.test(js)) fail('Geyser switch does not post /api/java/geyser');
+if (!/const commandNameOk = \(name\) => safeName\(name\) && \(!isJava\(\) \|\| javaNameOk\(name\)\)/.test(js) || !/isJava\(\) \? !javaNameOk\(name\)/.test(js)) fail('Floodgate names not handled in commands / allow-list');
+if (!/s\.bedrock\.classList\.toggle\('hidden', !\(isJava\(\) && o\.bedrock\)\)/.test(js)) fail('Bedrock badge for online players missing');
 console.log('server type parts checked');
 // Inline styles and events
 if (/\sstyle\s*=/.test(html)) fail('style= present');

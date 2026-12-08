@@ -317,7 +317,7 @@ Sifirla
 $script:fwStatus[(Get-BdsPath $withJava)] = 'done'
 $r = Invoke-Captured { Invoke-FirewallStep $withJava }
 Check ((Get-UacText) -eq 'Java sunucusu+Panel/' -and $r.Returned[0] -eq 'ready' -and $script:serverRulesOk -eq $true) 'C19 Java installed, its rules missing: ONE prompt for the Java rules (panel rides along), ready' ((Get-UacText) + ' / ' + ($r.Returned -join ','))
-Check ($r.Printed -like '*Java Edition oyuncularının sunucuya bağlanabilmesi için*' -and $r.Printed -like '*Java sunucusu için 2 gelen kuralı*' -and $r.Printed -like '*Java sunucusu: güvenlik duvarı kuralları eklendi.*') 'C19 the prompt explanation names the Java rules; added afterwards' $r.Printed
+Check ($r.Printed -like '*Java Edition oyuncularının sunucuya bağlanabilmesi için*' -and $r.Printed -like '*Java sunucusu için 4 gelen kuralı*' -and $r.Printed -like '*Java sunucusu: güvenlik duvarı kuralları eklendi.*') 'C19 the prompt explanation names the Java rules; added afterwards' $r.Printed
 Sifirla
 $script:fwStatus[(Get-BdsPath $withJava)] = 'done'; $script:fwStatus[(Get-JavaPath $withJava)] = 'done'
 $r = Invoke-Captured { Invoke-FirewallStep $withJava }
@@ -639,6 +639,15 @@ Check ($cs.Contains('PsQuote("Java Server - local network (TCP " + JavaPort + ")
 $fwJ = Get-FirewallScript @(@{ Program = 'C:\yok\java\runtime\bin\java.exe'; Rules = $JavaRules; Description = 'DJ' }) @() 'C:\yok\sonuc.txt'
 Check ($fwJ.Contains("FromBase64String('" + (B64 'Java Server - local network (TCP 25565)') + "')") -and $fwJ.Contains(' -Protocol TCP -LocalPort 25565 -RemoteAddress LocalSubnet') -and
          $fwJ.Contains('-Action Block -Profile Domain,Public -Program $program | Out-Null') -and $fwJ -notmatch 'UDP') 'FW the elevated script for java.exe: TCP 25565 from the local subnet only, blocked on Domain+Public, no UDP'
+Check ($cs.Contains('PsQuote("Java Server - Bedrock players via Geyser (" + protocol + " " + GeyserPort + ")")') -and $cs.Contains('const int GeyserPort = 19132;') -and $GeyserRules.Count -eq 2 -and
+         $GeyserRules[0].Name -ceq 'Java Server - Bedrock players via Geyser (UDP 19132)' -and $GeyserRules[1].Name -ceq 'Java Server - Bedrock players via Geyser (TCP 19132)' -and
+         $GeyserRules[0].Protocol -ceq 'UDP' -and $GeyserRules[1].Protocol -ceq 'TCP' -and (@($GeyserRules | Where-Object { ($_.Ports -join ',') -ceq '19132' -and $_.Action -ceq 'Allow' -and $_.Profile -ceq 'Private' -and $_.ProfileMask -eq 2 -and $_.Remote -ceq 'LocalSubnet' })).Count -eq 2) 'FW setup.ps1 $GeyserRules (UDP and TCP 19132, Private, LocalSubnet) match ServerPanel.cs'
+$fwG = Get-FirewallScript @(@{ Program = 'C:\yok\java\runtime\bin\java.exe'; Rules = ($JavaRules + $GeyserRules); Description = 'DJ' }) @() 'C:\yok\sonuc.txt'
+Check ($fwG.Contains("FromBase64String('" + (B64 'Java Server - Bedrock players via Geyser (UDP 19132)') + "')") -and $fwG.Contains("FromBase64String('" + (B64 'Java Server - Bedrock players via Geyser (TCP 19132)') + "')") -and
+         $fwG.Contains(' -Protocol UDP -LocalPort 19132 -RemoteAddress LocalSubnet') -and $fwG.Contains(' -Protocol TCP -LocalPort 19132 -RemoteAddress LocalSubnet') -and
+         $fwG.Contains('-Action Block -Profile Domain,Public -Program $program | Out-Null') -and $fwG -notmatch 'LocalPort 19133') 'FW the Java target with Geyser: UDP and TCP 19132 from the local subnet only, still blocked on Domain+Public'
+$setupText = [IO.File]::ReadAllText([IO.Path]::Combine($Work0, 'setup.ps1'), [Text.Encoding]::UTF8)
+Check ($setupText.Contains("Rules = (`$JavaRules + `$GeyserRules)")) 'FW setup.ps1: the Java target creates the Geyser rules in the same prompt'
 
 # ------------------------------------------------------------------ K. ku-r2: install folders whose path contains [ or ]
 $KK = [IO.Path]::Combine($work, 'K')

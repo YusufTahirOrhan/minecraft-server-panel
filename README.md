@@ -276,6 +276,32 @@ What is different for the Java server:
   version in their launcher.
 - To go back, stop the server and choose **Bedrock**. Each server keeps its own worlds, backups and settings.
 
+### Bedrock players on the Java server (Geyser, optional)
+
+Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java server through
+[Geyser](https://geysermc.org) and [Floodgate](https://geysermc.org/wiki/floodgate/):
+
+1. Stop the server. In the **Bedrock players (Geyser)** card turn on *Allow joining from phones, tablets and
+   consoles* (on this computer). The panel downloads `Geyser-Spigot.jar` and `floodgate-spigot.jar` from GeyserMC's
+   official download API (`download.geysermc.org`), checks their SHA-256 checksums and puts them into
+   `java\plugins`. Geyser's settings are written with Bedrock port **19132** and `auth-type: floodgate` (an
+   existing `config.yml` is never overwritten).
+2. Start the server. On the phone: *Play > Servers > Add Server*, address: **this computer's IP address** (shown in
+   the panel), port **19132**. The phone must be on the same network. Bedrock players sign in with their Xbox
+   account; no Java account is needed.
+3. Windows firewall: **Add the rules** (the panel notice) and setup add two more rules for the Java server's
+   `java.exe` in the same single prompt: UDP and TCP 19132 allowed only on private networks and only from the local
+   network (Geyser uses the port over both). The Java server's block rule keeps public and domain networks closed.
+
+- Bedrock players' names start with Floodgate's prefix (default `.`, e.g. `.Alex`; spaces become `_`). They are
+  marked **Bedrock** in the player lists. To put them on the **Allowlist**, write the name with the prefix; the
+  panel uses Floodgate's `fwhitelist` while the server runs.
+- **Update Geyser** checks GeyserMC for newer builds (the old plugin files are kept in `java\update\old-geyser`).
+- Turning it off moves both plugins to `java\plugins-disabled`; nothing is deleted, and turning it on again
+  takes them back (and updates them if a newer build exists).
+- The Bedrock server also uses port 19132, but only one of the two servers can run at a time; the panel and
+  **Start Server** refuse to start one while the other is running.
+
 ## Backups and restore
 
 - The server is backed up automatically every time it stops and before every update. Exceptions: if Windows
@@ -498,4 +524,6 @@ tag with `app\VERSION`.
 - The Java Edition server (optional) is **not included either**: Paper is downloaded from PaperMC
   (`fill-data.papermc.io`) and the Java runtime (Eclipse Temurin) from Adoptium only when you install it from the
   panel, after you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA).
+- Geyser and Floodgate (optional, for Bedrock players on the Java server) are not included either: they are
+  downloaded from GeyserMC (`download.geysermc.org`) only when you turn them on in the panel.
 - This project is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Synergies AB.

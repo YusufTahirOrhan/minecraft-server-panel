@@ -1,4 +1,4 @@
-// HTTP probe for the post-3.0 features (second backup folder, .mcworld import/export, packs): loads a compiled copy of the panel from a
+﻿// HTTP probe for the post-3.0 features (second backup folder, .mcworld import/export, packs): loads a compiled copy of the panel from a
 // fake install (k2\app), makes it listen on a random 127.0.0.x:port (never 19150) and sends requests. Writes only below this folder.
 using System;
 using System.Collections.Generic;
@@ -56,7 +56,7 @@ static partial class ProbeFeatures
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
         InstallFakeFirewall();   // the firewall is never read or changed from here
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }

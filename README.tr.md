@@ -264,6 +264,34 @@ Java sunucusunda farklı olanlar:
   dönüştürür ve geri alınamaz; oyuncuların da başlatıcıda aynı sürümü seçmesi gerekir.
 - Geri dönmek için sunucuyu kapatıp **Bedrock**'u seçin. Her sunucunun dünyaları, yedekleri ve ayarları ayrıdır.
 
+### Java sunucusunda Bedrock oyuncuları (Geyser, isteğe bağlı)
+
+Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](https://geysermc.org) ve
+[Floodgate](https://geysermc.org/wiki/floodgate/) ile Java sunucusuna girebilir:
+
+1. Sunucuyu kapatın. **Bedrock oyuncuları (Geyser)** kartında *Telefon, tablet ve konsoldan girilebilsin*
+   anahtarını açın (bu bilgisayarda). Panel `Geyser-Spigot.jar` ve `floodgate-spigot.jar` dosyalarını GeyserMC'nin
+   resmî indirme hizmetinden (`download.geysermc.org`) indirir, SHA-256 özetlerini doğrular ve `java\plugins`
+   klasörüne koyar. Geyser ayarları Bedrock bağlantı noktası **19132** ve `auth-type: floodgate` ile yazılır (var
+   olan bir `config.yml` hiç değiştirilmez).
+2. Sunucuyu başlatın. Telefonda: *Oyna > Sunucular > Sunucu Ekle*, adres: **bu bilgisayarın IP adresi** (panelde
+   görünür), bağlantı noktası **19132**. Telefon aynı ağda olmalıdır. Bedrock oyuncuları Xbox hesaplarıyla girer;
+   Java hesabı gerekmez.
+3. Windows güvenlik duvarı: **Kuralları ekle** (panel bildirimi) ve kurulum, Java sunucusunun `java.exe` dosyası
+   için aynı tek izinde iki kural daha ekler: UDP ve TCP 19132 yalnızca özel ağlarda ve yalnızca yerel ağdan
+   (Geyser bağlantı noktasını ikisiyle de kullanır). Java sunucusunun engelleme kuralı ortak ve etki alanı ağlarını
+   kapalı tutar.
+
+- Bedrock oyuncularının adları Floodgate önekiyle başlar (varsayılan `.`, ör. `.Ali`; boşluklar `_` olur). Oyuncu
+  listelerinde **Bedrock** etiketiyle görünürler. **İzinli oyuncular** listesine eklemek için adı önekiyle yazın;
+  sunucu açıkken panel Floodgate'in `fwhitelist` komutunu kullanır.
+- **Geyser'i güncelle** GeyserMC'de yeni yapı olup olmadığına bakar (eski eklenti dosyaları
+  `java\update\old-geyser` klasöründe kalır).
+- Kapatınca iki eklenti `java\plugins-disabled` klasörüne taşınır; hiçbir şey silinmez, yeniden açınca oradan
+  geri alınır (yeni yapı varsa güncellenir).
+- Bedrock sunucusu da 19132 bağlantı noktasını kullanır, ama iki sunucudan aynı anda yalnızca biri çalışabilir;
+  panel ve **Sunucuyu Başlat** biri açıkken ötekini başlatmaz.
+
 ## Yedekler ve geri yükleme
 
 - Sunucu her kapanışta ve her güncellemeden önce kendiliğinden yedeklenir. İstisna: Windows sunucu açıkken
@@ -482,4 +510,6 @@ bu etiketi `app\VERSION` ile karşılaştırır.
 - Java Edition sunucusu (isteğe bağlı) da **dahil değildir**: Paper, PaperMC'den (`fill-data.papermc.io`), Java
   (Eclipse Temurin) da Adoptium'dan yalnızca paneldeki kurulumda, [Minecraft EULA](https://aka.ms/MinecraftEULA)
   kabul edildikten sonra indirilir.
+- Geyser ve Floodgate (isteğe bağlı, Java sunucusundaki Bedrock oyuncuları için) da dahil değildir: yalnızca
+  panelde açıldıklarında GeyserMC'den (`download.geysermc.org`) indirilir.
 - Bu proje Mojang Studios ya da Microsoft ile bağlantılı değildir. Minecraft, Mojang Synergies AB'nin ticari markasıdır.

@@ -80,6 +80,25 @@
     <p class="note" data-i18n="javaSetup.memoryNote">Bellek, bilgisayarın toplam belleğinin yarısını geçemez; 10 oyuncuya kadar 4 GB yeterlidir. Sonradan Sunucu ayarları &gt; Yönetim bölümünden değiştirilebilir.</p>
   </section>
 
+  <section class="card hidden" id="cardGeyser" aria-labelledby="hGeyser" data-java>
+    <h2 id="hGeyser" data-i18n="geyser.title">Bedrock oyuncuları (Geyser)</h2>
+    <label class="key-line">
+      <input type="checkbox" class="key" id="geyserEnabled" role="switch" disabled>
+      <span><span data-i18n="geyser.key">Telefon, tablet ve konsoldan (Bedrock Edition) girilebilsin</span><span class="alt" id="geyserStatus"></span></span>
+    </label>
+    <p class="note" data-i18n="geyser.note">Açılınca Geyser ve Floodgate eklentileri GeyserMC'nin resmî sitesinden indirilir, özetleri doğrulanır ve Java sunucusuna kurulur. Bedrock oyuncuları Xbox hesaplarıyla girer; adlarının başına Floodgate öneki (varsayılan ".") eklenir. Kapatınca eklentiler silinmez, java\plugins-disabled klasörüne taşınır. Yalnızca sunucu kapalıyken değiştirilebilir.</p>
+    <div class="button-line hidden" id="geyserButtons" data-local>
+      <button type="button" class="button secondary small" id="btnGeyserUpdate" data-i18n="geyser.update">Geyser'i güncelle</button>
+    </div>
+    <p class="note" data-remote data-i18n="geyser.computerOnly">Açıp kapatmak yalnızca bilgisayardaki panelden yapılabilir.</p>
+    <div class="progress hidden" id="geyserProgress">
+      <div class="progress-top"><span id="geyserStage" data-i18n="common.starting">Başlatılıyor…</span><span class="muted" id="geyserPercent"></span></div>
+      <progress max="100" id="geyserBar" aria-label="Geyser kurulma ilerlemesi" data-i18n-aria-label="geyser.progress"></progress>
+    </div>
+    <p class="message hidden" id="geyserResult" role="status"></p>
+    <p class="note hidden" id="geyserJoin"></p>
+  </section>
+
   <section class="card" id="cardStatus" aria-labelledby="hStatus">
     <h2 id="hStatus" data-i18n="status.title">Durum</h2>
     <dl class="info-list">
@@ -292,6 +311,7 @@
     </label>
     <p class="note" data-bedrock data-i18n="allowlist.note">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. İnternetten katılım için bu ayarın açık olması gerekir. Ad, oyuncunun oyunda görünen Xbox adıyla (gamertag) aynı olmalı.</p>
     <p class="note" data-java data-i18n="allowlist.noteJava">Açıkken listede olmayan biri girmeye çalışırsa sunucu onu almaz. Ad, oyuncunun Java Edition kullanıcı adıyla aynı olmalı. Sunucu kapalıyken yalnızca daha önce bu sunucuya girmiş oyuncular eklenebilir; yeni bir oyuncuyu eklemek için sunucuyu açın.</p>
+    <p class="note hidden" id="allowlistGeyser" data-java></p>
     <p class="note warning-text hidden" id="allowlistOnlineMode" data-java data-i18n="allowlist.offlineMode">server.properties dosyasında online-mode kapalı: oyuncu adları Mojang hesabıyla doğrulanmıyor, herkes listedeki bir adla girebilir.</p>
     <h3 data-i18n="allowlist.listed">Listedekiler</h3>
     <ul class="list allowlist-list" id="allowlistList"></ul>

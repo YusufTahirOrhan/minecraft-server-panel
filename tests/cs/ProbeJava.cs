@@ -557,6 +557,175 @@ static partial class ProbeFeatures
         }
     }
 
+    // ================================================================ Bedrock players on the Java server (Geyser + Floodgate)
+    static void JavaGeyserTests()
+    {
+        Console.WriteLine("--- Java: Bedrock players (Geyser)");
+        var saved = ReadSettings();
+        var javaRoot = Path.Combine(RootDir, "java");
+        var javaExe = Path.Combine(javaRoot, "runtime", "bin", "java.exe");
+        var plugins = Path.Combine(javaRoot, "plugins");
+        var disabled = Path.Combine(javaRoot, "plugins-disabled");
+        var state = Path.Combine(AppDir, "java");
+        var access = P.Assembly.GetType("ServerPanel.Access", true);
+        Func<string, bool, bool> ok = (o, need) => (bool)access.GetMethod("IsJavaRuleOutputOk", SF).Invoke(null, new object[] { o, need });
+        Func<string, string, bool> floodgate = (n, p) => (bool)P.GetMethod("IsFloodgateName", SF).Invoke(null, new object[] { n, p });
+        Func<string, string, string, bool> bedrock = (n, u, p) => (bool)P.GetMethod("IsBedrockJavaPlayer", SF).Invoke(null, new object[] { n, u, p });
+        Func<bool, string, string> command = (add, n) => (string)P.GetMethod("JavaAllowlistCommand", SF).Invoke(null, new object[] { add, n });
+        var calls = new List<string>();
+        var starterField = P.GetField("javaUpdateStarter", SF);
+        var waitField = P.GetField("updateStartWaitSeconds", SF);
+        var oldStarter = starterField.GetValue(null);
+        var oldWait = waitField.GetValue(null);
+        bool starterResult = true;
+        starterField.SetValue(null, new Func<string, bool>(a => { lock (calls) calls.Add(a); return starterResult; }));
+        waitField.SetValue(null, 0);
+        const string geyserRulesOk = "RULE|Inbound|Allow|True|2|TCP|25565|LocalSubnet\nRULE|Inbound|Block|True|5|Any|Any|Any\nRULE|Inbound|Allow|True|2|UDP|19132|LocalSubnet\nRULE|Inbound|Allow|True|2|TCP|19132|LocalSubnet\nDONE\n";
+        try
+        {
+            // pure helpers
+            Check(floodgate(".Steve", ".") && floodgate(".A", ".") && floodgate(".Steve_123456789", ".") && !floodgate(".Steve_1234567890", ".") && !floodgate("Steve", ".") && !floodgate(".", ".")
+                && !floodgate(".Ste ve", ".") && !floodgate(".Steve", null) && floodgate("*Bob", "*") && !floodgate(".Bob", "*"), "IsFloodgateName: prefix + 1..(16 - prefix) letters, digits or _", null);
+            Check(bedrock("Steve", "00000000-0000-0000-0009-01f64f65c7c3", null) && bedrock(".Steve", "", ".") && !bedrock("Steve", "069a79f4-44e9-4726-a5be-fca90e38aaf5", ".") && !bedrock(".Steve", "", null),
+                "IsBedrockJavaPlayer: Floodgate UUID or (Geyser on) a prefixed name", null);
+            Check(ok(geyserRulesOk, true) && ok(geyserRulesOk, false) && ok(JavaRulesOkOutput, false) && !ok(JavaRulesOkOutput, true), "IsJavaRuleOutputOk: 4 rules with Geyser; the 2 Java rules are enough only while Geyser is off", null);
+            Check(!ok(geyserRulesOk.Replace("|UDP|19132|LocalSubnet", "|UDP|19132|Any"), true) && !ok(geyserRulesOk.Replace("|True|2|UDP|", "|True|6|UDP|"), true) && !ok(geyserRulesOk.Replace("|TCP|19132|", "|TCP|19133|"), true)
+                && !ok(geyserRulesOk.Replace("DONE\n", "RULE|Inbound|Allow|True|7|Any|Any|Any\nDONE\n"), true) && !ok(geyserRulesOk.Replace("DONE\n", ""), true) && !ok(geyserRulesOk.Replace("RULE|Inbound|Block|True|5|Any|Any|Any\n", ""), true),
+                "IsJavaRuleOutputOk: Geyser rules from anywhere / on Public / wrong port / extra rule / unfinished / no block rule refused", null);
+            var script = (string)P.GetMethod("JavaFirewallScript", SF).Invoke(null, null);
+            Check(script.Contains("'Java Server - local network (TCP 25565)'") && script.Contains("'Java Server - blocked on public and domain networks'")
+                && script.Contains("'Java Server - Bedrock players via Geyser (UDP 19132)'") && script.Contains("'Java Server - Bedrock players via Geyser (TCP 19132)'")
+                && script.Contains("-Direction Inbound -Action Allow -Profile Private -Program $program -Protocol UDP -LocalPort 19132 -RemoteAddress LocalSubnet")
+                && script.Contains("-Direction Inbound -Action Allow -Profile Private -Program $program -Protocol TCP -LocalPort 19132 -RemoteAddress LocalSubnet")
+                && !script.Contains("-Profile Public") && script.Contains(javaExe) && script.IndexOf("Geyser", StringComparison.Ordinal) < script.LastIndexOf("} catch {", StringComparison.Ordinal),
+                "Java firewall script (one prompt): the Java rules plus UDP and TCP 19132 for Geyser, Private + local subnet only, inside the try", script);
+
+            WriteSettings("{\"Language\":\"en\",\"ServerEdition\":\"java\"}");
+            if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true);
+            Equal(P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { "/api/java/geyser" }), true, "local only: /api/java/geyser", null);
+            SetEdition("bedrock");
+            var y = J(Post("/api/java/geyser", "{\"on\":true}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("Switch to the Java server") && calls.Count == 0, "Geyser refused for the Bedrock server", y);
+            SetEdition("java");
+            y = J(Post("/api/java/geyser", "{\"on\":true}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("not installed") && calls.Count == 0, "Geyser refused while Java is not installed", y);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(javaExe));
+            File.WriteAllBytes(javaExe, new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(javaRoot, "paper.jar"), new byte[] { 0x50, 0x4B, 3, 4 });
+            File.WriteAllText(Path.Combine(javaRoot, "paper.json"), "{\"MinecraftVersion\":\"26.3\",\"Build\":273,\"JavaMajor\":25,\"Runtime\":\"jdk-25.0.1+8\",\"Flags\":[]}", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(javaRoot, "server.properties"), "white-list=false\r\nonline-mode=true\r\nlevel-name=world\r\n", new UTF8Encoding(false));
+            var s = J(Get("/api/status"));
+            Check((bool?)D(s, "editions", "java", "geyser", "enabled") == false && (bool?)D(s, "editions", "java", "geyser", "installed") == false && (int?)D(s, "editions", "java", "geyser", "port") == 19132
+                && D(s, "editions", "java", "geyser", "prefix") == null && D(s, "editions", "java", "geyser", "version") == null, "status: Geyser off, not installed, port 19132", s);
+            Equal(D(J(Get("/api/management")), "values", "javaGeyserEnabled"), false, "management: javaGeyserEnabled false by default", null);
+            y = J(Post("/api/management", "{\"values\":{\"javaGeyserEnabled\":true}}"));
+            Check(!(bool)D(y, "done") && !ReadSettings().Contains("JavaGeyserEnabled"), "javaGeyserEnabled cannot be set through /api/management (only /api/java/geyser installs the plugins)", y);
+            foreach (var bad in new[] { "{}", "{\"on\":\"true\"}", "{\"on\":1}" })
+            {
+                y = J(Post("/api/java/geyser", bad));
+                Check(!(bool)D(y, "done") && calls.Count == 0, "POST /api/java/geyser " + bad + " refused", y);
+            }
+            P.GetField("transferRunning", SF).SetValue(null, "test");
+            y = J(Post("/api/java/geyser", "{\"on\":true}"));
+            P.GetField("transferRunning", SF).SetValue(null, null);
+            Check(!(bool)D(y, "done") && calls.Count == 0, "Geyser refused while a world transfer runs", y);
+            y = J(Post("/api/java/geyser", "{\"on\":true}"));
+            Check((bool)D(y, "done") && calls.Count == 1 && calls[0] == " -Geyser", "turning on starts java-update.ps1 -Geyser", new object[] { y, calls });
+            starterResult = false;
+            y = J(Post("/api/java/geyser", "{\"on\":true}"));
+            Check(!(bool)D(y, "done") && calls.Count == 2, "a script that could not be started is reported", y);
+            starterResult = true;
+
+            // what java-update.ps1 -Geyser leaves behind (simulated): the two plugins, geyser.json and the setting
+            Directory.CreateDirectory(plugins);
+            File.WriteAllBytes(Path.Combine(plugins, "Geyser-Spigot.jar"), new byte[] { 0x50, 0x4B, 3, 4, 1 });
+            File.WriteAllBytes(Path.Combine(plugins, "floodgate-spigot.jar"), new byte[] { 0x50, 0x4B, 3, 4, 2 });
+            File.WriteAllText(Path.Combine(javaRoot, "geyser.json"), "{\"Installed\":\"2026-12-08T10:00:00\",\"Geyser\":{\"Version\":\"2.12.1\",\"Build\":1325,\"Sha256\":\"x\"},\"Floodgate\":{\"Version\":\"2.2.5\",\"Build\":141,\"Sha256\":\"y\"}}", new UTF8Encoding(false));
+            WriteSettings("{\"Language\":\"en\",\"ServerEdition\":\"java\",\"JavaGeyserEnabled\":true}");
+            s = J(Get("/api/status"));
+            Check((bool?)D(s, "editions", "java", "geyser", "enabled") == true && (bool?)D(s, "editions", "java", "geyser", "installed") == true && (string)D(s, "editions", "java", "geyser", "prefix") == "."
+                && (string)D(s, "editions", "java", "geyser", "version") == "Geyser 2.12.1 #1325, Floodgate 2.2.5 #141", "status: Geyser on, installed, default prefix, versions from geyser.json", s);
+            Directory.CreateDirectory(Path.Combine(plugins, "floodgate"));
+            File.WriteAllText(Path.Combine(plugins, "floodgate", "config.yml"), "# Floodgate\r\nusername-prefix: \"*\"\r\nreplace-spaces: true\r\n", new UTF8Encoding(false));
+            Equal(D(J(Get("/api/status")), "editions", "java", "geyser", "prefix"), "*", "prefix read from plugins\\floodgate\\config.yml", null);
+            File.WriteAllText(Path.Combine(plugins, "floodgate", "config.yml"), "username-prefix: \"abc\"\r\n", new UTF8Encoding(false));
+            Check(D(J(Get("/api/status")), "editions", "java", "geyser", "prefix") == null, "an unusable prefix (letters) -> null (no Floodgate names accepted)", null);
+            File.WriteAllText(Path.Combine(plugins, "floodgate", "config.yml"), "username-prefix: '.'\r\n", new UTF8Encoding(false));
+
+            // allow-list and commands with Floodgate names
+            Check(command(true, "Alex") == "whitelist add Alex" && command(false, "Alex") == "whitelist remove Alex", "allow-list command for a Java player: whitelist add/remove", null);
+            Check(command(true, ".Steve") == "fwhitelist add Steve" && command(false, ".Steve") == "fwhitelist remove Steve", "allow-list command for an unknown Bedrock player: fwhitelist with the gamertag (no prefix)", null);
+            File.WriteAllText(Path.Combine(javaRoot, "usercache.json"), "[{\"name\":\".Steve\",\"uuid\":\"00000000-0000-0000-0009-01F64F65C7C3\",\"expiresOn\":\"2027-01-01 00:00:00 +0000\"}]", new UTF8Encoding(false));
+            Equal(command(true, ".steve"), "fwhitelist add 00000000-0000-0000-0009-01f64f65c7c3", "allow-list command for a known Bedrock player: fwhitelist with the Floodgate UUID", null);
+            y = J(Post("/api/allowlist/add", "{\"name\":\".Steve\"}"));
+            var wl = Path.Combine(javaRoot, "whitelist.json");
+            var text = File.Exists(wl) ? File.ReadAllText(wl) : "";
+            Check((bool)D(y, "done") && text.Contains("\"uuid\":\"00000000-0000-0000-0009-01f64f65c7c3\"") && text.Contains("\"name\":\".Steve\""), "stopped server: a known Bedrock player is written to whitelist.json with the Floodgate UUID", new object[] { y, text });
+            y = J(Post("/api/allowlist/add", "{\"name\":\".Unknown\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("Start the server"), "stopped server: an unseen Bedrock player needs the running server", y);
+            y = J(Post("/api/allowlist/add", "{\"name\":\"*Steve\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("prefix"), "a name with another prefix is refused; the message names the Floodgate prefix", y);
+
+            // player history: the Bedrock flag
+            Directory.CreateDirectory(state);
+            File.WriteAllText(Path.Combine(state, "players.json"), "[{\"Name\":\".Steve\",\"Uuid\":\"00000000-0000-0000-0009-01f64f65c7c3\",\"LastJoin\":\"2026-12-02T10:00:00\",\"SessionCount\":1},{\"Name\":\"Alex\",\"Uuid\":\"aaaaaaaa-1111-2222-3333-444444444444\",\"LastJoin\":\"2026-12-01T09:00:00\"}]", new UTF8Encoding(false));
+            var players = ((object[])D(J(Get("/api/players")), "players")).Cast<Dictionary<string, object>>().ToList();
+            var bs = players.FirstOrDefault(x => (string)x["name"] == ".Steve");
+            var ja = players.FirstOrDefault(x => (string)x["name"] == "Alex");
+            Check(bs != null && ja != null && (bool)bs["bedrock"] && !(bool)ja["bedrock"], "player history: Bedrock flag for the Floodgate player only", players);
+
+            // firewall: with Geyser on the 2 Java rules are not enough (the cached result is stale when the setting changes)
+            fakeRuleOutput = JavaRulesOkOutput;
+            P.GetField("javaRulesCheckedAt", SF).SetValue(null, DateTime.MinValue);
+            object rulesOk = null;
+            for (int i = 0; i < 50 && !(rulesOk is bool); i++)
+            {
+                rulesOk = D(J(Get("/api/status")), "editions", "java", "rulesOk");
+                if (!(rulesOk is bool)) Thread.Sleep(100);
+            }
+            Equal(rulesOk, false, "status: rulesOk false with Geyser on while only the 2 Java rules exist", null);
+            lock (elevatedScripts) elevatedScripts.Clear();
+            P.GetField("elevatedRunner", SF).SetValue(null, new Func<string, string, string>((sc, cancelled) => { lock (elevatedScripts) elevatedScripts.Add(sc); fakeRuleOutput = geyserRulesOk; return null; }));
+            y = J(Post("/api/java/firewall", "{}"));
+            Check((bool)D(y, "done") && elevatedScripts.Count == 1 && elevatedScripts[0].Contains("Bedrock players via Geyser (UDP 19132)") && elevatedScripts[0].Contains("Java Server - local network (TCP 25565)"),
+                "one prompt adds the Java and the Geyser rules", y);
+            Equal(D(J(Get("/api/status")), "editions", "java", "rulesOk"), true, "status: rulesOk true with the 4 rules", null);
+
+            // turning off: moved to plugins-disabled (not deleted); an older turned-off copy goes to update\old-geyser
+            Directory.CreateDirectory(disabled);
+            File.WriteAllBytes(Path.Combine(disabled, "Geyser-Spigot.jar"), new byte[] { 9 });
+            y = J(Post("/api/java/geyser", "{\"on\":false}"));
+            Check((bool)D(y, "done") && ((string)D(y, "message")).Contains("plugins-disabled") && !File.Exists(Path.Combine(plugins, "Geyser-Spigot.jar")) && !File.Exists(Path.Combine(plugins, "floodgate-spigot.jar"))
+                && File.ReadAllBytes(Path.Combine(disabled, "Geyser-Spigot.jar")).Length == 5 && File.ReadAllBytes(Path.Combine(disabled, "floodgate-spigot.jar")).Length == 5
+                && File.ReadAllBytes(Path.Combine(javaRoot, "update", "old-geyser", "Geyser-Spigot.jar"))[0] == 9 && Directory.Exists(Path.Combine(plugins, "floodgate")), "off: both plugins moved to java\\plugins-disabled, the older copy kept in update\\old-geyser, their settings stay", y);
+            Check(ReadSettings().Contains("\"JavaGeyserEnabled\":false"), "off: JavaGeyserEnabled false", ReadSettings());
+            s = J(Get("/api/status"));
+            Check((bool?)D(s, "editions", "java", "geyser", "enabled") == false && (bool?)D(s, "editions", "java", "geyser", "disabledCopies") == true && D(s, "editions", "java", "geyser", "prefix") == null, "status: off, the turned-off copies are known", s);
+            y = J(Post("/api/allowlist/add", "{\"name\":\".Steve\"}"));
+            Check(!(bool)D(y, "done"), "Geyser off: Floodgate names are refused again", y);
+            Equal(command(true, ".Steve"), "whitelist add .Steve", "Geyser off: no fwhitelist", null);
+            y = J(Post("/api/java/geyser", "{\"on\":false}"));
+            Check((bool)D(y, "done") && ((string)D(y, "message")).Contains("are off"), "off again: nothing to move", y);
+        }
+        finally
+        {
+            starterField.SetValue(null, oldStarter);
+            waitField.SetValue(null, oldWait);
+            InstallFakeFirewall();
+            fakeRuleOutput = "DONE\n";
+            fakeElevatedResult = null;
+            P.GetField("javaRulesCheckedAt", SF).SetValue(null, DateTime.MinValue);
+            P.GetField("javaRulesExist", SF).SetValue(null, null);
+            P.GetField("transferRunning", SF).SetValue(null, null);
+            SetEdition("bedrock");
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
+            try { if (Directory.Exists(state)) Directory.Delete(state, true); } catch { }
+        }
+    }
+
     // ================================================================ second backup folder for the Java server (commit 9)
     static void JavaSecondBackupTests()
     {

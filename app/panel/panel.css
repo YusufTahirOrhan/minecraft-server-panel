@@ -501,6 +501,7 @@ details.operation > summary { font-size: 12.5px; }
 .small-choice { padding: 4px 8px; border-radius: 8px; font-size: 12.5px; max-width: 170px; min-width: 0; }
 select:disabled { opacity: .55; }
 .label.operator { background: var(--info-light); border-color: transparent; color: var(--info); }
+.label.bedrock { background: var(--accent-light); border-color: transparent; color: var(--accent); }
 
 /* Management (collapsible subsection of the server settings card); the summary shows the saved values. */
 details.section { margin-top: 16px; padding-top: 12px; }

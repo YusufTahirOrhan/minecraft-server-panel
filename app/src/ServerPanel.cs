@@ -657,6 +657,33 @@ namespace ServerPanel
             return done && allow && block && count == 2;
         }
 
+        // The Java server's rules (java.exe): the two rules above for TCP 25565, and optionally the two Geyser rules (UDP and TCP 19132, both
+        // Private + LocalSubnet). needGeyser: the Geyser rules must be there (Bedrock players on); otherwise both sets are accepted. Any
+        // other rule for java.exe in the group makes the set incomplete.
+        internal static bool IsJavaRuleOutputOk(string output, bool needGeyser)
+        {
+            if (output == null) return false;
+            bool done = false, allow = false, block = false, udp = false, tcp = false;
+            int count = 0;
+            foreach (var raw in output.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line == "DONE") { done = true; continue; }
+                if (!line.StartsWith("RULE|", StringComparison.Ordinal)) continue;
+                count++;
+                var p = line.Substring("RULE|".Length).Split('|');
+                if (p.Length != 7 || !SameText(p[0], "Inbound") || !SameText(p[2], "True")) continue;
+                bool privateLan = SameText(p[1], "Allow") && p[3] == "2" && SameText(p[6], "LocalSubnet");
+                if (privateLan && SameText(p[4], "TCP") && p[5] == "25565") allow = true;
+                else if (privateLan && SameText(p[4], "UDP") && p[5] == "19132") udp = true;
+                else if (privateLan && SameText(p[4], "TCP") && p[5] == "19132") tcp = true;
+                else if (SameText(p[1], "Block") && p[3] == "5" && SameText(p[4], "Any") && SameText(p[5], "Any") && SameText(p[6], "Any")) block = true;
+            }
+            if (!done || !allow || !block) return false;
+            if (udp && tcp && count == 4) return true;
+            return !needGeyser && !udp && !tcp && count == 2;
+        }
+
         static bool SameText(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 
         // Creates a .lnk shortcut (WScript.Shell COM object; called through reflection since C# 5 has no dynamic).
@@ -970,6 +997,7 @@ namespace ServerPanel
         static bool? javaRulesExist;
         static DateTime javaRulesCheckedAt = DateTime.MinValue;
         static int javaRulesChecking;   // 1 while a background check runs
+        static bool javaRulesGeyser;    // JavaGeyserEnabled when javaRulesExist was checked (a change makes the result stale)
         // Test hooks: run the (read-only) rule check script and return its output; run a script with administrator permission and
         // return an error text or null. Tests replace them; the real ones start PowerShell.
         internal static Func<string, string> ruleCheckRunner = RunRuleCheck;
@@ -2073,6 +2101,7 @@ namespace ServerPanel
                     case "/api/edition": return JsonResponse(SwitchEdition(g));
                     case "/api/java/setup": return JsonResponse(SetupJava(g));
                     case "/api/java/firewall": return JsonResponse(SetupJavaFirewall());
+                    case "/api/java/geyser": return JsonResponse(SetGeyser(g));
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
                     case "/api/gamerules": return JsonResponse(GetGameRules());
@@ -2685,6 +2714,7 @@ namespace ServerPanel
                 if (detail != null)
                 {
                     var operators = OperatorXuids();
+                    var floodgatePrefix = IsJava ? ActiveFloodgatePrefix() : null;
                     foreach (var o in detail)
                     {
                         var playerDetail = o as Dictionary<string, object>;
@@ -2696,6 +2726,7 @@ namespace ServerPanel
                         r["name"] = name;
                         r["login"] = Str(playerDetail, "Joined");
                         r["operator"] = xuid.Length > 0 && operators.Contains(xuid);
+                        r["bedrock"] = IsJava && IsBedrockJavaPlayer(name, xuid, floodgatePrefix);   // a Bedrock player on the Java server (Geyser)
                         Dictionary<string, object> k;
                         if (positions.TryGetValue(name, out k)) r["position"] = k;
                         players.Add(r);
@@ -2829,6 +2860,7 @@ namespace ServerPanel
                     }
             }
             var list = new List<Dictionary<string, object>>();
+            var historyPrefix = IsJava ? ActiveFloodgatePrefix() : null;
             var rootDir = ReadJson(PlayersFile);
             var data = rootDir as object[];
             if (data == null && rootDir is Dictionary<string, object>) data = new object[] { rootDir };
@@ -2854,6 +2886,7 @@ namespace ServerPanel
                     r["totalMinutes"] = Math.Round(minutes, 1);
                     r["session"] = session;
                     r["online"] = online;
+                    r["bedrock"] = IsJava && IsBedrockJavaPlayer(name, xuid, historyPrefix);
                     list.Add(r);
                 }
             var sorted = list.OrderByDescending(x => (bool)x["online"]).ThenByDescending(x => (x["lastJoin"] as string) ?? "").Cast<object>().ToList();
@@ -3102,7 +3135,7 @@ namespace ServerPanel
             }
         }
 
-        static string JavaInvalidName { get { return T("Geçersiz Java oyuncu adı: 1-16 harf, rakam ya da _ olmalı.", "Invalid Java player name: use 1-16 letters, digits or _."); } }
+        static string JavaInvalidName { get { return T("Geçersiz Java oyuncu adı: 1-16 harf, rakam ya da _ olmalı (Bedrock oyuncuları için Floodgate öneki ve adı, örn. .Steve).", "Invalid Java player name: use 1-16 letters, digits or _ (for Bedrock players Floodgate's prefix and the name, e.g. .Steve)."); } }
         static string JavaServerStarting { get { return T("Sunucu açılıyor; hazır olunca yeniden deneyin.", "The server is starting; try again when it is ready."); } }
 
         // Offline-mode UUID: MD5 of "OfflinePlayer:<name>" as a version-3 UUID (the same as java.ps1 Get-OfflinePlayerUuid).
@@ -3121,7 +3154,8 @@ namespace ServerPanel
         // UUID (and the name as the server knows it) of a Java player while the server is stopped; null if unknown.
         static string JavaUuidFor(ref string name)
         {
-            if (!IsJavaOnlineMode()) return OfflinePlayerUuid(name);
+            // Bedrock players (Floodgate) have their own UUIDs (0...0 + XUID), never the offline-mode one.
+            if (!IsJavaOnlineMode() && JavaNamePattern.IsMatch(name)) return OfflinePlayerUuid(name);
             var cache = ReadJson(JavaUserCacheFile) as object[];
             if (cache != null)
                 foreach (var o in cache)
@@ -3139,12 +3173,12 @@ namespace ServerPanel
 
         static Dictionary<string, object> JavaAddToAllowlist(string name)
         {
-            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            if (!IsJavaPlayerName(name)) return Result(false, JavaInvalidName);
             lock (operationLock)
             {
                 if (IsServerReady())
                 {
-                    WriteCommandFile("whitelist add " + name);
+                    WriteCommandFile(JavaAllowlistCommand(true, name));
                     return Result(true, T(name + " izin listesine ekleniyor (sunucu adı doğrular).", name + " is being added to the allowlist (the server checks the name)."));
                 }
                 if (IsHostRunning()) return Result(false, JavaServerStarting);
@@ -3167,12 +3201,12 @@ namespace ServerPanel
 
         static Dictionary<string, object> JavaRemoveFromAllowlist(string name)
         {
-            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            if (!IsJavaPlayerName(name)) return Result(false, JavaInvalidName);
             lock (operationLock)
             {
                 if (IsServerReady())
                 {
-                    WriteCommandFile("whitelist remove " + name);
+                    WriteCommandFile(JavaAllowlistCommand(false, name));
                     return Result(true, T(name + " izin listesinden çıkarılıyor.", name + " is being removed from the allowlist."));
                 }
                 if (IsHostRunning()) return Result(false, JavaServerStarting);
@@ -3216,14 +3250,14 @@ namespace ServerPanel
                     {
                         var name = (Str(o as Dictionary<string, object>, "Name") ?? "").Trim();
                         var uuid = (Str(o as Dictionary<string, object>, "Uuid") ?? "").Trim().ToLowerInvariant();
-                        if (!JavaNamePattern.IsMatch(name) || IsListed(list, name, uuid)) continue;
+                        if (!IsJavaPlayerName(name) || IsListed(list, name, uuid)) continue;
                         added.Add(name);
                     }
                 if (list.Count == 0 && added.Count == 0) return Result(false, T("Önce listeye en az bir oyuncu ekleyin; yoksa kimse giremez.", "Add at least one player to the list first; otherwise nobody can join."));
                 if (ReadProperty("white-list") != "true") changes["white-list"] = "true";
                 if (ReadProperty("enforce-whitelist") != "true") changes["enforce-whitelist"] = "true";
                 if (changes.Count > 0) WriteProperties(changes);
-                if (ready) WriteCommandFile(string.Join("\n", added.Select(x => "whitelist add " + x).Concat(new[] { "whitelist on" })));
+                if (ready) WriteCommandFile(string.Join("\n", added.Select(x => JavaAllowlistCommand(true, x)).Concat(new[] { "whitelist on" })));
                 var message = T("İzin listesi açıldı; artık yalnızca listedeki oyuncular girebilir.", "The allowlist is on; only players on the list can join now.");
                 if (added.Count > 0)
                     message += T(" Şu an bağlı oldukları için listeye eklenenler: ", " Added to the list because they are online right now: ") + string.Join(", ", added) + ".";
@@ -3234,7 +3268,7 @@ namespace ServerPanel
         // Operator status for an online Java player (op/deop; the server records it in ops.json).
         static Dictionary<string, object> JavaSetOperator(string name, bool isOperator)
         {
-            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            if (!IsJavaPlayerName(name)) return Result(false, JavaInvalidName);
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             string connectedName = null;
             var detail = ArrayOf(ReadStatus(), "PlayerDetails");
@@ -3244,7 +3278,7 @@ namespace ServerPanel
                     var a = Str(o as Dictionary<string, object>, "Name");
                     if (a != null && string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) { connectedName = a; break; }
                 }
-            if (connectedName == null || !JavaNamePattern.IsMatch(connectedName))
+            if (connectedName == null || !IsJavaPlayerName(connectedName))
                 return Result(false, T(name + " şu an sunucuda değil. Yetki yalnızca bağlı oyunculara verilebilir ya da alınabilir.",
                     name + " is not on the server right now. Operator status can only be given to or taken from players who are online."));
             WriteCommandFile((isOperator ? "op " : "deop ") + connectedName);
@@ -3349,7 +3383,7 @@ namespace ServerPanel
         static Dictionary<string, object> JavaKickPlayer(string name)
         {
             name = (name ?? "").Trim();
-            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            if (!IsJavaPlayerName(name)) return Result(false, JavaInvalidName);
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             WriteCommandFile("kick " + name);
             return Result(true, T(name + " sunucudan çıkarıldı. İsterse yeniden girebilir.", name + " was kicked from the server. They can rejoin if they want."));
@@ -3435,6 +3469,10 @@ namespace ServerPanel
                 if (transferRunning != null) return Result(false, TransferBusy);
                 if (OrphanedServerCount() > 0)
                     return Result(false, T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + StopShortcutName);
+                // Only one edition runs at a time: both can use port 19132 (Bedrock, and the Java server with Geyser).
+                if (CountServerProcesses(IsJava ? Path.Combine(BedrockRoot, "bedrock_server.exe") : JavaExe) > 0)
+                    return Result(false, T("Diğer sürüm türünün sunucusu yönetim süreci olmadan çalışıyor. Bilgisayarı yeniden başlatın ya da Görev Yöneticisi'nden kapatın.",
+                        "The other edition's server is running without the server manager. Restart the computer or end it in Task Manager."));
                 if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince başlatabilirsiniz.", "An update is running; you can start the server when it finishes."));
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince başlatabilirsiniz.", "A backup is being restored; you can start the server when it finishes."));
                 if (IsJava && !IsJavaInstalled()) return Result(false, T("Java sunucusu kurulu değil; önce Java kartından kurun.", "The Java server is not installed; install it in the Java card first."));
@@ -5019,7 +5057,7 @@ namespace ServerPanel
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
-            "World3DPackPath", "ServerEdition", "JavaMemoryMB"
+            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled"
         };
         // Java server memory in MB (JavaMemoryMB; the same list as common.ps1 $JavaMemoryOptions); 4096 if missing or invalid.
         internal static readonly int[] JavaMemoryOptions = { 2048, 3072, 4096, 6144, 8192 };
@@ -5143,6 +5181,7 @@ namespace ServerPanel
             j["runtimeName"] = Str(info, "Runtime");
             // Firewall rules for java.exe (null: not known yet or not installed; checked in the background).
             j["rulesOk"] = runtime ? JavaRulesState() : null;
+            j["geyser"] = GetGeyserInfo();
             var r = new Dictionary<string, object>();
             r["bedrock"] = b;
             r["java"] = j;
@@ -5206,6 +5245,159 @@ namespace ServerPanel
                 if (!javaUpdateStarter(" -FirstInstall")) return Result(false, T("Java kurulumu başlatılamadı.", "The Java installation could not be started."));
                 WaitForUpdateStart();
                 return Result(true, T("Java sunucusu kuruluyor (yaklaşık 100 MB indirilir).", "Installing the Java server (about 100 MB is downloaded)."));
+            }
+        }
+
+        // ---------------------------------------------------------------- Java: Bedrock players through Geyser + Floodgate
+        // Turned on with POST /api/java/geyser { on: true } (local only, server stopped): java-update.ps1 -Geyser downloads and checks
+        // the plugins and sets JavaGeyserEnabled. Turned off: both plugin files are moved to java\plugins-disabled (nothing is deleted).
+        // Floodgate gives Bedrock players Java names with its prefix ("." by default: ".Steve"); the panel accepts such names only
+        // while Geyser is on (the same rules as java.ps1).
+        internal static readonly string[] GeyserPluginFiles = { "Geyser-Spigot.jar", "floodgate-spigot.jar" };
+        internal const int GeyserPort = 19132;
+        const string FloodgateDefaultPrefix = ".";
+        static readonly Regex FloodgatePrefixPattern = new Regex(@"^[!#$%&*+.=?^~-]{1,4}\z", RegexOptions.CultureInvariant);
+        static readonly Regex FloodgateLine = new Regex(@"^username-prefix:\s*(.*?)\s*\z", RegexOptions.CultureInvariant);
+        static string JavaPluginsDir { get { return Path.Combine(JavaRoot, "plugins"); } }
+        static string JavaPluginsDisabledDir { get { return Path.Combine(JavaRoot, "plugins-disabled"); } }
+
+        static bool IsGeyserEnabled() { return (bool)ReadManagementSettings()["JavaGeyserEnabled"]; }
+        static bool IsGeyserInstalled() { return GeyserPluginFiles.All(f => File.Exists(Path.Combine(JavaPluginsDir, f))); }
+
+        // Floodgate's username prefix (java\plugins\floodgate\config.yml): "." if the file or the line is missing; null if it is set to
+        // something the panel does not accept (no letters, digits, _, spaces or quotes; 1-4 characters).
+        internal static string ReadFloodgatePrefix()
+        {
+            var text = ReadText(Path.Combine(Path.Combine(JavaPluginsDir, "floodgate"), "config.yml"));
+            if (text == null) return FloodgateDefaultPrefix;
+            foreach (var raw in text.Split('\n'))
+            {
+                var m = FloodgateLine.Match(raw.TrimEnd('\r'));
+                if (!m.Success) continue;
+                var v = m.Groups[1].Value;
+                if (v.Length >= 2 && ((v[0] == '"' && v[v.Length - 1] == '"') || (v[0] == '\'' && v[v.Length - 1] == '\''))) v = v.Substring(1, v.Length - 2);
+                return FloodgatePrefixPattern.IsMatch(v) ? v : null;
+            }
+            return FloodgateDefaultPrefix;
+        }
+
+        // The prefix while Geyser is on; null otherwise (then no Floodgate names are accepted).
+        static string ActiveFloodgatePrefix() { return IsGeyserEnabled() ? ReadFloodgatePrefix() : null; }
+
+        // A Floodgate name: the prefix + 1..(16 - prefix length) letters, digits or _.
+        internal static bool IsFloodgateName(string name, string prefix)
+        {
+            if (name == null || string.IsNullOrEmpty(prefix) || !name.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var rest = name.Substring(prefix.Length);
+            return rest.Length >= 1 && rest.Length <= 16 - prefix.Length && rest.All(c => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
+        }
+
+        // A name the panel puts into Java commands: a Java name, or while Geyser is on a Floodgate name.
+        static bool IsJavaPlayerName(string name)
+        {
+            if (name == null) return false;
+            return JavaNamePattern.IsMatch(name) || IsFloodgateName(name, ActiveFloodgatePrefix());
+        }
+
+        // A Bedrock player on the Java server: a Floodgate UUID (0...0 + XUID) or a Floodgate name.
+        internal static bool IsBedrockJavaPlayer(string name, string uuid, string prefix)
+        {
+            return (uuid != null && uuid.StartsWith("00000000-0000-0000-", StringComparison.OrdinalIgnoreCase) && uuid.Length == 36) || IsFloodgateName(name, prefix);
+        }
+
+        // Allow-list command for a running Java server: Java players with whitelist add/remove (the server looks the name up); Bedrock
+        // players with Floodgate's fwhitelist (by UUID if the panel knows it, otherwise by the gamertag without the prefix).
+        static string JavaAllowlistCommand(bool add, string name)
+        {
+            var prefix = ActiveFloodgatePrefix();
+            if (!IsFloodgateName(name, prefix)) return (add ? "whitelist add " : "whitelist remove ") + name;
+            var known = name;
+            string uuid = null;
+            try { uuid = JavaUuidFor(ref known); } catch { }
+            return (add ? "fwhitelist add " : "fwhitelist remove ") + (uuid ?? name.Substring(prefix.Length));
+        }
+
+        // java\geyser.json (java-update.ps1 -Geyser): "Geyser 2.12.1 #1325" or null.
+        static string GeyserVersionText(Dictionary<string, object> info, string key)
+        {
+            var d = info == null ? null : ValueOf(info, key) as Dictionary<string, object>;
+            var v = Str(d, "Version");
+            if (v == null || !Regex.IsMatch(v, @"^[0-9A-Za-z.+-]{1,32}\z", RegexOptions.CultureInvariant)) return null;
+            int? b = ToIntOrNull(ValueOf(d, "Build"));
+            return key + " " + v + (b.HasValue && b.Value > 0 ? " #" + b.Value : "");
+        }
+
+        // GET /api/status editions.java.geyser.
+        static Dictionary<string, object> GetGeyserInfo()
+        {
+            var r = new Dictionary<string, object>();
+            bool enabled = IsGeyserEnabled();
+            r["enabled"] = enabled;
+            r["installed"] = IsGeyserInstalled();
+            r["disabledCopies"] = GeyserPluginFiles.All(f => File.Exists(Path.Combine(JavaPluginsDisabledDir, f)));
+            r["prefix"] = enabled ? ReadFloodgatePrefix() : null;
+            var info = ReadJson(Path.Combine(JavaRoot, "geyser.json")) as Dictionary<string, object>;
+            var parts = new[] { GeyserVersionText(info, "Geyser"), GeyserVersionText(info, "Floodgate") }.Where(x => x != null).ToArray();
+            r["version"] = parts.Length > 0 ? string.Join(", ", parts) : null;
+            r["port"] = GeyserPort;
+            return r;
+        }
+
+        // POST /api/java/geyser { on } (local only; the Java server must be installed and stopped).
+        static Dictionary<string, object> SetGeyser(Dictionary<string, object> g)
+        {
+            var raw = ValueOf(g, "on");
+            bool? on = raw is bool ? (bool?)(bool)raw : null;   // strictly true/false
+            if (!on.HasValue) return Result(false, InvalidRequest);
+            lock (operationLock)
+            {
+                if (!IsJava) return Result(false, T("Önce üstten Java sunucusuna geçin.", "Switch to the Java server at the top first."));
+                if (!IsJavaInstalled()) return Result(false, T("Java sunucusu kurulu değil; önce kurun.", "The Java server is not installed; install it first."));
+                if (IsUpdateRunning()) return Result(false, T("Kurulum ya da güncelleme sürüyor; bitince yeniden deneyin.", "An installation or update is running; try again when it finishes."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince yeniden deneyin.", "A backup is being restored; try again when it finishes."));
+                if (transferRunning != null) return Result(false, TransferBusy);
+                if (!IsServerOff()) return Result(false, T("Bedrock oyuncularını açıp kapatmak için önce sunucuyu kapatın.", "Stop the server before turning Bedrock players on or off."));
+                if (on.Value)
+                {
+                    if (!javaUpdateStarter(" -Geyser")) return Result(false, T("Geyser kurulumu başlatılamadı.", "The Geyser installation could not be started."));
+                    WaitForUpdateStart();
+                    return Result(true, T("Geyser ve Floodgate hazırlanıyor (GeyserMC'den indirilip doğrulanır).", "Preparing Geyser and Floodgate (downloaded from GeyserMC and checked)."));
+                }
+                int moved = 0;
+                try
+                {
+                foreach (var f in GeyserPluginFiles)
+                {
+                    var active = Path.Combine(JavaPluginsDir, f);
+                    if (!File.Exists(active)) continue;
+                    Directory.CreateDirectory(JavaPluginsDisabledDir);
+                    var target = Path.Combine(JavaPluginsDisabledDir, f);
+                    if (File.Exists(target))
+                    {
+                        // An older turned-off copy: kept as the old copy (java\update\old-geyser), like an update does.
+                        var oldDir = Path.Combine(Path.Combine(JavaRoot, "update"), "old-geyser");
+                        Directory.CreateDirectory(oldDir);
+                        var old = Path.Combine(oldDir, f);
+                        if (File.Exists(old)) File.Delete(old);
+                        File.Move(target, old);
+                    }
+                    File.Move(active, target);
+                    moved++;
+                }
+                }
+                catch (Exception e)
+                {
+                    LogError("Geyser could not be turned off: " + e.Message);
+                    return Result(false, T("Eklentiler taşınamadı: ", "The plugins could not be moved: ") + e.Message);
+                }
+                lock (managementSettingsLock)
+                {
+                    var a = ReadManagementSettingsForUpdate();
+                    if ((bool)a["JavaGeyserEnabled"]) { a["JavaGeyserEnabled"] = false; WriteManagementSettings(a); }
+                }
+                return Result(true, moved > 0
+                    ? T("Bedrock oyuncuları kapatıldı: Geyser ve Floodgate java\\plugins-disabled klasörüne taşındı (silinmedi).", "Bedrock players are off: Geyser and Floodgate were moved to java\\plugins-disabled (not deleted).")
+                    : T("Bedrock oyuncuları kapalı.", "Bedrock players are off."));
             }
         }
 
@@ -5431,6 +5623,9 @@ namespace ServerPanel
             a["ServerEdition"] = NormalizeEdition(ValueOf(raw, "ServerEdition"));
             int? memory = JavaMemoryOrNull(ValueOf(raw, "JavaMemoryMB"));
             a["JavaMemoryMB"] = memory.HasValue ? memory.Value : DefaultJavaMemory;
+            // Bedrock players on the Java server (Geyser + Floodgate): off if missing or invalid; changed only through /api/java/geyser.
+            o = ValueOf(raw, "JavaGeyserEnabled");
+            a["JavaGeyserEnabled"] = o is bool && (bool)o;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -5471,6 +5666,7 @@ namespace ServerPanel
             d["world3dPackPath"] = a["World3DPackPath"];
             d["serverEdition"] = a["ServerEdition"];
             d["javaMemoryMB"] = a["JavaMemoryMB"];
+            d["javaGeyserEnabled"] = a["JavaGeyserEnabled"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6491,7 +6687,21 @@ namespace ServerPanel
                 PsQuote("Java Server - blocked on public and domain networks"), JavaPort);
         }
 
-        static bool CheckJavaRules() { return Access.IsRuleOutputOk(ruleCheckRunner(RuleCheckScript(JavaExe)), JavaPort); }
+        // The script the panel runs (one UAC prompt): the two Java rules above plus, for Bedrock players through Geyser, UDP and TCP 19132
+        // (Geyser's NetherNet uses the port over both) on Private networks from the local subnet (the same names as setup.ps1 $GeyserRules).
+        // java.exe stays blocked on Domain and Public networks by the block rule.
+        static string JavaFirewallScript()
+        {
+            const string end = "} catch { $code = 1 }\n";
+            var script = JavaRuleCreateScript();
+            var extra = "";
+            foreach (var protocol in new[] { "UDP", "TCP" })
+                extra += "  New-NetFirewallRule -DisplayName " + PsQuote("Java Server - Bedrock players via Geyser (" + protocol + " " + GeyserPort + ")") + " -Group $group -Description $description"
+                    + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol " + protocol + " -LocalPort " + GeyserPort + " -RemoteAddress LocalSubnet | Out-Null\n";
+            int at = script.IndexOf(end, StringComparison.Ordinal);
+            return script.Substring(0, at) + extra + script.Substring(at);
+        }
+
 
         // For /api/status: the last known state of the Java rules (null: not known yet). A stale result (10 minutes) is refreshed in the
         // background, so the status answer never waits for PowerShell.
@@ -6499,7 +6709,7 @@ namespace ServerPanel
         {
             lock (javaFirewallLock)
             {
-                if (DateTime.UtcNow - javaRulesCheckedAt < TimeSpan.FromMinutes(10)) return javaRulesExist;
+                if (DateTime.UtcNow - javaRulesCheckedAt < TimeSpan.FromMinutes(10) && javaRulesGeyser == IsGeyserEnabled()) return javaRulesExist;
             }
             if (Interlocked.CompareExchange(ref javaRulesChecking, 1, 0) == 0)
                 ThreadPool.QueueUserWorkItem(_ =>
@@ -6511,11 +6721,14 @@ namespace ServerPanel
             lock (javaFirewallLock) return javaRulesExist;
         }
 
+        // With Geyser on, the Geyser rules are needed too; without it the two Java rules are enough (both sets count as complete).
         static bool RefreshJavaRules()
         {
-            bool ok = CheckJavaRules();
+            bool geyser = IsGeyserEnabled();
+            bool ok = Access.IsJavaRuleOutputOk(ruleCheckRunner(RuleCheckScript(JavaExe)), geyser);
             lock (javaFirewallLock)
             {
+                javaRulesGeyser = geyser;
                 javaRulesExist = ok;
                 javaRulesCheckedAt = DateTime.UtcNow;
             }
@@ -6529,7 +6742,7 @@ namespace ServerPanel
             lock (javaFirewallSetupLock)
             {
                 if (RefreshJavaRules()) return Result(true, T("Java sunucusunun güvenlik duvarı kuralları zaten var.", "The Java server's firewall rules are already in place."));
-                var error = elevatedRunner(JavaRuleCreateScript(), T("Bilgisayardaki izin penceresine 'Evet' demeden güvenlik duvarı kuralları eklenemez.", "The firewall rules can't be added unless you answer 'Yes' in the permission prompt on the computer."));
+                var error = elevatedRunner(JavaFirewallScript(), T("Bilgisayardaki izin penceresine 'Evet' demeden güvenlik duvarı kuralları eklenemez.", "The firewall rules can't be added unless you answer 'Yes' in the permission prompt on the computer."));
                 if (error != null) return Result(false, error);
                 if (!RefreshJavaRules())
                     return Result(false, T("Güvenlik duvarı kuralları eklenemedi ya da doğrulanamadı.", "The firewall rules could not be added or verified."));

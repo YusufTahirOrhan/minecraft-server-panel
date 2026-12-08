@@ -115,6 +115,16 @@ $JavaRules = @(
      Ports = @('Any'); Profile = 'Domain,Public'; ProfileMask = 5; Remote = 'Any' }
 )
 
+# Also for java.exe: Bedrock players through Geyser (the panel's "Bedrock players" option). Geyser listens on 19132 over UDP (RakNet,
+# NetherNet) and TCP (NetherNet signalling). Set up together with $JavaRules (one prompt); the Java block rule above already covers
+# public and domain networks. Names and format match the panel (ServerPanel.cs JavaFirewallScript).
+$GeyserRules = @(
+  @{ Name = 'Java Server - Bedrock players via Geyser (UDP 19132)'; Action = 'Allow'; Protocol = 'UDP'
+     Ports = @('19132'); Profile = 'Private'; ProfileMask = 2; Remote = 'LocalSubnet' },
+  @{ Name = 'Java Server - Bedrock players via Geyser (TCP 19132)'; Action = 'Allow'; Protocol = 'TCP'
+     Ports = @('19132'); Profile = 'Private'; ProfileMask = 2; Remote = 'LocalSubnet' }
+)
+
 $script:warnings = New-Object System.Collections.Generic.List[string]
 $script:serverRulesOk = $false   # set by Invoke-FirewallStep
 $script:panelLanguage = $null             # set by Invoke-SettingsStep: the panel language ('tr' / 'en'); $null if unknown
@@ -901,7 +911,7 @@ function Invoke-FirewallStep([string]$target) {
   # The Java server only if it was installed from the panel (still the same single prompt).
   $javaExe = Join-PathString $target 'java\runtime\bin\java.exe'
   if ([IO.File]::Exists($javaExe)) {
-    $targets += @{ Type = 'java'; Program = $javaExe; Rules = $JavaRules
+    $targets += @{ Type = 'java'; Program = $javaExe; Rules = ($JavaRules + $GeyserRules)
        Description = (Get-SetupText 'Minecraft Java sunucusu' 'Minecraft Java server')
        Name = (Get-SetupText 'Java sunucusu' 'Java server')
        NeedText = (Get-SetupText 'Java Edition oyuncularının sunucuya bağlanabilmesi için güvenlik duvarına kural eklenmesi gerekiyor.' 'Firewall rules are needed so that Java Edition players can connect to the server.')

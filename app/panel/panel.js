@@ -132,6 +132,8 @@
       'player.heal': 'İyileştir ve doyur',
       'player.operatorBadge': 'yönetici',
       'player.operatorBadgeTitle': 'Bu oyuncu yönetici (operator)',
+      'player.bedrockBadge': 'Bedrock',
+      'player.bedrockBadgeTitle': 'Telefon, tablet ya da konsoldan (Bedrock Edition) Geyser ile giriyor',
       'player.remove': 'Çıkar',
       'player.removeTitle': '{name} adlı oyuncuyu sunucudan çıkar',
       'player.targetLabel': '{name} kimin yanına ışınlansın',
@@ -647,6 +649,25 @@
       'javaSetup.installing': 'Kuruluyor…',
       'javaSetup.computerOnly': 'Kurulum yalnızca bilgisayardaki panelden yapılabilir.',
       'javaSetup.progress': 'Java sunucusunun kurulma ilerlemesi',
+      'geyser.title': 'Bedrock oyuncuları (Geyser)',
+      'geyser.key': 'Telefon, tablet ve konsoldan (Bedrock Edition) girilebilsin',
+      'geyser.note': 'Açılınca Geyser ve Floodgate eklentileri GeyserMC\'nin resmî sitesinden indirilir, özetleri doğrulanır ve Java sunucusuna kurulur. Bedrock oyuncuları Xbox hesaplarıyla girer; adlarının başına Floodgate öneki (varsayılan ".") eklenir. Kapatınca eklentiler silinmez, java\\plugins-disabled klasörüne taşınır. Yalnızca sunucu kapalıyken değiştirilebilir.',
+      'geyser.update': 'Geyser\'i güncelle',
+      'geyser.computerOnly': 'Açıp kapatmak yalnızca bilgisayardaki panelden yapılabilir.',
+      'geyser.progress': 'Geyser kurulma ilerlemesi',
+      'geyser.on': 'Açık',
+      'geyser.off': 'Kapalı',
+      'geyser.missing': 'Açık, ama eklentiler java\\plugins klasöründe yok: yeniden kurmak için kapatıp açın.',
+      'geyser.badPrefix': 'Floodgate ayarındaki ad öneki kullanılamıyor (plugins\\floodgate\\config.yml): Bedrock oyuncuları listelerde tanınmaz.',
+      'geyser.stopFirst': 'Değiştirmek için önce sunucuyu kapatın.',
+      'geyser.installing': 'Geyser kuruluyor…',
+      'geyser.failed': 'Geyser kurulamadı: {message}',
+      'geyser.interrupted': 'Geyser kurulumu yarıda kesildi. Yeniden açabilirsiniz.',
+      'geyser.turnOffQuestion': 'Bedrock oyuncuları kapatılsın mı?',
+      'geyser.turnOffText': 'Geyser ve Floodgate java\\plugins-disabled klasörüne taşınır (silinmez); yeniden açınca oradan geri alınır.',
+      'geyser.turnOff': 'Kapat',
+      'geyser.join': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Cihaz bu bilgisayarla aynı ağda olmalı.',
+      'geyser.joinNoNetwork': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}.',
       'javaSetup.eulaRequired': "Kurmak için önce Minecraft EULA'yı kabul edin.",
       'javaSetup.stopFirst': 'Kurmak için önce sunucuyu kapatın.',
       'javaSetup.failed': 'Kurulum tamamlanamadı: {message}',
@@ -663,6 +684,8 @@
       'allowlist.offlineMode': 'server.properties dosyasında online-mode kapalı: oyuncu adları Mojang hesabıyla doğrulanmıyor, herkes listedeki bir adla girebilir.',
       'allowlist.inputPlaceholderJava': 'Java kullanıcı adı',
       'allowlist.nameRuleJava': 'Java kullanıcı adı 3–16 karakter olmalı; yalnızca İngilizce harfler, rakamlar ve _ olabilir.',
+      'allowlist.nameRuleGeyser': 'Java kullanıcı adı 3–16 karakter olmalı; yalnızca İngilizce harfler, rakamlar ve _ olabilir. Bedrock oyuncusunu başına {prefix} koyarak yazın (ör. {prefix}Ali).',
+      'allowlist.noteGeyser': 'Bedrock oyuncuları (Geyser): adı Xbox adının başına {prefix} koyarak yazın (ör. {prefix}Ali; boşluklar _ olur). Liste Floodgate ile tutulur; oyuncu daha önce girmemişse sunucu açıkken eklenmelidir.',
       'world.levelType': 'Dünya türü',
       'world.levelTypeNormal': 'Normal',
       'world.levelTypeFlat': 'Düz',
@@ -814,6 +837,8 @@
       'player.heal': 'Heal and feed',
       'player.operatorBadge': 'operator',
       'player.operatorBadgeTitle': 'This player is an operator',
+      'player.bedrockBadge': 'Bedrock',
+      'player.bedrockBadgeTitle': 'Joins from a phone, tablet or console (Bedrock Edition) through Geyser',
       'player.remove': 'Kick',
       'player.removeTitle': 'Kick {name} from the server',
       'player.targetLabel': 'Player to teleport {name} to',
@@ -1332,6 +1357,25 @@
       'javaSetup.installing': 'Installing…',
       'javaSetup.computerOnly': 'The installation can only be started from the panel on the computer.',
       'javaSetup.progress': 'Java server installation progress',
+      'geyser.title': 'Bedrock players (Geyser)',
+      'geyser.key': 'Allow joining from phones, tablets and consoles (Bedrock Edition)',
+      'geyser.note': 'When turned on, the Geyser and Floodgate plugins are downloaded from GeyserMC\'s official site, their checksums are verified and they are installed into the Java server. Bedrock players join with their Xbox account; their names get the Floodgate prefix (default "."). Turning it off does not delete the plugins: they are moved to the java\\plugins-disabled folder. Can only be changed while the server is stopped.',
+      'geyser.update': 'Update Geyser',
+      'geyser.computerOnly': 'It can only be turned on or off from the panel on the computer.',
+      'geyser.progress': 'Geyser installation progress',
+      'geyser.on': 'On',
+      'geyser.off': 'Off',
+      'geyser.missing': 'On, but the plugins are not in the java\\plugins folder: turn it off and on again to reinstall them.',
+      'geyser.badPrefix': 'The name prefix in the Floodgate settings cannot be used (plugins\\floodgate\\config.yml): Bedrock players are not recognised in the lists.',
+      'geyser.stopFirst': 'Stop the server first to change this.',
+      'geyser.installing': 'Installing Geyser…',
+      'geyser.failed': 'Geyser could not be installed: {message}',
+      'geyser.interrupted': 'The Geyser installation was interrupted. You can turn it on again.',
+      'geyser.turnOffQuestion': 'Turn off Bedrock players?',
+      'geyser.turnOffText': 'Geyser and Floodgate are moved to the java\\plugins-disabled folder (not deleted); turning it on again takes them back from there.',
+      'geyser.turnOff': 'Turn off',
+      'geyser.join': 'From a phone, tablet or console: Play > Servers > Add Server; address {ip}, port {port}. The device must be on the same network as this computer.',
+      'geyser.joinNoNetwork': 'From a phone, tablet or console: Play > Servers > Add Server; address: this computer\'s local network address, port {port}.',
       'javaSetup.eulaRequired': 'Accept the Minecraft EULA first to install.',
       'javaSetup.stopFirst': 'Stop the server first to install.',
       'javaSetup.failed': 'The installation could not be completed: {message}',
@@ -1348,6 +1392,8 @@
       'allowlist.offlineMode': 'online-mode is off in server.properties: player names are not verified with a Mojang account, so anyone can join with a name on the list.',
       'allowlist.inputPlaceholderJava': 'Java username',
       'allowlist.nameRuleJava': 'A Java username must be 3 to 16 characters long and can only contain English letters, digits and _.',
+      'allowlist.nameRuleGeyser': 'A Java username must be 3 to 16 characters long and can only contain English letters, digits and _. Write a Bedrock player with {prefix} in front (e.g. {prefix}Alex).',
+      'allowlist.noteGeyser': 'Bedrock players (Geyser): write the Xbox gamertag with {prefix} in front (e.g. {prefix}Alex; spaces become _). Floodgate keeps the list; a player who has not joined before must be added while the server is running.',
       'world.levelType': 'World type',
       'world.levelTypeNormal': 'Normal',
       'world.levelTypeFlat': 'Flat',
@@ -1806,6 +1852,20 @@
   const settingFields = () => (isJava() ? JAVA_SETTING_FIELDS : SETTING_FIELDS);
   // Java usernames: 3-16 English letters, digits and _ (commands take them without quotes).
   const JAVA_NAME = /^[A-Za-z0-9_]{3,16}$/;
+  // Bedrock players on the Java server (Geyser + Floodgate): their names start with the Floodgate prefix (default ".") and are
+  // accepted only while Geyser is on: the prefix + 1..(16 - prefix length) letters, digits or _.
+  const geyserInfo = () => (javaInfo() && javaInfo().geyser) || null;
+  const bedrockPrefix = () => {
+    const g = geyserInfo();
+    return g && g.enabled && typeof g.prefix === 'string' && g.prefix ? g.prefix : null;
+  };
+  const floodgateName = (name) => {
+    const p = bedrockPrefix();
+    if (!p || typeof name !== 'string' || !name.startsWith(p)) return false;
+    const rest = name.slice(p.length);
+    return rest.length >= 1 && rest.length <= 16 - p.length && /^[A-Za-z0-9_]+$/.test(rest);
+  };
+  const javaNameOk = (name) => JAVA_NAME.test(name) || floodgateName(name);
 
   // ------------------------------------------------------------ Status
 
@@ -1991,6 +2051,7 @@
     renderInternet();
     renderEditionSwitch();
     renderJavaSetup();
+    renderGeyser();
   }
 
   function renderBanner() {
@@ -2145,6 +2206,74 @@
       : null);
   }
 
+  // Bedrock players on the Java server (Geyser + Floodgate): shown for an installed Java server. The switch changes it only while
+  // the server is stopped and only on the computer; turning on runs java-update.ps1 -Geyser (its progress is in update.json, Kind geyser).
+  function renderGeyser() {
+    const card = $('cardGeyser');
+    const j = javaInfo();
+    const g = geyserInfo();
+    const show = isJava() && !!j && !!j.installed && !!g;
+    card.classList.toggle('hidden', !show);
+    if (!show) return;
+    const u = state.version && state.version.edition === 'java' && state.version.update && state.version.update.Kind === 'geyser' ? state.version.update : null;
+    const installing = !!(u && u.running) || state.busy.has('geyser');
+    const off = serverOff();
+    const key = $('geyserEnabled');
+    key.checked = state.busy.has('geyser') ? key.checked : !!g.enabled;
+    key.disabled = !state.local || installing || !off || updateRunning();
+    key.title = state.local && !off && !installing ? t('geyser.stopFirst') : '';
+    const status = [g.enabled ? t('geyser.on') : t('geyser.off')];
+    if (g.version) status.push(String(g.version));
+    $('geyserStatus').textContent = ' · ' + status.join(' · ');
+    $('geyserButtons').classList.toggle('hidden', !g.enabled);
+    const update = $('btnGeyserUpdate');
+    update.disabled = installing || !off || updateRunning();
+    update.textContent = installing ? t('geyser.installing') : t('geyser.update');
+    const progress = $('geyserProgress');
+    progress.classList.toggle('hidden', !(u && u.running));
+    if (u && u.running) {
+      const percent = u.Percent == null ? null : Math.max(0, Math.min(100, Number(u.Percent)));
+      $('geyserStage').textContent = u.Stage || t('geyser.installing');
+      $('geyserPercent').textContent = percent == null ? '' : '%' + Math.round(percent);
+      const bar = $('geyserBar');
+      if (percent == null) bar.removeAttribute('value');
+      else bar.value = percent;
+    }
+    const result = $('geyserResult');
+    const failed = u && !u.running && (u.Status === 'running' || (u.Status === 'error' && near(u.End, 72)));
+    const done = u && !u.running && u.Status === 'done' && near(u.End, 72) && u.Message;
+    result.className = 'message' + (failed ? ' error' : ' done');
+    writeResult(result, u && !u.running && u.Status === 'running' ? t('geyser.interrupted')
+      : failed ? t('geyser.failed', { message: u.Message || t('version.unknownError') })
+      : done ? String(u.Message)
+      : g.enabled && !g.installed ? t('geyser.missing')
+      : g.enabled && !g.prefix ? t('geyser.badPrefix')
+      : null);
+    const ip = connected() ? addressOrder(array(state.status.ip))[0] : null;
+    writeResult($('geyserJoin'), !g.enabled ? null
+      : ip ? t('geyser.join', { ip, port: g.port || 19132 }) : t('geyser.joinNoNetwork', { port: g.port || 19132 }));
+  }
+
+  async function setGeyser(on) {
+    if (state.busy.has('geyser') || !state.local) return;
+    if (!on) {
+      const yes = await ask(t('geyser.turnOffQuestion'), t('geyser.turnOffText'), t('geyser.turnOff'), true);
+      if (!yes) {
+        renderGeyser();
+        return;
+      }
+    }
+    state.busy.add('geyser');
+    renderGeyser();
+    try {
+      await action('/api/java/geyser', { on });
+    } finally {
+      state.busy.delete('geyser');
+      versionTask.now();
+      statusTask.now();
+    }
+  }
+
   // ------------------------------------------------------------ Players
 
   const onlineRows = new Map();
@@ -2154,6 +2283,7 @@
     s.duration = el('span');
     s.position = el('div', { class: 'position' });
     s.badge = el('span', { class: 'label operator hidden', title: t('player.operatorBadgeTitle') }, t('player.operatorBadge'));
+    s.bedrock = el('span', { class: 'label bedrock hidden', title: t('player.bedrockBadgeTitle') }, t('player.bedrockBadge'));
     s.at = el('button', {
       class: 'button secondary small',
       title: t('player.removeTitle', { name }),
@@ -2182,7 +2312,7 @@
     }, t('player.view3d'));
     s.li = el('li', null,
       avatar(name, false),
-      el('div', { class: 'body' }, el('div', { class: 'name' }, name, ' ', s.badge), el('div', { class: 'alt' }, s.duration), el('div', { class: 'position-line' }, s.position, s.view3d),
+      el('div', { class: 'body' }, el('div', { class: 'name' }, name, ' ', s.badge, ' ', s.bedrock), el('div', { class: 'alt' }, s.duration), el('div', { class: 'position-line' }, s.position, s.view3d),
         s.detail),
       s.at);
     return s;
@@ -2241,7 +2371,7 @@
 
   // A player name in a command: quoted for the Bedrock server; the Java server takes usernames without quotes.
   const commandName = (name) => (isJava() ? name : '"' + name + '"');
-  const commandNameOk = (name) => safeName(name) && (!isJava() || JAVA_NAME.test(name));
+  const commandNameOk = (name) => safeName(name) && (!isJava() || javaNameOk(name));
 
   async function teleport(name, target) {
     if (!commandNameOk(name) || !commandNameOk(target)) return;
@@ -2306,6 +2436,7 @@
       writePosition(s.position, o.position);
       s.view3d.classList.toggle('hidden', !(!isJava() && mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
       showPermission(s, o);
+      s.bedrock.classList.toggle('hidden', !(isJava() && o.bedrock));
       s.at.disabled = d.status !== 'running';
       s.operation.disabled = d.status !== 'running';
       updateTargets(s, o.name, list.map((x) => x.name));
@@ -2336,7 +2467,7 @@
     const lines = array(state.history)
       .filter((o) => o && o.name && !o.online && !online.has(o.name))
       .sort((a, b) => String(b.lastLeave || b.lastJoin || '').localeCompare(String(a.lastLeave || a.lastJoin || '')))
-      .map((o) => ({ name: o.name, last: relative(o.lastLeave || o.lastJoin), total: duration(o.totalMinutes), session: Number(o.session) || 0 }));
+      .map((o) => ({ name: o.name, bedrock: isJava() && !!o.bedrock, last: relative(o.lastLeave || o.lastJoin), total: duration(o.totalMinutes), session: Number(o.session) || 0 }));
     const signature = JSON.stringify([lines, state.history.length]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
@@ -2344,7 +2475,9 @@
     for (const o of lines) {
       ul.append(el('li', null,
         avatar(o.name, true),
-        el('div', { class: 'body' }, el('div', { class: 'name' }, o.name), el('div', { class: 'alt' }, t('player.lastSeen', { time: o.last }))),
+        el('div', { class: 'body' }, el('div', { class: 'name' }, o.name,
+          o.bedrock ? [' ', el('span', { class: 'label bedrock', title: t('player.bedrockBadgeTitle') }, t('player.bedrockBadge'))] : null),
+          el('div', { class: 'alt' }, t('player.lastSeen', { time: o.last }))),
         el('div', { class: 'stat' }, t('player.total'), el('b', null, o.total), el('br'), t('player.timesJoined', { n: o.session }))));
     }
     if (!lines.length) {
@@ -2639,6 +2772,7 @@
     status.classList.toggle('error-text', !!trace && (unreadable || (on && !list.length)));
     $('allowlistCounter').textContent = trace && !unreadable ? t('allowlist.counter', { n: list.length }) : '';
     $('allowlistOnlineMode').classList.toggle('hidden', !(isJava() && trace && trace.onlineMode === false));
+    writeResult($('allowlistGeyser'), isJava() && bedrockPrefix() ? t('allowlist.noteGeyser', { prefix: bedrockPrefix() }) : null);
     renderCondition();   // Allowlist condition on the internet join card
 
     const locked = !d || !trace || busy || unreadable;
@@ -3370,7 +3504,13 @@
     const box = $('sUpdate');
     box.textContent = '';
     if (s.error) box.append(el('p', { class: 'message error' }, s.error));
-    if (writeUpdateState(box, s.update)) return;
+    // A Geyser installation (java-update.ps1 -Geyser) is shown in the Bedrock players card; meanwhile no update can start.
+    if (s.update && s.update.Kind === 'geyser') {
+      if (s.update.running) {
+        box.append(el('p', { class: 'note' }, t('geyser.installing')));
+        return;
+      }
+    } else if (writeUpdateState(box, s.update)) return;
     const busy = state.busy.has('update');
     // As for the Bedrock server, updates are started only from the panel on the server computer.
     const button = (text, upgrade) => (state.local ? el('button', {
@@ -4015,6 +4155,7 @@
     if (document.hidden && state.version && !updateRunning()) return;
     state.version = await apiGet('/api/version');
     renderVersion();
+    renderGeyser();
   }, () => (updateRunning() ? 1500 : 300000));
 
   const backupTask = task(async () => {
@@ -4339,6 +4480,9 @@
   $('btnEditionBedrock').addEventListener('click', () => switchEdition('bedrock'));
   $('btnEditionJava').addEventListener('click', () => switchEdition('java'));
 
+  $('geyserEnabled').addEventListener('change', (e) => setGeyser(e.currentTarget.checked));
+  $('btnGeyserUpdate').addEventListener('click', () => setGeyser(true));
+
   $('formJavaSetup').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.busy.has('javaSetup') || !state.local) return;
@@ -4500,8 +4644,8 @@
     const g = $('inputAllowlist');
     const name = g.value.trim();
     if (!name) return;
-    if (isJava() ? !JAVA_NAME.test(name) : name.length > 32 || !PLAYER_NAME.test(name)) {
-      report(t(isJava() ? 'allowlist.nameRuleJava' : 'allowlist.nameRule'), true);
+    if (isJava() ? !javaNameOk(name) : name.length > 32 || !PLAYER_NAME.test(name)) {
+      report(isJava() && bedrockPrefix() ? t('allowlist.nameRuleGeyser', { prefix: bedrockPrefix() }) : t(isJava() ? 'allowlist.nameRuleJava' : 'allowlist.nameRule'), true);
       return;
     }
     const s = await addAllowlist(name);
