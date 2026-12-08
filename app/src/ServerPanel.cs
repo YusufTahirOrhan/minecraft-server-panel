@@ -2647,7 +2647,7 @@ namespace ServerPanel
             var switchBlock = EditionSwitchBlock();
             s["canSwitch"] = switchBlock == null;
             s["switchBlock"] = switchBlock;
-            s["serverName"] = ReadProperty("server-name");
+            s["serverName"] = IsJava ? PropertiesUnescape(ReadProperty("motd")) : ReadProperty("server-name");
             s["maxPlayers"] = ReadProperty("max-players");
             s["settingsWorld"] = ReadProperty("level-name");
             s["world"] = host && Str(d, "World") != null ? Str(d, "World") : ReadProperty("level-name");
@@ -2662,7 +2662,7 @@ namespace ServerPanel
             s["idleSince"] = host ? Str(d, "IdleSince") : null;
             s["scheduledStop"] = host ? Str(d, "ScheduledStop") : null;   // next scheduled nightly stop (only while the server manager runs)
             s["maintenanceRunning"] = IsMaintenanceRunning();
-            s["allowlistEnabled"] = ReadProperty("allow-list") == "true";
+            s["allowlistEnabled"] = ReadProperty(IsJava ? "white-list" : "allow-list") == "true";
             s["internet"] = GetInternetInfo(mgmtSettings, host, d, host ? null : ReadInternetRecord());
 
             var players = new List<object>();
@@ -3512,7 +3512,7 @@ namespace ServerPanel
                 changes["level-name"] = folder;
                 AddStoredWorldSettings(a, folder, changes);
                 WriteProperties(changes);
-                WriteJson(WorldSettingsFile, a);
+                WriteWorldSettings(a);
                 return Result(true, T("\"" + folder + "\" seçildi. Sunucuyu başlattığınızda bu dünya açılır.",
                     "\"" + folder + "\" selected. This world opens the next time you start the server."));
             }
@@ -3561,7 +3561,7 @@ namespace ServerPanel
                 d["mode"] = mode;
                 d["difficulty"] = difficulty;
                 a[name] = d;
-                WriteJson(WorldSettingsFile, a);
+                WriteWorldSettings(a);
                 return Result(true, T("\"" + name + "\" hazır. Sunucuyu başlattığınızda bu dünya sıfırdan oluşturulur; eski dünyalar silinmez.",
                     "\"" + name + "\" is ready. The world is generated from scratch when you start the server; your other worlds are not deleted."));
             }
@@ -4448,14 +4448,99 @@ namespace ServerPanel
             "view-distance", "tick-distance", "player-idle-timeout", "default-player-permission-level"
         };
         static readonly string[] PermissionLevels = { "visitor", "member", "operator" };
+        // Java server.properties keys the panel edits (pvp only if the file has it). Bedrock-only keys answer "Not available".
+        static readonly string[] JavaPropertyKeys = {
+            "motd", "gamemode", "difficulty", "force-gamemode", "max-players", "view-distance", "simulation-distance",
+            "player-idle-timeout", "spawn-protection", "allow-flight", "pvp"
+        };
+        // world-settings.json (app\java\ for the Java server: the folder is created when needed).
+        static void WriteWorldSettings(object a)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(WorldSettingsFile));
+            WriteJson(WorldSettingsFile, a);
+        }
+
+        static string NotForJava { get { return T("Java sunucusunda yok.", "Not available for the Java server."); } }
+
+        static string ValidateJavaProperty(string k, ref string v)
+        {
+            switch (k)
+            {
+                case "motd":
+                    v = Regex.Replace(v, @"\s+", " ");
+                    if (v.Length > 59) return T("Sunucu açıklaması en fazla 59 karakter olabilir.", "The server description can be at most 59 characters long.");
+                    if (v.Any(ch => char.IsControl(ch) || ch == '\\' || ch == (char)0xA7))
+                        return T("Sunucu açıklamasında özel karakter (\\, renk kodu) kullanılamaz.", "The server description can't contain special characters (\\, colour codes).");
+                    v = PropertiesEscape(v);
+                    return null;
+                case "gamemode": return GameModes.Contains(v) ? null : T("Geçersiz oyun modu.", "Invalid game mode.");
+                case "difficulty": return Difficulties.Contains(v) ? null : T("Geçersiz zorluk.", "Invalid difficulty.");
+                case "pvp":
+                    if (ReadProperty("pvp") == null) return NotForJava;
+                    return v == "true" || v == "false" ? null : InvalidValue;
+                case "force-gamemode":
+                case "allow-flight": return v == "true" || v == "false" ? null : InvalidValue;
+                case "max-players": return CheckIntRange(ref v, 1, 30, T("En fazla oyuncu", "Max players"));
+                case "view-distance": return CheckIntRange(ref v, 3, 32, T("Görüş mesafesi", "View distance"));
+                case "simulation-distance": return CheckIntRange(ref v, 3, 32, T("Simülasyon mesafesi", "Simulation distance"));
+                case "player-idle-timeout": return CheckIntRange(ref v, 0, 1440, T("Boşta kalma süresi", "Idle timeout"));
+                case "spawn-protection": return CheckIntRange(ref v, 0, 64, T("Doğma noktası koruması", "Spawn protection"));
+            }
+            if (PropertyKeys.Contains(k)) return NotForJava;
+            return ReadOnlySetting(k);
+        }
+
+        // Java .properties value: characters outside printable ASCII as \uXXXX (the same as java.ps1 ConvertTo-PropertiesValue).
+        static string PropertiesEscape(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in s)
+            {
+                if (ch < 32 || ch > 126) sb.Append('\\').Append('u').Append(((int)ch).ToString("x4"));
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        // Reads a Java .properties value (\uXXXX, \n, \t, \r, \f; any other escaped character stands for itself).
+        static string PropertiesUnescape(string s)
+        {
+            if (s == null || s.IndexOf('\\') < 0) return s;
+            var sb = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                if (ch != '\\' || i + 1 >= s.Length) { sb.Append(ch); continue; }
+                char n = s[++i];
+                int code;
+                if (n == 'u' && i + 4 < s.Length && int.TryParse(s.Substring(i + 1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out code))
+                {
+                    sb.Append((char)code);
+                    i += 4;
+                }
+                else if (n == 'n') sb.Append('\n');
+                else if (n == 't') sb.Append('\t');
+                else if (n == 'r') sb.Append('\r');
+                else if (n == 'f') sb.Append('\f');
+                else sb.Append(n);
+            }
+            return sb.ToString();
+        }
+
         static readonly object gameRulesLock = new object();
 
         static Dictionary<string, object> GetProperties()
         {
             var d = new Dictionary<string, object>();
-            foreach (var k in PropertyKeys) d[k] = ReadProperty(k);
+            foreach (var k in IsJava ? JavaPropertyKeys : PropertyKeys)
+            {
+                var v = ReadProperty(k);
+                if (IsJava && k == "pvp" && v == null) continue;   // newer Paper versions have no pvp key: not shown
+                d[k] = IsJava && k == "motd" ? PropertiesUnescape(v) : v;
+            }
             var r = new Dictionary<string, object>();
             r["values"] = d;
+            r["edition"] = currentEdition;
             r["running"] = IsServerReady();
             return r;
         }
@@ -4473,6 +4558,7 @@ namespace ServerPanel
         static string ValidateProperty(string k, ref string v)
         {
             v = (v ?? "").Trim();
+            if (IsJava) return ValidateJavaProperty(k, ref v);
             switch (k)
             {
                 case "server-name":
@@ -4519,7 +4605,7 @@ namespace ServerPanel
                 if (worldSetting)
                 {
                     StoreActiveWorldSettings(a);
-                    WriteJson(WorldSettingsFile, a);
+                    WriteWorldSettings(a);
                 }
                 bool running = IsServerReady();
                 var snapshot = new List<string>();
@@ -6573,7 +6659,7 @@ namespace ServerPanel
                 {
                     var settings = ReadWorldSettingsForUpdate();
                     StoreActiveWorldSettings(settings);
-                    WriteJson(WorldSettingsFile, settings);
+                    WriteWorldSettings(settings);
                     if (!string.Equals(selected, previousWorld, StringComparison.OrdinalIgnoreCase)) AddStoredWorldSettings(settings, selected, target);
                 }
                 catch (Exception e) { LogError(e); }

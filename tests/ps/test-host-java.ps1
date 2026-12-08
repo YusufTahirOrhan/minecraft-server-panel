@@ -34,7 +34,10 @@ Write-JavaEula (Join-Path $JavaDir 'eula.txt')
 # Bedrock files that must not change
 [IO.File]::WriteAllBytes((Join-Path $BedrockDir 'bedrock_server.exe'), [byte[]](1))
 [void][IO.Directory]::CreateDirectory((Join-Path $BedrockDir 'worlds\Test'))
-function Get-Listing([string]$d) { (@(Get-ChildItem -LiteralPath $d -Recurse -Force | Sort-Object FullName | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }) -join "`n") }
+# Names of all entries, and for files size + last write time + SHA-256 read from the file itself. Directory timestamps and the
+# size/time copies in the parent directory entry (what Get-ChildItem returns) are left out: NTFS may update those copies
+# later (seen once on a busy run), while any added, removed or changed entry still shows up here.
+function Get-Listing([string]$d) { (@(Get-ChildItem -LiteralPath $d -Recurse -Force | Sort-Object FullName | ForEach-Object { if ($_.PSIsContainer) { $_.FullName + '|dir' } else { $fi = New-Object IO.FileInfo($_.FullName); $_.FullName + '|' + $fi.Length + '|' + [IO.File]::GetLastWriteTimeUtc($_.FullName).Ticks + '|' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash } }) -join "`n") }
 $bedrockBefore = Get-Listing $BedrockDir
 $settingsJson = '{"ServerEdition":"java","JavaMemoryMB":2048,"InternetEnabled":true,"MinimapEnabled":true,"AutoShutdownMinutes":0,"WelcomeEnabled":true,"Language":"en"}'
 [IO.File]::WriteAllText($ManagementSettingsFile, $settingsJson, $utf8n)

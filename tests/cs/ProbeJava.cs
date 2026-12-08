@@ -198,4 +198,57 @@ static partial class ProbeFeatures
             try { File.Delete(Path.Combine(AppDir, "versions-java.json")); } catch { }
         }
     }
+
+    // ================================================================ Java server.properties editor and status (commit 6a)
+    static void JavaPropertiesTests()
+    {
+        Console.WriteLine("--- Java: server.properties");
+        var javaRoot = Path.Combine(RootDir, "java");
+        var props = Path.Combine(javaRoot, "server.properties");
+        string bs = "\\";
+        string cedilla = ((char)0xC7).ToString() + "ok g" + ((char)0xFC).ToString() + "zel";   // "Cok guzel" with C-cedilla and u-umlaut
+        try
+        {
+            Directory.CreateDirectory(javaRoot);
+            File.WriteAllText(props, "#Minecraft server properties\r\nmotd=A " + bs + "u00e7ay\r\nserver-port=25565\r\ngamemode=survival\r\ndifficulty=easy\r\nwhite-list=true\r\nmax-players=10\r\nview-distance=10\r\nsimulation-distance=8\r\nspawn-protection=0\r\nlevel-name=world\r\n", new UTF8Encoding(false));
+            SetEdition("java");
+            var g = J(Get("/api/settings"));
+            Equal(D(g, "edition"), "java", "settings: edition java", g);
+            Equal(D(g, "values", "motd"), "A " + ((char)0xE7) + "ay", "settings: motd unescaped", g);
+            Check(D(g, "values", "server-name") == null && !((Dictionary<string, object>)D(g, "values")).ContainsKey("pvp") && (string)D(g, "values", "simulation-distance") == "8", "settings: Java keys only, no pvp when the file has none", g);
+            var s = J(Get("/api/status"));
+            Check((string)D(s, "serverName") == "A " + ((char)0xE7) + "ay" && (bool)D(s, "allowlistEnabled") && (string)D(s, "port") == "25565" && (string)D(s, "settingsWorld") == "world", "status: motd as the name, white-list as the allowlist, port", s);
+
+            var y = J(Post("/api/settings", "{\"values\":{\"motd\":\"" + cedilla + "\",\"view-distance\":\"12\",\"allow-flight\":true}}"));
+            Check((bool)D(y, "done"), "save motd (non-ASCII), view-distance, allow-flight", y);
+            var text = File.ReadAllText(props);
+            Check(text.Contains("motd=" + bs + "u00c7ok g" + bs + "u00fczel\r\n") && text.Contains("view-distance=12\r\n") && text.Contains("allow-flight=true\r\n") && text.StartsWith("#Minecraft server properties\r\n"), "server.properties: non-ASCII escaped, other lines kept", text);
+            Equal(D(J(Get("/api/settings")), "values", "motd"), cedilla, "motd read back", null);
+            foreach (var bad in new[] { "{\"server-name\":\"x\"}", "{\"allow-cheats\":\"true\"}", "{\"tick-distance\":\"6\"}", "{\"default-player-permission-level\":\"member\"}" })
+            {
+                y = J(Post("/api/settings", "{\"values\":" + bad + "}"));
+                Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("Java"), "Bedrock-only key refused: " + bad, y);
+            }
+            foreach (var bad in new[] { "{\"view-distance\":\"2\"}", "{\"simulation-distance\":\"33\"}", "{\"spawn-protection\":\"65\"}", "{\"gamemode\":\"spectator\"}", "{\"motd\":\"a" + bs + bs + "b\"}", "{\"motd\":\"" + new string('x', 60) + "\"}", "{\"server-port\":\"1\"}", "{\"pvp\":\"false\"}", "{\"online-mode\":\"false\"}" })
+            {
+                y = J(Post("/api/settings", "{\"values\":" + bad + "}"));
+                Check(!(bool)D(y, "done"), "refused: " + bad, y);
+            }
+            Check(File.ReadAllText(props) == text, "refused values wrote nothing", File.ReadAllText(props));
+            y = J(Post("/api/settings", "{\"values\":{\"simulation-distance\":\"3\",\"spawn-protection\":\"16\",\"max-players\":\"30\",\"difficulty\":\"hard\"}}"));
+            Check((bool)D(y, "done") && File.ReadAllText(props).Contains("simulation-distance=3\r\n") && File.ReadAllText(props).Contains("difficulty=hard\r\n"), "limits accepted", y);
+            File.AppendAllText(props, "pvp=true\r\n");
+            Equal(D(J(Get("/api/settings")), "values", "pvp"), "true", "pvp shown when the file has it", null);
+            y = J(Post("/api/settings", "{\"values\":{\"pvp\":false}}"));
+            Check((bool)D(y, "done") && File.ReadAllText(props).Contains("pvp=false\r\n"), "pvp saved when present", y);
+            Check(!File.ReadAllText(Path.Combine(BedrockDir, "server.properties")).Contains("motd"), "Bedrock server.properties untouched", null);
+            Check(File.Exists(Path.Combine(AppDir, "java", "world-settings.json")), "difficulty change stored in app\\java\\world-settings.json", null);
+        }
+        finally
+        {
+            SetEdition("bedrock");
+            try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
+            try { if (Directory.Exists(Path.Combine(AppDir, "java"))) Directory.Delete(Path.Combine(AppDir, "java"), true); } catch { }
+        }
+    }
 }
