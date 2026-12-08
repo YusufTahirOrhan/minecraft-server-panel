@@ -31,6 +31,8 @@ $change = [ordered]@{
   "`$PlayitPipeName     = Get-PlayitPipeName ([Environment]::UserName)" = "`$PlayitPipeName     = '$testPipe'"
   "`$PlayitUrl       = 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playitd-windows-x86_64-signed.exe'" = "`$PlayitUrl       = 'http://127.0.0.1:$closedPort/none.exe'"
   "`$PlayitApi         = 'https://api.playit.gg'" = "`$PlayitApi         = 'http://127.0.0.1:$closedPort'"
+  "`$CloudDataDir      = [IO.Path]::Combine(`$LocalAppData, 'MinecraftServerPanel', 'cloud')" = "`$CloudDataDir      = '$work\cloud-data'   # TEST"
+  "function Start-CloudWorker {" = "function Start-CloudWorker { [IO.File]::AppendAllText('$work\cloud-worker-calls.txt', ('start ' + `$CloudDataDir + [Environment]::NewLine)); return `$true }`r`nfunction Start-CloudWorkerReal {"
 }
 foreach ($k in $change.Keys) {
   if (-not $textValue.Contains($k)) { throw "patch anchor not found in common.ps1 copy: $k" }

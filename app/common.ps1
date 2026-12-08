@@ -140,6 +140,7 @@ $PlayitDir      = Join-Path $AppDir 'playit'                     # only playitd.
 $PlayitExe         = Join-Path $PlayitDir 'playitd.exe'
 $InternetScript     = Join-Path $AppDir 'internet.ps1'
 $InternetDataDir      = [IO.Path]::Combine($LocalAppData, 'MinecraftServerPanel', 'playit')   # %LOCALAPPDATA%\MinecraftServerPanel\playit
+$CloudDataDir      = [IO.Path]::Combine($LocalAppData, 'MinecraftServerPanel', 'cloud')   # %LOCALAPPDATA%\MinecraftServerPanel\cloud (encrypted cloud tokens, upload status)
 $PlayitToml        = Join-Path $InternetDataDir 'playit.toml'           # secret agent key: never logged, never put on a command line
 $InternetFile     = Join-Path $InternetDataDir 'internet.json'         # non-secret state (AgentId, TunnelId, LastAddress, rejection info)
 $SetupFile      = Join-Path $InternetDataDir 'setup.json'          # progress of the last setup operation (read by the panel)
@@ -355,7 +356,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 17 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 19 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -380,6 +381,8 @@ function Get-ManagementSettings([switch]$Strict) {
     ServerEdition        = 'bedrock'             # 'bedrock' or 'java'; any other value means 'bedrock'
     JavaMemoryMB         = 4096                  # Java server memory: 2048, 3072, 4096, 6144 or 8192 MB (4096 if missing or invalid)
     JavaGeyserEnabled    = $false                # Java server: Bedrock players join through Geyser + Floodgate (off if missing; set by java-update.ps1 -Geyser / the panel)
+    CloudGoogleEnabled   = $false                # upload the newest backup to Google Drive after a stop (set by the panel's sign-in)
+    CloudOneDriveEnabled = $false                # the same for OneDrive
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -532,6 +535,10 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     }
     $p = $o['JavaGeyserEnabled']
     if ($p -and $p.Value -is [bool]) { $a.JavaGeyserEnabled = [bool]$p.Value }
+    $p = $o['CloudGoogleEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.CloudGoogleEnabled = [bool]$p.Value }
+    $p = $o['CloudOneDriveEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.CloudOneDriveEnabled = [bool]$p.Value }
   } catch { }
   return $a
 }
@@ -824,6 +831,21 @@ function Copy-BackupToFolders([string]$BackupPath) {
   $results = @()
   foreach ($f in $list) { $results += Copy-BackupToFolder $BackupPath ([string]$f) }
   return $results   # callers wrap it in @()
+}
+
+# Starts the cloud upload worker (ServerPanel.exe --cloud-worker) in the background and returns at once: the stop never waits for
+# the internet. The worker uploads the newest backup to the signed-in accounts, pauses while a server runs and never keeps the
+# computer awake. $false if the panel program is missing or could not be started.
+function Start-CloudWorker {
+  $exe = Join-Path $AppDir 'ServerPanel.exe'
+  if (-not [IO.File]::Exists($exe)) { return $false }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo($exe, ('--cloud-worker --app "' + $AppDir + '" --data "' + $CloudDataDir + '"'))
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $AppDir
+  $p = [System.Diagnostics.Process]::Start($psi)
+  if ($p) { $p.Dispose(); return $true }
+  return $false
 }
 
 # 3.1 name: the copy to the first backup folder (Status 'off' when there is none).

@@ -160,4 +160,23 @@ $iBackup = $hostText.IndexOf('$y = New-Backup'); $iCopy = $hostText.IndexOf('Cop
 Check ($iBackup -gt 0 -and $iCopy -gt $iBackup -and $iSummary -gt $iCopy) 'host: copies right after the local backup and before last-shutdown.json is written'
 Check ($hostText.Contains('$summary.SecondBackup = $c.Status; $summary.SecondBackupMessage = $c.Message') -and $hostText.Contains("Write-Log ('WARNING: ' + `$k.Message)") -and $hostText.Contains('$summary.Folders += ')) 'host: each folder recorded in last-shutdown.json (worst result as SecondBackup) and a warning logged per folder'
 Check (@([regex]::Matches($hostText, 'Copy-BackupTo')).Count -eq 1) 'host: only the normal stop backup is copied'
+
+# ================= cloud upload worker start (Start-CloudWorker; the upload itself is tested in ProbeCloud) =================
+Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue
+$m = Get-ManagementSettings
+Check ($m.CloudGoogleEnabled -eq $false -and $m.CloudOneDriveEnabled -eq $false) 'cloud: both accounts off by default'
+[IO.File]::WriteAllText($ManagementSettingsFile, '{"CloudGoogleEnabled":true,"CloudOneDriveEnabled":"yes"}', $utf8)
+$m = Get-ManagementSettings
+Check ($m.CloudGoogleEnabled -eq $true -and $m.CloudOneDriveEnabled -eq $false) 'cloud: true read; a string is not a bool -> off'
+Check ($CloudDataDir -like ($work + '*')) 'cloud: the test data folder is used (never %LOCALAPPDATA%)' $CloudDataDir
+$savedApp = $AppDir
+$AppDir = Join-Path $work 'no-panel-here'
+[void][IO.Directory]::CreateDirectory($AppDir)
+Check ((Start-CloudWorkerReal) -eq $false) 'cloud: no ServerPanel.exe -> not started, $false'
+$AppDir = $savedApp
+$iCloud = $hostText.IndexOf('Start-CloudWorker')
+Check ($iCloud -gt $iCopy -and $iCloud -lt $iSummary) 'host: the cloud worker is started after the folder copies and before last-shutdown.json is written'
+Check ($hostText.Contains('if ($cloud.CloudGoogleEnabled -or $cloud.CloudOneDriveEnabled) {') -and $hostText.Contains("`$summary.Cloud = 'started'")) 'host: started only when a cloud account is on; recorded in last-shutdown.json'
+Check (@([regex]::Matches($hostText, 'Start-CloudWorker')).Count -eq 1) 'host: one start (the worker runs on its own; the stop does not wait)'
+Remove-Item -LiteralPath $ManagementSettingsFile -Force
 Write-Outcome

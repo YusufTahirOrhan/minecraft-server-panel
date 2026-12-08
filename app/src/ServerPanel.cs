@@ -1007,6 +1007,10 @@ namespace ServerPanel
         // Online play: per-user data folder (%LOCALAPPDATA%\MinecraftServerPanel\playit). The panel only reads
         // setup.json and internet.json from it; for playit.toml (the secret key) it only checks whether it exists.
         static string internetDataDir = InternetDataDir();
+        // Cloud backup data (%LOCALAPPDATA%\MinecraftServerPanel\cloud: encrypted tokens, status.json, worker.log); tests redirect it.
+        static string cloudDataDir = CloudDataDir();
+        // Starts ServerPanel.exe --cloud-worker in the background (tests replace it).
+        static Func<bool> cloudWorkerStarter = StartCloudWorker;
 
         // Text shown to the user, in the current language (see Localization).
         static string T(string tr, string en) { return Localization.T(tr, en); }
@@ -1066,6 +1070,9 @@ namespace ServerPanel
                 MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
                 return MinecraftServerPanel.Minimap.MinimapWorker.Run(args, Console.Out);
             }
+            // Cloud backup uploads (app\src\Cloud.cs): a background process without a window or a port.
+            if (args.Length > 0 && args[0] == "--cloud-worker")
+                return MinecraftServerPanel.Cloud.Worker.Run(args, Console.Out);
             if (args.Length > 0 && args[0] == "--world3d-atlas")
             {
                 MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
@@ -1127,6 +1134,7 @@ namespace ServerPanel
                 try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
                 try { CheckForAppUpdate(DateTime.UtcNow); } catch (Exception e) { LogError(e); }   // at most once every 24 h; usually only reads the time of the last check
                 try { MinimapTick(DateTime.UtcNow); } catch (Exception e) { LogError(e); }        // world map: starts the background worker when due
+                try { CloudTick(DateTime.UtcNow); } catch (Exception e) { LogError(e); }          // cloud backup: starts the upload worker when a retry is due
                 try { world3dArea.Trim(DateTime.UtcNow, false); } catch (Exception e) { LogError(e); }   // 3D view: releases its reader and cache when idle
                 if (phoneAccess) continue;
                 var empty = DateTime.UtcNow - new DateTime(Interlocked.Read(ref lastRequestTicks), DateTimeKind.Utc);
@@ -2003,7 +2011,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders"
+            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2077,6 +2085,7 @@ namespace ServerPanel
                     case "/api/world3d": return JsonResponse(GetWorld3D(i.IsLocal));
                     case "/api/world3d/atlas": return World3DAtlas(i);
                     case "/api/world3d/area": return World3DArea(i);
+                    case "/api/cloud": return JsonResponse(GetCloudInfo(i.IsLocal));
                 }
                 return NotFound();
             }
@@ -2123,6 +2132,7 @@ namespace ServerPanel
                     case "/api/internet/reset": return JsonResponse(ResetInternet());
                     case "/api/internet/retry": return JsonResponse(RetryInternet());
                     case "/api/minimap/refresh": return RefreshMinimap(DateTime.UtcNow);
+                    case "/api/cloud/upload-now": return JsonResponse(CloudUploadNow());
                 }
                 return NotFound();
             }
@@ -5059,7 +5069,7 @@ namespace ServerPanel
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
-            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled"
+            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled"
         };
         // Java server memory in MB (JavaMemoryMB; the same list as common.ps1 $JavaMemoryOptions); 4096 if missing or invalid.
         internal static readonly int[] JavaMemoryOptions = { 2048, 3072, 4096, 6144, 8192 };
@@ -5403,6 +5413,131 @@ namespace ServerPanel
             }
         }
 
+        // ---------------------------------------------------------------- Cloud backup (app\src\Cloud.cs)
+
+        static string CloudDataDir()
+        {
+            string rootDir = null;
+            try { rootDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); }
+            catch { }
+            if (string.IsNullOrEmpty(rootDir)) rootDir = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrEmpty(rootDir)) rootDir = AppDir;
+            return Path.Combine(rootDir, "MinecraftServerPanel", "cloud");
+        }
+
+        static bool StartCloudWorker()
+        {
+            var psi = new ProcessStartInfo(PanelExe, "--cloud-worker --app \"" + AppDir + "\" --data \"" + cloudDataDir + "\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = AppDir;
+            try { using (Process.Start(psi)) { } return true; }
+            catch (Exception e) { LogError(e); return false; }
+        }
+
+        static bool CloudWorkerRunning() { return MutexExists(MinecraftServerPanel.Cloud.Worker.MutexName); }
+
+        static bool CloudEnabled(Dictionary<string, object> a, string provider)
+        {
+            return (bool)a[MinecraftServerPanel.Cloud.Providers.SettingKey(provider)] && MinecraftServerPanel.Cloud.TokenStore.Exists(cloudDataDir, provider);
+        }
+
+        // Watchdog (every 15 s while the panel runs): starts the upload worker when an account has a retry due or a backup not yet
+        // uploaded, the server is stopped and no worker runs. Reads only status.json and the backup folder names.
+        static DateTime cloudTickStarted = DateTime.MinValue;
+        static DateTime cloudTickChecked = DateTime.MinValue;
+        static void CloudTick(DateTime now)
+        {
+            if (now - cloudTickStarted < TimeSpan.FromMinutes(1)) return;   // give a started worker time to take its mutex
+            if (now - cloudTickChecked < TimeSpan.FromMinutes(1)) return;   // at most one look per minute (light: a file and a folder listing)
+            cloudTickChecked = now;
+            if (IsHostRunning() || CloudWorkerRunning()) return;
+            var a = ReadManagementSettings();
+            if (!MinecraftServerPanel.Cloud.Providers.All.Any(p => CloudEnabled(a, p))) return;
+            var status = MinecraftServerPanel.Cloud.StatusFile.Read(cloudDataDir);
+            var newest = MinecraftServerPanel.Cloud.Uploader.NewestBackups(RootDir);
+            foreach (var p in MinecraftServerPanel.Cloud.Providers.All)
+            {
+                if (!CloudEnabled(a, p) || !MinecraftServerPanel.Cloud.Uploader.IsDue(MinecraftServerPanel.Cloud.StatusFile.Target(status, p), newest, now)) continue;
+                cloudTickStarted = now;
+                cloudWorkerStarter();
+                return;
+            }
+        }
+
+        // POST /api/cloud/upload-now (local only): forget the waiting time and start the worker.
+        static Dictionary<string, object> CloudUploadNow()
+        {
+            var a = ReadManagementSettings();
+            var enabled = MinecraftServerPanel.Cloud.Providers.All.Where(p => CloudEnabled(a, p)).ToList();
+            if (enabled.Count == 0) return Result(false, T("Bulut hesabı bağlı değil.", "No cloud account is connected."));
+            MinecraftServerPanel.Cloud.StatusFile.Update(cloudDataDir, d =>
+            {
+                foreach (var p in enabled)
+                {
+                    var t = MinecraftServerPanel.Cloud.StatusFile.Target(d, p);
+                    t.Remove("nextRetryUtc");
+                    t.Remove("blocked");
+                    t["attempt"] = 0;
+                    if (Str(t, "state") == "waiting" || Str(t, "state") == "error") t["state"] = "idle";
+                }
+            });
+            if (IsHostRunning()) return Result(true, T("Sunucu açık; yükleme sunucu kapanınca başlar.", "The server is running; the upload starts when it stops."));
+            if (CloudWorkerRunning()) return Result(true, T("Yükleme zaten sürüyor.", "An upload is already running."));
+            cloudTickStarted = DateTime.UtcNow;
+            if (!cloudWorkerStarter()) return Result(false, T("Yükleme başlatılamadı.", "The upload could not be started."));
+            return Result(true, T("Yükleme arka planda başladı.", "The upload started in the background."));
+        }
+
+        // GET /api/cloud: per account whether it is available in this build, signed in, uploading, the last result and the next try.
+        // No token, code or address is ever included; the account (e-mail) only for the server computer.
+        static Dictionary<string, object> GetCloudInfo(bool local)
+        {
+            var a = ReadManagementSettings();
+            var status = MinecraftServerPanel.Cloud.StatusFile.Read(cloudDataDir);
+            var providers = new Dictionary<string, object>();
+            foreach (var p in MinecraftServerPanel.Cloud.Providers.All)
+            {
+                var t = MinecraftServerPanel.Cloud.StatusFile.Target(status, p);
+                var r = new Dictionary<string, object>();
+                bool signedIn = MinecraftServerPanel.Cloud.TokenStore.Exists(cloudDataDir, p);
+                r["available"] = MinecraftServerPanel.Cloud.Providers.IsConfigured(p);
+                r["signedIn"] = signedIn;
+                r["enabled"] = signedIn && (bool)a[MinecraftServerPanel.Cloud.Providers.SettingKey(p)];
+                if (local && signedIn)
+                {
+                    var token = MinecraftServerPanel.Cloud.TokenStore.Load(cloudDataDir, p);
+                    r["account"] = token == null ? null : token.Account;
+                }
+                r["state"] = Str(t, "state") ?? "idle";
+                r["lastSuccess"] = ValueOf(t, "lastSuccess");
+                var err = ValueOf(t, "lastError") as Dictionary<string, object>;
+                if (err != null)
+                {
+                    var e = new Dictionary<string, object>();
+                    e["code"] = Str(err, "code");
+                    e["timeUtc"] = Str(err, "timeUtc");
+                    r["lastError"] = e;
+                }
+                else r["lastError"] = null;
+                if (Str(t, "state") == "uploading")
+                {
+                    var progress = new Dictionary<string, object>();
+                    progress["file"] = Str(t, "file");
+                    progress["edition"] = Str(t, "edition");
+                    progress["bytes"] = ValueOf(t, "bytes");
+                    progress["total"] = ValueOf(t, "total");
+                    r["progress"] = progress;
+                }
+                r["nextRetryUtc"] = Str(t, "nextRetryUtc");
+                providers[p] = r;
+            }
+            var d = new Dictionary<string, object>();
+            d["providers"] = providers;
+            d["workerRunning"] = CloudWorkerRunning();
+            return d;
+        }
+
         // GET /api/version for the Java server: paper.json and the last java-update.ps1 -Check result (versions-java.json). A check is
         // started in the background when asked (refresh) or when the last one is 6 hours old; the panel reads the result on its next request.
         static Dictionary<string, object> GetJavaVersionStatus(bool refresh)
@@ -5660,6 +5795,11 @@ namespace ServerPanel
             // Bedrock players on the Java server (Geyser + Floodgate): off if missing or invalid; changed only through /api/java/geyser.
             o = ValueOf(raw, "JavaGeyserEnabled");
             a["JavaGeyserEnabled"] = o is bool && (bool)o;
+            // Cloud backup accounts: upload after backups (set by sign-in and sign-out; the switch pauses and resumes).
+            o = ValueOf(raw, "CloudGoogleEnabled");
+            a["CloudGoogleEnabled"] = o is bool && (bool)o;
+            o = ValueOf(raw, "CloudOneDriveEnabled");
+            a["CloudOneDriveEnabled"] = o is bool && (bool)o;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -5702,6 +5842,8 @@ namespace ServerPanel
             d["serverEdition"] = a["ServerEdition"];
             d["javaMemoryMB"] = a["JavaMemoryMB"];
             d["javaGeyserEnabled"] = a["JavaGeyserEnabled"];
+            d["cloudGoogleEnabled"] = a["CloudGoogleEnabled"];
+            d["cloudOneDriveEnabled"] = a["CloudOneDriveEnabled"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -5814,6 +5956,18 @@ namespace ServerPanel
                                         catch (Exception e) { return Result(false, T("Klasör oluşturulamadı: ", "Could not create the folder: ") + folder + " (" + e.Message + ")"); }
                                 a["BackupFolders"] = chosen.ToArray();
                                 a["SecondBackupFolder"] = chosen.Count > 0 ? chosen[0] : "";
+                                break;
+                            }
+                        case "cloudGoogleEnabled":
+                        case "cloudOneDriveEnabled":
+                            {
+                                if (!local) return Result(false, T("Bulut yedeği yalnızca sunucu bilgisayarından değiştirilebilir.", "Cloud backup can only be changed on the server computer."));
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                var provider = kv.Key == "cloudGoogleEnabled" ? MinecraftServerPanel.Cloud.Providers.Google : MinecraftServerPanel.Cloud.Providers.OneDrive;
+                                if (on.Value && !MinecraftServerPanel.Cloud.TokenStore.Exists(cloudDataDir, provider))
+                                    return Result(false, T("Önce hesapla oturum açın.", "Sign in with the account first."));
+                                a[MinecraftServerPanel.Cloud.Providers.SettingKey(provider)] = on.Value;
                                 break;
                             }
                         case "updateCheckEnabled":

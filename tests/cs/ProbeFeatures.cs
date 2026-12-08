@@ -56,8 +56,11 @@ static partial class ProbeFeatures
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
         InstallFakeFirewall();   // the firewall is never read or changed from here
         SetSyncFolders();   // sync folder detection never reads this computer's registry, drives or profile
+        // Cloud backup: tokens and status only below the test folder; the upload worker is never started from here.
+        P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
+        P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -295,6 +298,87 @@ static partial class ProbeFeatures
         var field = P.GetField("syncFolderDetector", SF);
         var body = System.Linq.Expressions.Expression.Constant(arr, typeof(IEnumerable<>).MakeGenericType(sf));
         field.SetValue(null, System.Linq.Expressions.Expression.Lambda(field.FieldType, body).Compile());
+    }
+
+    static int cloudStarts;
+
+    static void CloudApiTests()
+    {
+        Console.WriteLine("== cloud backup: API (no provider configured in this build, a fake token)");
+        var saved = ReadSettings();
+        var dir = (string)P.GetField("cloudDataDir", SF).GetValue(null);
+        var ts = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenStore", true);
+        var tr = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenRecord", true);
+        bool hostRunning = (bool)P.GetMethod("IsHostRunning", SF).Invoke(null, null);
+        try
+        {
+            WriteSettings("{\"Language\":\"en\"}");
+            foreach (var path in new[] { "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth/callback", "/api/backup-folders/detect" })
+                Check((bool)P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { path }), "server computer only: " + path, null);
+            Check(!(bool)P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { "/api/cloud" }), "GET /api/cloud is allowed for phones (status only)", null);
+            var y = J(Get("/api/cloud"));
+            Check(D(y, "providers", "google") != null && !(bool)D(y, "providers", "google", "available") && !(bool)D(y, "providers", "onedrive", "available")
+                && !(bool)D(y, "providers", "google", "signedIn") && !(bool)D(y, "providers", "google", "enabled") && (string)D(y, "providers", "onedrive", "state") == "idle",
+                "no client ID in this build: both providers unavailable, signed out, idle", y);
+            var r = J(Post("/api/management", "{\"values\":{\"cloudGoogleEnabled\":true}}"));
+            Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("Sign in"), "turning an account on without a sign-in is refused", r);
+            Check((bool)D(J(Post("/api/cloud/upload-now", "{}")), "done") == false && cloudStarts == 0, "upload now without an account: refused, no worker", null);
+
+            // a token as the sign-in (next commit) stores it: DPAPI file in the fake data folder
+            var token = Activator.CreateInstance(tr);
+            tr.GetField("RefreshToken").SetValue(token, "REFRESHSECRET-0123456789abcdefghijklmnopqrstuvwxyz");
+            tr.GetField("Account").SetValue(token, "player@example.com");
+            tr.GetField("Generation").SetValue(token, 1L);
+            ts.GetMethod("Save").Invoke(null, new object[] { dir, "google", token });
+            r = J(Post("/api/management", "{\"values\":{\"cloudGoogleEnabled\":true}}"));
+            Check((bool)D(r, "done") && (ReadSettings() ?? "").Contains("\"CloudGoogleEnabled\":true"), "with a token the account can be turned on", r);
+            var local = (Dictionary<string, object>)P.GetMethod("GetCloudInfo", SF).Invoke(null, new object[] { true });
+            var phone = (Dictionary<string, object>)P.GetMethod("GetCloudInfo", SF).Invoke(null, new object[] { false });
+            var gl = (Dictionary<string, object>)((Dictionary<string, object>)local["providers"])["google"];
+            var gp = (Dictionary<string, object>)((Dictionary<string, object>)phone["providers"])["google"];
+            Check((bool)gl["signedIn"] && (bool)gl["enabled"] && (string)gl["account"] == "player@example.com", "server computer: signed in, on, account shown", gl);
+            Check((bool)gp["signedIn"] && !gp.ContainsKey("account"), "phone: status without the account", gp);
+            var text = Get("/api/cloud");
+            Check(!text.Contains("REFRESHSECRET") && !File.ReadAllText(Path.Combine(dir, "google.token")).Contains("REFRESHSECRET"), "the token is never in the API answer or in plain text on disk", null);
+            var g = new Dictionary<string, object>();
+            var v = new Dictionary<string, object>();
+            v["cloudGoogleEnabled"] = false;
+            g["values"] = v;
+            var pr = (Dictionary<string, object>)P.GetMethod("SaveManagement", SF).Invoke(null, new object[] { g, false });
+            Check(!(bool)pr["done"] && (ReadSettings() ?? "").Contains("\"CloudGoogleEnabled\":true"), "phone: cannot pause the account", pr);
+
+            // the watchdog tick: starts the worker once when a backup is not uploaded yet
+            var backups = Path.Combine(BedrockDir, "backups");
+            var backup = Path.Combine(backups, "backup_2031-05-05_10-00-00.zip");
+            File.WriteAllText(backup, "zip");
+            var tick = P.GetMethod("CloudTick", SF);
+            var tickField = P.GetField("cloudTickStarted", SF);
+            tickField.SetValue(null, DateTime.MinValue);
+            cloudStarts = 0;
+            tick.Invoke(null, new object[] { DateTime.UtcNow });
+            Check(cloudStarts == (hostRunning ? 0 : 1), hostRunning ? "tick: a server runs on this computer -> no start" : "tick: a backup not uploaded yet -> the worker is started", cloudStarts);
+            tick.Invoke(null, new object[] { DateTime.UtcNow });
+            Check(cloudStarts == (hostRunning ? 0 : 1), "tick: not started again within a minute", cloudStarts);
+            File.WriteAllText(Path.Combine(dir, "status.json"), "{\"targets\":{\"google\":{\"state\":\"waiting\",\"nextRetryUtc\":\"" + DateTime.UtcNow.AddHours(2).ToString("o") + "\"}}}");
+            tickField.SetValue(null, DateTime.MinValue);
+            tick.Invoke(null, new object[] { DateTime.UtcNow });
+            Check(cloudStarts == (hostRunning ? 0 : 1), "tick: a retry two hours away -> not started", cloudStarts);
+            r = J(Post("/api/cloud/upload-now", "{}"));
+            var status = File.ReadAllText(Path.Combine(dir, "status.json"));
+            Check((bool)D(r, "done") && !status.Contains("nextRetryUtc") && cloudStarts == (hostRunning ? 0 : 2), "upload now: the waiting time is cleared and the worker started", r);
+            File.Delete(backup);
+
+            r = J(Post("/api/management", "{\"values\":{\"cloudGoogleEnabled\":false}}"));
+            y = J(Get("/api/cloud"));
+            Check((bool)D(r, "done") && (bool)D(y, "providers", "google", "signedIn") && !(bool)D(y, "providers", "google", "enabled"), "pause: still signed in, not enabled", y);
+        }
+        finally
+        {
+            try { ts.GetMethod("Delete").Invoke(null, new object[] { dir, "google" }); } catch { }
+            if (File.Exists(Path.Combine(dir, "status.json"))) File.Delete(Path.Combine(dir, "status.json"));
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+        }
     }
 
     static void SyncFolderTests()

@@ -116,8 +116,9 @@
       'lastShutdown.backup': 'yedek alındı ({mb} MB)',
       'lastShutdown.force': 'sunucu zorla kapatıldı',
       'lastShutdown.problem': 'Sorun: {errors}',
-      'lastShutdown.secondOk': 'ikinci klasöre de kopyalandı',
-      'lastShutdown.secondProblem': 'İkinci kopya alınamadı: {message}',
+      'lastShutdown.secondOk': 'yedek klasörlerine de kopyalandı',
+      'lastShutdown.secondProblem': 'Yedek klasörüne kopyalanamadı: {message}',
+      'lastShutdown.cloudStarted': 'bulut yüklemesi başladı',
 
       'banner.orphanedLocal': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
       'banner.orphanedRemote': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Bilgisayarın masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
@@ -834,8 +835,9 @@
       'lastShutdown.backup': 'backed up ({mb} MB)',
       'lastShutdown.force': 'the server was force-stopped',
       'lastShutdown.problem': 'Problem: {errors}',
-      'lastShutdown.secondOk': 'also copied to the second folder',
-      'lastShutdown.secondProblem': 'Second copy not made: {message}',
+      'lastShutdown.secondOk': 'also copied to the backup folders',
+      'lastShutdown.secondProblem': 'Not copied to a backup folder: {message}',
+      'lastShutdown.cloudStarted': 'cloud upload started',
 
       'banner.orphanedLocal': 'The server is running without its management process, so the panel cannot stop it. Use the desktop shortcut that stops the server.',
       'banner.orphanedRemote': "The server is running without its management process, so the panel cannot stop it. Use the shortcut that stops the server on the computer's desktop.",
@@ -2003,6 +2005,7 @@
       if (lastShutdown.Scheduled) part.push(t('lastShutdown.scheduled'));
       if (lastShutdown.Backup) part.push(t('lastShutdown.backup', { mb: count(lastShutdown.BackupMB) }));
       if (lastShutdown.SecondBackup === 'ok') part.push(t('lastShutdown.secondOk'));
+      if (lastShutdown.Cloud === 'started') part.push(t('lastShutdown.cloudStarted'));
       if (lastShutdown.Forced) part.push(t('lastShutdown.force'));
       if (errors.length) {
         if (lastShutdown.Automatic) lastShutdownEl.append(el('span', { class: 'alt' }, automatic));

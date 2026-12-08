@@ -1746,6 +1746,7 @@ try {
     SecondBackup     = $null   # copies to the backup folders, the worst result: 'ok', 'unavailable', 'error' ($null: no folder or no backup)
     SecondBackupMessage = $null
     Folders          = @()     # one entry per backup folder: { Folder, Status, Message }
+    Cloud            = $null   # 'started': the cloud upload worker was started in the background after the backup
     Power             = @()
     Errors         = @()
   }
@@ -1800,6 +1801,13 @@ try {
         $c = @($copies | Where-Object { $_.Status -ne 'ok' })[0]
         if (-not $c) { $c = $copies[-1] }
         $summary.SecondBackup = $c.Status; $summary.SecondBackupMessage = $c.Message
+      }
+      # Cloud accounts (Google Drive, OneDrive): a separate background process uploads the newest backup; never waited for here.
+      $cloud = Get-ManagementSettings
+      if ($cloud.CloudGoogleEnabled -or $cloud.CloudOneDriveEnabled) {
+        try {
+          if (Start-CloudWorker) { $summary.Cloud = 'started'; Write-Log (Get-LocalizedText 'Bulut yüklemesi arka planda başladı.' 'Cloud upload started in the background.') }
+        } catch { Write-Log ((Get-LocalizedText 'WARNING: bulut yüklemesi başlatılamadı: ' 'WARNING: could not start the cloud upload: ') + $_.Exception.Message) }
       }
     } catch { $errors.Add((Get-LocalizedText 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Write-Log ((Get-LocalizedText 'ERROR: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
   }

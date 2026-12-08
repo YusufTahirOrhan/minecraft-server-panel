@@ -54,9 +54,19 @@ $fourth = $LASTEXITCODE
 if ($LASTEXITCODE -ne 0) { throw 'backup folders probe compile failed' }
 & (Join-Path $w 'ProbeBackupFolders.exe')
 $fifth = $LASTEXITCODE
-Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth)
+
+# Cloud upload worker (app\src\Cloud.cs and the provider files): fake providers on loopback only; never a real Google or Microsoft
+# address. Writes only below cloud-work.
+$cloudSources = @(Get-ChildItem -LiteralPath (Join-Path $src 'src') -File -Filter 'Cloud*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+$cloudProbes = @(Get-ChildItem -LiteralPath $t -File -Filter 'ProbeCloud*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeCloud.exe')) /r:System.Web.Extensions.dll /r:System.Security.dll $cloudSources $cloudProbes
+if ($LASTEXITCODE -ne 0) { throw 'cloud probe compile failed' }
+& (Join-Path $w 'ProbeCloud.exe') (Join-Path $w 'cloud-work')
+$sixth = $LASTEXITCODE
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth + ', ProbeCloud exit ' + $sixth)
 if ($first -ne 0) { exit $first }
 if ($second -ne 0) { exit $second }
 if ($third -ne 0) { exit $third }
 if ($fourth -ne 0) { exit $fourth }
-exit $fifth
+if ($fifth -ne 0) { exit $fifth }
+exit $sixth
