@@ -2679,7 +2679,8 @@ namespace ServerPanel
                         if (playerDetail == null) continue;
                         var r = new Dictionary<string, object>();
                         var name = Str(playerDetail, "Name") ?? "";
-                        var xuid = (Str(playerDetail, "Xuid") ?? "").Trim();
+                        var xuid = (Str(playerDetail, IsJava ? "Uuid" : "Xuid") ?? "").Trim();
+                        if (IsJava) xuid = xuid.ToLowerInvariant();
                         r["name"] = name;
                         r["login"] = Str(playerDetail, "Joined");
                         r["operator"] = xuid.Length > 0 && operators.Contains(xuid);
@@ -2715,6 +2716,15 @@ namespace ServerPanel
             var array = rootDir as object[];
             if (array == null && rootDir is Dictionary<string, object>) array = new object[] { rootDir };
             if (array == null) return h;
+            if (IsJava)   // ops.json: every entry is an operator
+            {
+                foreach (var o in array)
+                {
+                    var u = (Str(o as Dictionary<string, object>, "uuid") ?? "").Trim().ToLowerInvariant();
+                    if (u.Length > 0) h.Add(u);
+                }
+                return h;
+            }
             foreach (var o in array)
             {
                 var e = o as Dictionary<string, object>;
@@ -2799,7 +2809,7 @@ namespace ServerPanel
                     {
                         var playerDetail = o as Dictionary<string, object>;
                         if (playerDetail == null) continue;
-                        var x = Str(playerDetail, "Xuid");
+                        var x = Str(playerDetail, IsJava ? "Uuid" : "Xuid");
                         var a = Str(playerDetail, "Name");
                         var g = Str(playerDetail, "Joined");
                         if (!string.IsNullOrEmpty(x)) connectedXuid[x] = g;
@@ -2815,7 +2825,7 @@ namespace ServerPanel
                 {
                     var k = o as Dictionary<string, object>;
                     if (k == null) continue;
-                    string xuid = Str(k, "Xuid"), name = Str(k, "Name");
+                    string xuid = Str(k, IsJava ? "Uuid" : "Xuid"), name = Str(k, "Name");
                     var r = new Dictionary<string, object>();
                     r["name"] = name;
                     r["firstJoin"] = Str(k, "FirstJoin");
@@ -2855,7 +2865,7 @@ namespace ServerPanel
                 if (name.Length == 0) continue;
                 var record = new PlayerRecord();
                 record.Name = name;
-                record.Xuid = (Str(k, "Xuid") ?? "").Trim();
+                record.Xuid = (Str(k, IsJava ? "Uuid" : "Xuid") ?? "").Trim();   // Java: the UUID
                 record.LastJoin = Str(k, "LastJoin") ?? "";
                 l.Add(record);
             }
@@ -2916,7 +2926,7 @@ namespace ServerPanel
         }
 
         static string EntryName(Dictionary<string, object> e) { return (Str(e, "name") ?? "").Trim(); }
-        static string EntryXuid(Dictionary<string, object> e) { return (Str(e, "xuid") ?? "").Trim(); }
+        static string EntryXuid(Dictionary<string, object> e) { return (Str(e, IsJava ? "uuid" : "xuid") ?? "").Trim().ToLowerInvariant(); }   // Java: the UUID
 
         static Dictionary<string, object> NewAllowlistEntry(string name, string xuid)
         {
@@ -2951,7 +2961,9 @@ namespace ServerPanel
         static Dictionary<string, object> GetAllowlist()
         {
             var r = new Dictionary<string, object>();
-            r["on"] = ReadProperty("allow-list") == "true";
+            r["on"] = ReadProperty(IsJava ? "white-list" : "allow-list") == "true";
+            r["edition"] = currentEdition;
+            if (IsJava) r["onlineMode"] = IsJavaOnlineMode();
             var list = ReadAllowlist();
             if (list == null)
             {
@@ -2970,6 +2982,7 @@ namespace ServerPanel
         static Dictionary<string, object> AddToAllowlist(string name)
         {
             name = (name ?? "").Trim();
+            if (IsJava) return JavaAddToAllowlist(name);
             if (name.Length == 0 || name.Length > 32) return Result(false, T("Oyuncu adı 1 ile 32 karakter arasında olmalı.", "The player name must be 1 to 32 characters long."));
             lock (operationLock)
             {
@@ -2994,6 +3007,7 @@ namespace ServerPanel
         static Dictionary<string, object> RemoveFromAllowlist(string name)
         {
             name = (name ?? "").Trim();
+            if (IsJava) return JavaRemoveFromAllowlist(name);
             if (name.Length == 0) return Result(false, T("Oyuncu adı boş.", "The player name is empty."));
             lock (operationLock)
             {
@@ -3019,6 +3033,7 @@ namespace ServerPanel
         {
             bool? on = ToBoolOrNull(ValueOf(g, "on"));
             if (!on.HasValue) return Result(false, InvalidRequest);
+            if (IsJava) return JavaEnableAllowlist(on.Value);
             lock (operationLock)
             {
                 if (IsUpdateRunning()) return Result(false, T("Güncelleme sürerken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while an update is running."));
@@ -3057,6 +3072,165 @@ namespace ServerPanel
                     message += T(" Şu an bağlı oldukları için listeye eklenenler: ", " Added to the list because they are online right now: ") + string.Join(", ", added) + ".";
                 return Result(true, message);
             }
+        }
+
+// ---------------------------------------------------------------- Java allow-list (whitelist.json) and operators (ops.json)
+        // Java names: 3-16 letters, digits or _ (1-16 accepted, as java.ps1 Test-JavaPlayerName). Names are never quoted in Java commands.
+        // While the server is ready the panel sends whitelist/op commands (the server looks the name up itself); while it is stopped the
+        // panel edits whitelist.json with the player's UUID: from usercache.json or the player history, or the offline-mode UUID when
+        // online-mode=false. An unknown name is refused while stopped (the panel never asks Mojang's services itself).
+        static readonly Regex JavaNamePattern = new Regex(@"^[A-Za-z0-9_]{1,16}\z", RegexOptions.CultureInvariant);
+        static readonly string JavaUserCacheFile = Path.Combine(JavaRoot, "usercache.json");
+
+        static string JavaInvalidName { get { return T("Geçersiz Java oyuncu adı: 1-16 harf, rakam ya da _ olmalı.", "Invalid Java player name: use 1-16 letters, digits or _."); } }
+        static string JavaServerStarting { get { return T("Sunucu açılıyor; hazır olunca yeniden deneyin.", "The server is starting; try again when it is ready."); } }
+
+        // Offline-mode UUID: MD5 of "OfflinePlayer:<name>" as a version-3 UUID (the same as java.ps1 Get-OfflinePlayerUuid).
+        internal static string OfflinePlayerUuid(string name)
+        {
+            byte[] h;
+            using (var md5 = MD5.Create()) h = md5.ComputeHash(Encoding.UTF8.GetBytes("OfflinePlayer:" + name));
+            h[6] = (byte)((h[6] & 0x0f) | 0x30);
+            h[8] = (byte)((h[8] & 0x3f) | 0x80);
+            var x = string.Concat(h.Select(b => b.ToString("x2")));
+            return x.Substring(0, 8) + "-" + x.Substring(8, 4) + "-" + x.Substring(12, 4) + "-" + x.Substring(16, 4) + "-" + x.Substring(20);
+        }
+
+        static bool IsJavaOnlineMode() { return ReadProperty("online-mode") != "false"; }
+
+        // UUID (and the name as the server knows it) of a Java player while the server is stopped; null if unknown.
+        static string JavaUuidFor(ref string name)
+        {
+            if (!IsJavaOnlineMode()) return OfflinePlayerUuid(name);
+            var cache = ReadJson(JavaUserCacheFile) as object[];
+            if (cache != null)
+                foreach (var o in cache)
+                {
+                    var e = o as Dictionary<string, object>;
+                    var n = Str(e, "name");
+                    var u = (Str(e, "uuid") ?? "").Trim().ToLowerInvariant();
+                    if (n != null && string.Equals(n, name, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(u, "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z")) { name = n; return u; }
+                }
+            var n2 = name;
+            var record = HistoryRecords().FirstOrDefault(k => string.Equals(k.Name, n2, StringComparison.OrdinalIgnoreCase) && k.Xuid.Length > 0);
+            if (record != null) { name = record.Name; return record.Xuid.ToLowerInvariant(); }
+            return null;
+        }
+
+        static Dictionary<string, object> JavaAddToAllowlist(string name)
+        {
+            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            lock (operationLock)
+            {
+                if (IsServerReady())
+                {
+                    WriteCommandFile("whitelist add " + name);
+                    return Result(true, T(name + " izin listesine ekleniyor (sunucu adı doğrular).", name + " is being added to the allowlist (the server checks the name)."));
+                }
+                if (IsHostRunning()) return Result(false, JavaServerStarting);
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince yeniden deneyin.", "A backup is being restored; try again when it finishes."));
+                var uuid = JavaUuidFor(ref name);
+                if (uuid == null)
+                    return Result(false, T(name + " bu sunucuda hiç görülmedi. Yeni bir oyuncuyu eklemek için sunucuyu başlatın (sunucu adı doğrular).",
+                        name + " has never been seen on this server. Start the server to add a new player (the server checks the name)."));
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                if (IsListed(list, name, uuid)) return Result(true, T(name + " zaten listede.", name + " is already on the list."));
+                var e = new Dictionary<string, object>();
+                e["uuid"] = uuid;
+                e["name"] = name;
+                list.Add(e);
+                WriteAllowlist(list);
+                return Result(true, T(name + " izin listesine eklendi.", name + " was added to the allowlist."));
+            }
+        }
+
+        static Dictionary<string, object> JavaRemoveFromAllowlist(string name)
+        {
+            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            lock (operationLock)
+            {
+                if (IsServerReady())
+                {
+                    WriteCommandFile("whitelist remove " + name);
+                    return Result(true, T(name + " izin listesinden çıkarılıyor.", name + " is being removed from the allowlist."));
+                }
+                if (IsHostRunning()) return Result(false, JavaServerStarting);
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince yeniden deneyin.", "A backup is being restored; try again when it finishes."));
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                var found = list.FirstOrDefault(e => string.Equals(EntryName(e), name, StringComparison.OrdinalIgnoreCase));
+                if (found == null) return Result(true, T(name + " zaten listede değil.", name + " is not on the list."));
+                name = EntryName(found);
+                list.RemoveAll(e => string.Equals(EntryName(e), name, StringComparison.OrdinalIgnoreCase));
+                WriteAllowlist(list);
+                var message = T(name + " izin listesinden çıkarıldı.", name + " was removed from the allowlist.");
+                if (list.Count == 0 && ReadProperty("white-list") == "true")
+                    message += T(" Liste boş; şu an kimse yeni giriş yapamaz.", " The list is empty; nobody new can join right now.");
+                return Result(true, message);
+            }
+        }
+
+        // Turning on: the players online right now are added first (whitelist add), so they are not locked out.
+        static Dictionary<string, object> JavaEnableAllowlist(bool on)
+        {
+            lock (operationLock)
+            {
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürerken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while an update is running."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yüklenirken izin listesi açılıp kapatılamaz.", "The allowlist can't be turned on or off while a backup is being restored."));
+                bool ready = IsServerReady();
+                if (IsHostRunning() && !ready) return Result(false, JavaServerStarting);
+                var changes = new Dictionary<string, string>();
+                if (!on)
+                {
+                    if (ReadProperty("white-list") != "false") { changes["white-list"] = "false"; WriteProperties(changes); }
+                    if (ready) WriteCommandFile("whitelist off");
+                    return Result(true, T("İzin listesi kapatıldı; ağdaki herkes girebilir.", "The allowlist is off; anyone on the network can join."));
+                }
+                var list = ReadAllowlist();
+                if (list == null) return Result(false, AllowlistUnreadable);
+                var added = new List<string>();
+                var detail = ready ? ArrayOf(ReadStatus(), "PlayerDetails") : null;
+                if (detail != null)
+                    foreach (var o in detail)
+                    {
+                        var name = (Str(o as Dictionary<string, object>, "Name") ?? "").Trim();
+                        var uuid = (Str(o as Dictionary<string, object>, "Uuid") ?? "").Trim().ToLowerInvariant();
+                        if (!JavaNamePattern.IsMatch(name) || IsListed(list, name, uuid)) continue;
+                        added.Add(name);
+                    }
+                if (list.Count == 0 && added.Count == 0) return Result(false, T("Önce listeye en az bir oyuncu ekleyin; yoksa kimse giremez.", "Add at least one player to the list first; otherwise nobody can join."));
+                if (ReadProperty("white-list") != "true") changes["white-list"] = "true";
+                if (ReadProperty("enforce-whitelist") != "true") changes["enforce-whitelist"] = "true";
+                if (changes.Count > 0) WriteProperties(changes);
+                if (ready) WriteCommandFile(string.Join("\n", added.Select(x => "whitelist add " + x).Concat(new[] { "whitelist on" })));
+                var message = T("İzin listesi açıldı; artık yalnızca listedeki oyuncular girebilir.", "The allowlist is on; only players on the list can join now.");
+                if (added.Count > 0)
+                    message += T(" Şu an bağlı oldukları için listeye eklenenler: ", " Added to the list because they are online right now: ") + string.Join(", ", added) + ".";
+                return Result(true, message);
+            }
+        }
+
+        // Operator status for an online Java player (op/deop; the server records it in ops.json).
+        static Dictionary<string, object> JavaSetOperator(string name, bool isOperator)
+        {
+            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            string connectedName = null;
+            var detail = ArrayOf(ReadStatus(), "PlayerDetails");
+            if (detail != null)
+                foreach (var o in detail)
+                {
+                    var a = Str(o as Dictionary<string, object>, "Name");
+                    if (a != null && string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) { connectedName = a; break; }
+                }
+            if (connectedName == null || !JavaNamePattern.IsMatch(connectedName))
+                return Result(false, T(name + " şu an sunucuda değil. Yetki yalnızca bağlı oyunculara verilebilir ya da alınabilir.",
+                    name + " is not on the server right now. Operator status can only be given to or taken from players who are online."));
+            WriteCommandFile((isOperator ? "op " : "deop ") + connectedName);
+            return isOperator
+                ? Result(true, T(connectedName + " artık yönetici; oyunun içinden komut kullanabilir.", connectedName + " is now an operator and can use commands in the game."))
+                : Result(true, T(connectedName + " artık yönetici değil.", connectedName + " is no longer an operator."));
         }
 
         // ---------------------------------------------------------------- Console
@@ -3343,6 +3517,7 @@ namespace ServerPanel
             bool? isOperator = ToBoolOrNull(ValueOf(g, "operator"));
             if (!IsCommandSafeName(name)) return Result(false, InvalidPlayerName);
             if (!isOperator.HasValue) return Result(false, InvalidRequest);
+            if (IsJava) return JavaSetOperator(name, isOperator.Value);
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             string connectedName = null;
             var detail = ArrayOf(ReadStatus(), "PlayerDetails");

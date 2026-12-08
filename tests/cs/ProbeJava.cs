@@ -251,4 +251,81 @@ static partial class ProbeFeatures
             try { if (Directory.Exists(Path.Combine(AppDir, "java"))) Directory.Delete(Path.Combine(AppDir, "java"), true); } catch { }
         }
     }
+
+    // ================================================================ Java allow-list, operators, players (commit 6b)
+    static void JavaAllowlistTests()
+    {
+        Console.WriteLine("--- Java: allow-list and players");
+        var javaRoot = Path.Combine(RootDir, "java");
+        var props = Path.Combine(javaRoot, "server.properties");
+        var wl = Path.Combine(javaRoot, "whitelist.json");
+        var state = Path.Combine(AppDir, "java");
+        var saved = ReadSettings();
+        try
+        {
+            WriteSettings("{\"Language\":\"en\"}");
+            Directory.CreateDirectory(javaRoot);
+            Directory.CreateDirectory(state);
+            File.WriteAllText(props, "white-list=false\r\nonline-mode=true\r\nlevel-name=world\r\n", new UTF8Encoding(false));
+            SetEdition("java");
+            Equal(P.GetMethod("OfflinePlayerUuid", SF).Invoke(null, new object[] { "Notch" }), "b50ad385-829d-3141-a216-7e7d7539ba7f", "offline-mode UUID of Notch (known vector)", null);
+
+            var y = J(Post("/api/allowlist/add", "{\"name\":\"Alex\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("Start the server") && !File.Exists(wl), "unknown name refused while stopped (online mode); no file written", y);
+            foreach (var bad in new[] { "Bad Name", "a\\\"b", "ThisNameIsWayTooLong", "" })
+            {
+                y = J(Post("/api/allowlist/add", "{\"name\":\"" + bad + "\"}"));
+                Check(!(bool)D(y, "done"), "invalid Java name refused: " + bad, y);
+            }
+            File.WriteAllText(Path.Combine(javaRoot, "usercache.json"), "[{\"name\":\"Alex\",\"uuid\":\"AAAAAAAA-1111-2222-3333-444444444444\",\"expiresOn\":\"2027-01-01 00:00:00 +0000\"}]", new UTF8Encoding(false));
+            y = J(Post("/api/allowlist/add", "{\"name\":\"alex\"}"));
+            Check((bool)D(y, "done"), "name from usercache.json added", y);
+            var text = File.Exists(wl) ? File.ReadAllText(wl) : "";
+            Check(text.Contains("\"uuid\":\"aaaaaaaa-1111-2222-3333-444444444444\"") && text.Contains("\"name\":\"Alex\""), "whitelist.json: uuid (lower case) and the name as the server knows it", text);
+            y = J(Post("/api/allowlist/add", "{\"name\":\"ALEX\"}"));
+            Check((bool)D(y, "done") && ((string)D(y, "message")).Contains("already"), "already listed", y);
+            File.WriteAllText(Path.Combine(state, "players.json"), "[{\"Name\":\"Steve\",\"Uuid\":\"bbbbbbbb-1111-2222-3333-444444444444\",\"FirstJoin\":\"2026-12-01T10:00:00\",\"LastJoin\":\"2026-12-02T10:00:00\",\"TotalMinutes\":12.5,\"SessionCount\":2},{\"Name\":\"Herobrine\",\"Uuid\":\"cccccccc-1111-2222-3333-444444444444\",\"LastJoin\":\"2026-12-01T09:00:00\"}]", new UTF8Encoding(false));
+            var a = J(Get("/api/allowlist"));
+            var known = ((object[])D(a, "known")).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
+            Check((bool)D(a, "onlineMode") && !(bool)D(a, "on") && ((object[])D(a, "list")).Length == 1 && known.Contains("Steve") && known.Contains("Herobrine"), "GET allowlist: list, history players as known, online mode", a);
+            y = J(Post("/api/allowlist/add", "{\"name\":\"Steve\"}"));
+            Check((bool)D(y, "done") && File.ReadAllText(wl).Contains("bbbbbbbb-1111-2222-3333-444444444444"), "name from the Java player history added with its UUID", y);
+            a = J(Get("/api/allowlist"));
+            known = ((object[])D(a, "known")).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
+            Check(!known.Contains("Steve") && known.Contains("Herobrine"), "listed players are no longer 'known'", a);
+
+            File.WriteAllText(props, "white-list=false\r\nonline-mode=false\r\nlevel-name=world\r\n", new UTF8Encoding(false));
+            y = J(Post("/api/allowlist/add", "{\"name\":\"Notch\"}"));
+            Check((bool)D(y, "done") && File.ReadAllText(wl).Contains("b50ad385-829d-3141-a216-7e7d7539ba7f"), "offline mode: offline UUID used", y);
+
+            y = J(Post("/api/allowlist/enable", "{\"on\":true}"));
+            text = File.ReadAllText(props);
+            Check((bool)D(y, "done") && text.Contains("white-list=true") && text.Contains("enforce-whitelist=true") && (bool)D(J(Get("/api/status")), "allowlistEnabled"), "allow-list on: white-list and enforce-whitelist true", new object[] { y, text });
+            y = J(Post("/api/allowlist/remove", "{\"name\":\"alex\"}"));
+            Check((bool)D(y, "done") && !File.ReadAllText(wl).Contains("Alex") && File.ReadAllText(wl).Contains("Steve"), "removed while stopped", y);
+            y = J(Post("/api/allowlist/enable", "{\"on\":false}"));
+            Check((bool)D(y, "done") && File.ReadAllText(props).Contains("white-list=false"), "allow-list off", y);
+            File.WriteAllText(wl, "[]", new UTF8Encoding(false));
+            y = J(Post("/api/allowlist/enable", "{\"on\":true}"));
+            Check(!(bool)D(y, "done") && File.ReadAllText(props).Contains("white-list=false"), "turning on an empty list refused", y);
+            y = J(Post("/api/operator", "{\"name\":\"Steve\",\"operator\":true}"));
+            Check(!(bool)D(y, "done"), "operator change refused while the server is stopped", y);
+            y = J(Post("/api/command", "{\"command\":\"whitelist on\"}"));
+            Check(!(bool)D(y, "done"), "console 'whitelist on' goes through the same check (empty list refused)", y);
+
+            var h = J(Get("/api/players"));
+            var players = (object[])D(h, "players");
+            var steve = players.Cast<Dictionary<string, object>>().FirstOrDefault(x => (string)x["name"] == "Steve");
+            Check(players.Length == 2 && steve != null && (int)steve["session"] == 2 && !(bool)steve["online"], "player history from app\\java\\players.json", h);
+            Check(!File.Exists(Path.Combine(BedrockDir, "allowlist.json")) || !File.ReadAllText(Path.Combine(BedrockDir, "allowlist.json")).Contains("Steve"), "Bedrock allowlist.json untouched", null);
+        }
+        finally
+        {
+            SetEdition("bedrock");
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
+            try { if (Directory.Exists(state)) Directory.Delete(state, true); } catch { }
+        }
+    }
 }
