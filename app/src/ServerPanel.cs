@@ -6950,14 +6950,16 @@ namespace ServerPanel
             var folder = (string)ReadManagementSettings()["SecondBackupFolder"];
             if (string.IsNullOrEmpty(folder)) return null;
             var r = new Dictionary<string, object>();
-            r["folder"] = folder;
+            // The Java server's copies are in a java\ subfolder there (common.ps1 Copy-BackupToSecondFolder; created on the first copy).
+            var copies = IsJava ? Path.Combine(folder, "java") : folder;
+            r["folder"] = copies;
             var list = new List<object>();
             bool available = false;
             try
             {
                 available = new DriveInfo(folder.Substring(0, 1)).IsReady && Directory.Exists(folder);
-                if (available)
-                    foreach (var f in new DirectoryInfo(folder).GetFiles("backup_*.zip").Where(x => SecondBackupNamePattern.IsMatch(x.Name)).OrderByDescending(x => x.Name))
+                if (available && Directory.Exists(copies))
+                    foreach (var f in new DirectoryInfo(copies).GetFiles("backup_*.zip").Where(x => SecondBackupNamePattern.IsMatch(x.Name)).OrderByDescending(x => x.Name))
                     {
                         var b = new Dictionary<string, object>();
                         b["name"] = f.Name;

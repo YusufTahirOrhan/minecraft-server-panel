@@ -79,7 +79,8 @@ Check (@($switchList | Where-Object { $parameterList[$_].ParameterType -ne [Syst
 Check ($null -ne (Get-Command Start-PanelProcess -CommandType Function -ErrorAction SilentlyContinue)) '0 dot-sourcing only defines the functions'
 $fileList = Get-AppFileList
 $versionFile = ([IO.File]::ReadAllText([IO.Path]::Combine($Work0, 'app\VERSION'))).Trim()
-Check ($versionFile -cmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -and $Version -ceq ($versionFile -replace '\.[0-9]+$', '') -and $LayoutVersion -ceq '3.0') '0 setup.ps1 banner version = X.Y of app\VERSION; the 2.x migration texts keep the layout version 3.0' ($Version + ' / ' + $versionFile)
+$BannerVersion = $versionFile -replace '\.[0-9]+$', ''    # X.Y shown in the setup banner (the checks below use it instead of a fixed number)
+Check ($versionFile -cmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -and $Version -ceq ($versionFile -replace '\.[0-9]+$', '') -and $BannerVersion -ceq $Version -and $LayoutVersion -ceq '3.0') '0 setup.ps1 banner version = X.Y of app\VERSION; the 2.x migration texts keep the layout version 3.0' ($Version + ' / ' + $versionFile)
 Check ($RequiredFiles -ccontains 'VERSION' -and $fileList -ccontains 'VERSION' -and @($fileList | Where-Object { $_ -like '*.json' -or $_ -like '*.exe' }).Count -eq 0) '0 app\VERSION is a required file and is in the copied app file list (no runtime data)' ($fileList -join ', ')
 $RealSelectFolder = ${function:Select-InstallFolder}    # section E mocks it; section K restores the real one
 $RealShortcuts = ${function:New-Shortcuts}; $RealFw = ${function:Invoke-FirewallStep}; $RealEula = ${function:Confirm-Eula}
@@ -1147,7 +1148,7 @@ $turkish = '[çğıöşüÇĞİÖŞÜ]'
 $newRoot = [IO.Path]::Combine($work, 'E10 fresh')
 $o = Invoke-SetupRun2 @{ H = @{ RootPath = $newRoot; Log = [IO.Path]::Combine($newRoot, 'yok.txt') }; Dil = 'en'; Chosen = $true; Fw = 'ready'; FwServer = $true; Quiet = $true }
 Check ($o.Printed -notlike $installError -and $o.Json.Language -ceq 'en' -and $o.Json.ChangePowerPlan -eq $false) 'E10 fresh install in English: Language=en, ChangePowerPlan=false written' ($o.Printed.Substring([Math]::Max(0, $o.Printed.Length - 600)))
-Check ($o.Printed.Contains('=== Minecraft Server Panel 3.0: setup ===') -and $o.Printed.Contains('[1/8] Install folder') -and $o.Printed.Contains('A new installation will be made.') -and $o.Printed.Contains('[8/8] Done') -and $o.Printed.Contains('Setup complete.') -and (Get-SummaryValue $o.Printed 'Panel language') -eq 'English' -and $o.Printed.Contains('Start the server with the "Start Server" shortcut')) 'E10 English banner, steps, summary and hints'
+Check ($o.Printed.Contains(('=== Minecraft Server Panel ' + $BannerVersion + ': setup ===')) -and $o.Printed.Contains('[1/8] Install folder') -and $o.Printed.Contains('A new installation will be made.') -and $o.Printed.Contains('[8/8] Done') -and $o.Printed.Contains('Setup complete.') -and (Get-SummaryValue $o.Printed 'Panel language') -eq 'English' -and $o.Printed.Contains('Start the server with the "Start Server" shortcut')) 'E10 English banner, steps, summary and hints'
 $desktopPath = [Environment]::GetFolderPath('Desktop')
 $satirlar = @($o.Printed -split "`n" | Where-Object { $_ -cmatch $turkish -and -not $_.Contains($desktopPath) })
 Check ($satirlar.Count -eq 0) 'E10 no Turkish letters anywhere in the English run' ($satirlar -join ' || ')
@@ -1156,7 +1157,7 @@ Check ($o.BuildArg -ceq '-Language en') 'E10 build.ps1 is called with -Language 
 
 $newRoot = [IO.Path]::Combine($work, 'E11 taze tr')
 $o = Invoke-SetupRun2 @{ H = @{ RootPath = $newRoot; Log = [IO.Path]::Combine($newRoot, 'yok.txt') }; Dil = 'tr'; Chosen = $false; Fw = 'ready'; FwServer = $true; Quiet = $true }
-Check ($o.Printed -notlike $installError -and $o.Json.Language -ceq 'tr' -and $o.Json.ChangePowerPlan -eq $false -and $o.Printed.Contains('=== Minecraft Server Panel 3.0 (Sunucu Paneli): kurulum ===') -and $o.Printed.Contains('Kurulum tamamlandı.') -and (Get-SummaryValue $o.Printed 'Panel dili') -eq 'Türkçe' -and (Get-SummaryValue $o.Printed 'Kısayollar') -eq 'masaüstünde: Sunucu Paneli, Sunucuyu Başlat, Sunucuyu Kapat') 'E11 fresh silent install in Turkish: Language=tr, ChangePowerPlan=false, Turkish output'
+Check ($o.Printed -notlike $installError -and $o.Json.Language -ceq 'tr' -and $o.Json.ChangePowerPlan -eq $false -and $o.Printed.Contains(('=== Minecraft Server Panel ' + $BannerVersion + ' (Sunucu Paneli): kurulum ===')) -and $o.Printed.Contains('Kurulum tamamlandı.') -and (Get-SummaryValue $o.Printed 'Panel dili') -eq 'Türkçe' -and (Get-SummaryValue $o.Printed 'Kısayollar') -eq 'masaüstünde: Sunucu Paneli, Sunucuyu Başlat, Sunucuyu Kapat') 'E11 fresh silent install in Turkish: Language=tr, ChangePowerPlan=false, Turkish output'
 Check ($o.BuildArg -ceq '-Language tr') 'E11 build.ps1 is called with -Language tr' ([string]$o.BuildArg)
 
 $h = New-FakeInstall 'E12 eski 2.0' $false
@@ -1272,21 +1273,21 @@ function New-ProcessMock([string[]]$a) {
 }
 $bracketDir = [IO.Path]::Combine($PK, 'MC [x]')
 $o = New-ProcessMock @('-Language', 'en', '-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts', '-Folder', $bracketDir)
-Check ($o.Kod -eq 1 -and $o.Printed.Contains('=== Minecraft Server Panel 3.0: setup ===') -and $o.Printed.Contains('[1/8] Install folder') -and $o.Printed.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Printed.Contains('[2/8]') -and -not [IO.Directory]::Exists($bracketDir)) 'P1 setup.ps1 -Language en: English run, refused in step 1, exit 1, nothing created' $o.Printed
+Check ($o.Kod -eq 1 -and $o.Printed.Contains(('=== Minecraft Server Panel ' + $BannerVersion + ': setup ===')) -and $o.Printed.Contains('[1/8] Install folder') -and $o.Printed.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Printed.Contains('[2/8]') -and -not [IO.Directory]::Exists($bracketDir)) 'P1 setup.ps1 -Language en: English run, refused in step 1, exit 1, nothing created' $o.Printed
 $o = New-ProcessMock @('-Language', 'tr', '-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts', '-Folder', $bracketDir)
-Check ($o.Kod -eq 1 -and $o.Printed.Contains('Minecraft Server Panel 3.0 (Sunucu Paneli)') -and $o.Printed.Contains('[1/8] Kurulum klas') -and $o.Printed.Contains('HATA: Klas') -and -not $o.Printed.Contains('[2/8]')) 'P2 setup.ps1 -Language tr: Turkish run, refused in step 1' $o.Printed
+Check ($o.Kod -eq 1 -and $o.Printed.Contains(('Minecraft Server Panel ' + $BannerVersion + ' (Sunucu Paneli)')) -and $o.Printed.Contains('[1/8] Kurulum klas') -and $o.Printed.Contains('HATA: Klas') -and -not $o.Printed.Contains('[2/8]')) 'P2 setup.ps1 -Language tr: Turkish run, refused in step 1' $o.Printed
 $o = New-ProcessMock @('-Language', 'de', '-Silent', '-Folder', $bracketDir)
 Check ($o.Kod -ne 0 -and $o.Printed -match 'Language' -and -not $o.Printed.Contains('[1/8]')) 'P3 -Language de is rejected before anything runs' $o.Printed
 $script:uiError = $false
 $expectedValue = 'tr'; try { if ([string](Microsoft.PowerShell.Utility\Get-UICulture).TwoLetterISOLanguageName -ine 'tr') { $expectedValue = 'en' } } catch { $expectedValue = 'en' }
 $o = New-ProcessMock @('-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts', '-Folder', $bracketDir)
-$banner = if ($expectedValue -eq 'en') { '=== Minecraft Server Panel 3.0: setup ===' } else { '(Sunucu Paneli): kurulum ===' }
+$banner = if ($expectedValue -eq 'en') { ('=== Minecraft Server Panel ' + $BannerVersion + ': setup ===') } else { '(Sunucu Paneli): kurulum ===' }
 Check ($o.Kod -eq 1 -and $o.Printed.Contains($banner) -and -not $o.Printed.Contains('Setup language')) ('P4 -Silent without -Language: no question, Windows display language used (' + $expectedValue + ')') $o.Printed
 # Decision 7: the same runs with the 2.x parameter names (the original P1-P4 used exactly these).
 $o = New-ProcessMock @('-Dil', 'en', '-Sessiz', '-SunucuIndirme', '-GuvenlikDuvariAtla', '-KisayolAtla', '-Klasor', $bracketDir)
-Check ($o.Kod -eq 1 -and $o.Printed.Contains('=== Minecraft Server Panel 3.0: setup ===') -and $o.Printed.Contains('[1/8] Install folder') -and $o.Printed.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Printed.Contains('[2/8]') -and -not $o.Printed.Contains('Setup language') -and -not [IO.Directory]::Exists($bracketDir)) 'P5 aliases -Dil en -Sessiz -SunucuIndirme -GuvenlikDuvariAtla -KisayolAtla -Klasor: same as P1' $o.Printed
+Check ($o.Kod -eq 1 -and $o.Printed.Contains(('=== Minecraft Server Panel ' + $BannerVersion + ': setup ===')) -and $o.Printed.Contains('[1/8] Install folder') -and $o.Printed.Contains('ERROR: The folder path cannot contain square brackets') -and -not $o.Printed.Contains('[2/8]') -and -not $o.Printed.Contains('Setup language') -and -not [IO.Directory]::Exists($bracketDir)) 'P5 aliases -Dil en -Sessiz -SunucuIndirme -GuvenlikDuvariAtla -KisayolAtla -Klasor: same as P1' $o.Printed
 $o = New-ProcessMock @('-Dil', 'tr', '-Sessiz', '-SunucuIndirme', '-GuvenlikDuvariAtla', '-KisayolAtla', '-Klasor', $bracketDir)
-Check ($o.Kod -eq 1 -and $o.Printed.Contains('Minecraft Server Panel 3.0 (Sunucu Paneli)') -and $o.Printed.Contains('[1/8] Kurulum klas') -and $o.Printed.Contains('HATA: Klas') -and -not $o.Printed.Contains('[2/8]')) 'P6 aliases with -Dil tr: same as P2' $o.Printed
+Check ($o.Kod -eq 1 -and $o.Printed.Contains(('Minecraft Server Panel ' + $BannerVersion + ' (Sunucu Paneli)')) -and $o.Printed.Contains('[1/8] Kurulum klas') -and $o.Printed.Contains('HATA: Klas') -and -not $o.Printed.Contains('[2/8]')) 'P6 aliases with -Dil tr: same as P2' $o.Printed
 $o = New-ProcessMock @('-Dil', 'de', '-Sessiz', '-Klasor', $bracketDir)
 Check ($o.Kod -ne 0 -and $o.Printed -match 'Dil|Language' -and -not $o.Printed.Contains('[1/8]')) 'P7 alias -Dil de is rejected by the same ValidateSet before anything runs' $o.Printed
 $o = New-ProcessMock @('-Sessiz', '-SunucuIndirme', '-GuvenlikDuvariAtla', '-KisayolAtla', '-EulaKabul', '-Klasor', $bracketDir)
@@ -1298,7 +1299,7 @@ Check ($o.Kod -eq 1 -and $o.Printed.Contains($banner) -and -not $o.Printed.Conta
 # of every Write-Host line, the prompts, the warnings and the return values must be identical in Turkish. The OLD lines
 # get exactly these renames before the comparison (and nothing else):
 $QRenames = @(
-  @('(?<=^H\[Green\]=== )Bedrock Server Panel 2\.1(?= \(Sunucu Paneli\): kurulum ===$)', 'Minecraft Server Panel 3.0'),  # product name and version in the banner
+  @('(?<=^H\[Green\]=== )Bedrock Server Panel 2\.1(?= \(Sunucu Paneli\): kurulum ===$)', ('Minecraft Server Panel ' + $BannerVersion)),  # product name and version in the banner
   @('MCSunucuPaneli', 'MinecraftServerPanel'),            # %LOCALAPPDATA% folder
   @('Minecraft Sunucu Paneli', 'Minecraft Server Panel'), # firewall rule group (decision 2)
   @('SunucuPaneli', 'ServerPanel'),                     # panel exe / process name
@@ -1488,7 +1489,7 @@ foreach ($ref in @(@{ ScriptFile = $V21Script; Ad = '2.1'; On = 'Q'; LineFilter 
       $newLines = @($newO.OutputLines | Where-Object { $_ -match $ref.LineFilter })
       $expectedExtra = 4
       if ($q.Ad -like '*declined*') { $expectedExtra = 1 }
-      Check ($newLines.Count -eq $expectedExtra -and $newLines[0] -match 'Minecraft Server Panel 3\.0 \(Sunucu Paneli\): kurulum') ($on + ' Invoke-Setup ' + $q.Ad + ': only the expected new lines vs 2.0 (' + $expectedExtra + ')') ($newLines -join ' || ')
+      Check ($newLines.Count -eq $expectedExtra -and $newLines[0] -match ('Minecraft Server Panel ' + [regex]::Escape($BannerVersion) + ' \(Sunucu Paneli\): kurulum')) ($on + ' Invoke-Setup ' + $q.Ad + ': only the expected new lines vs 2.0 (' + $expectedExtra + ')') ($newLines -join ' || ')
     }
     Stop-Probe $oldH; Stop-Probe $newH
   }
@@ -1544,7 +1545,7 @@ $cmdBytes = [IO.File]::ReadAllBytes($CmdPath)
 $cmdText = [Text.Encoding]::ASCII.GetString($cmdBytes)
 Check (@($cmdBytes | Where-Object { $_ -gt 127 }).Count -eq 0 -and -not [regex]::IsMatch($cmdText, '[^\r]\n') -and $cmdText.Contains('Kurulum tamamlanamadi, hata kodu: %EXIT_CODE%') -and $cmdText.Contains('Setup did not complete, error code: %EXIT_CODE%') -and $cmdText.Contains('First right-click the ZIP file') -and $cmdText.Contains('-File "%~dp0setup.ps1" %*')) 'R Setup.cmd: ASCII only, CRLF, messages in both languages, same launch line (setup.ps1)'
 $codeValue = [IO.File]::ReadAllText($SetupScript, [Text.Encoding]::UTF8)
-Check ($codeValue.Contains("[ValidateSet('tr', 'en')]") -and $codeValue.Contains("[Alias('Dil')]") -and $codeValue.Contains('$ProductName          = ''Minecraft Server Panel''') -and $codeValue.Contains('$Version              = ''''') -and $codeValue.Contains('[IO.Path]::Combine($SourceDir, ''VERSION'')') -and $Version -ceq '3.0') 'R setup.ps1: -Language tr|en parameter (alias -Dil), product name and version 3.0 (X.Y of app\VERSION)'
+Check ($codeValue.Contains("[ValidateSet('tr', 'en')]") -and $codeValue.Contains("[Alias('Dil')]") -and $codeValue.Contains('$ProductName          = ''Minecraft Server Panel''') -and $codeValue.Contains('$Version              = ''''') -and $codeValue.Contains('[IO.Path]::Combine($SourceDir, ''VERSION'')') -and $Version -ceq $BannerVersion -and $Version -cmatch '^3\.[1-9][0-9]*$') 'R setup.ps1: -Language tr|en parameter (alias -Dil), product name and version 3.x (X.Y of app\VERSION)'
 $allCode = [IO.File]::ReadAllText($Common, [Text.Encoding]::UTF8)
 $pa = [regex]::Match($allCode, '\$PlayitProgramName\s*=\s*''([^'']*)''').Groups[1].Value
 Check ($pa -eq 'Minecraft Server Panel 3.0' -and $pa.Length -le 30 -and $pa -notmatch '[^\x20-\x7E]') 'R common.ps1 (other group) $PlayitProgramName is "Minecraft Server Panel 3.0" (ASCII, <= 30)' $pa

@@ -3,7 +3,8 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 Use-Edition (Get-ServerEdition)   # Bedrock or Java (Paper): the edition chosen in the panel
-try { $Host.UI.RawUI.WindowTitle = (Get-LocalizedText 'Minecraft Sunucusu' 'Minecraft Server') } catch { }
+# The console window title names the edition the shortcut started (the shortcut names stay the same for both).
+try { $Host.UI.RawUI.WindowTitle = (Get-LocalizedText 'Minecraft Sunucusu' 'Minecraft Server') + $(if ($Edition -ceq 'java') { ' (Java)' } else { '' }) } catch { }
 
 if ($Edition -ceq 'java') { Write-Host (Get-LocalizedText '=== Minecraft Java Sunucusu ===' '=== Minecraft Java Server ===') -ForegroundColor Green }
 else { Write-Host (Get-LocalizedText '=== Minecraft Bedrock Sunucusu ===' '=== Minecraft Bedrock Server ===') -ForegroundColor Green }

@@ -288,6 +288,8 @@ yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyala
 - **Yedekler** kartı ikinci klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
   bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
+- Java Edition sunucusunun yedekleri oradaki `java` alt klasörüne kopyalanır (ilk kopyada oluşturulur); orada da ayrıca
+  en yeni 10 kopya tutulur.
 
 ## Dünya haritası (isteğe bağlı)
 

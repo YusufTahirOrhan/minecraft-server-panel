@@ -144,4 +144,14 @@ $env:FAKE_JAVA_MODE = 'normal'
 Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore) 'Bedrock folder still untouched'
 Remove-Item Env:\FAKE_JAVA_LOG, Env:\FAKE_JAVA_MODE -ErrorAction SilentlyContinue
 
+# The console windows of the Start/Stop shortcuts name the edition in their title (the shortcut names are the same for both).
+$titlePrefix = 'try { $Host.UI.RawUI.WindowTitle = '
+foreach ($f in @('start.ps1', 'stop.ps1')) {
+  $line = @([IO.File]::ReadAllLines((Join-Path $fakeApp $f), [Text.Encoding]::UTF8) | Where-Object { $_.StartsWith($titlePrefix) })
+  $expr = $(if ($line.Count -eq 1) { $line[0].Substring($titlePrefix.Length, $line[0].LastIndexOf(' } catch { }') - $titlePrefix.Length) } else { "'?'" })
+  $Edition = 'java'; $titleJava = [string](Invoke-Expression $expr)
+  $Edition = 'bedrock'; $titleBedrock = [string](Invoke-Expression $expr)
+  Check ($line.Count -eq 1 -and $titleJava -like 'Minecraft Se* (Java)*' -and $titleBedrock -like 'Minecraft Se*' -and $titleBedrock -notlike '*Java*') ($f + ': console title names the Java server, unchanged for Bedrock (' + $titleJava + ' / ' + $titleBedrock + ')')
+}
+Use-Edition 'java'
 Write-Outcome

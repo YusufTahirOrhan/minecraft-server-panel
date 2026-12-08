@@ -302,6 +302,8 @@ copies are kept there as well; only files named `backup_<date>.zip` are ever del
 - The **Backups** card shows the second folder and how many copies it holds (read-only). Restores always use
   the backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
+- Backups of the Java Edition server are copied to a `java` subfolder there (created on the first copy), which keeps
+  its own 10 newest copies.
 
 ## World map (optional)
 

@@ -549,4 +549,39 @@ static partial class ProbeFeatures
             try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
         }
     }
+
+    // ================================================================ second backup folder for the Java server (commit 9)
+    static void JavaSecondBackupTests()
+    {
+        Console.WriteLine("--- Java: second backup folder");
+        var saved = ReadSettings();
+        var second = Path.Combine(Work, "second-java");
+        try
+        {
+            Directory.CreateDirectory(second);
+            File.WriteAllText(Path.Combine(second, "backup_2026-01-01_10-00-00.zip"), "bedrock copy");
+            WriteSettings("{\"Language\":\"en\",\"SecondBackupFolder\":" + JsonString(second) + "}");
+            SetEdition("java");
+            var s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
+            Check(s2 != null && (string)s2["folder"] == Path.Combine(second, "java") && (bool)s2["available"] && ((object[])s2["backups"]).Length == 0,
+                "Java: the second folder's java\\ subfolder is shown (not created yet: no copies, folder still available)", s2);
+            Check(!Directory.Exists(Path.Combine(second, "java")), "listing created no java\\ folder", null);
+            Directory.CreateDirectory(Path.Combine(second, "java"));
+            File.WriteAllText(Path.Combine(second, "java", "backup_2026-02-01_10-00-00.zip"), "java copy");
+            s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
+            var names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
+            Check(names.SequenceEqual(new[] { "backup_2026-02-01_10-00-00.zip" }), "Java: only the copies in java\\ are listed", names);
+            SetEdition("bedrock");
+            s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
+            names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
+            Check(s2 != null && (string)s2["folder"] == second && names.SequenceEqual(new[] { "backup_2026-01-01_10-00-00.zip" }), "Bedrock: the folder itself, as before", s2);
+        }
+        finally
+        {
+            SetEdition("bedrock");
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            try { if (Directory.Exists(second)) Directory.Delete(second, true); } catch { }
+        }
+    }
 }

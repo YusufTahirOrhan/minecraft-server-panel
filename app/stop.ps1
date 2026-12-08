@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 Use-Edition (Get-ServerEdition)   # Bedrock or Java (Paper): a server left running is found by its edition's program path
 try { . (Join-Path $PSScriptRoot 'internet.ps1') } catch { }   # if it cannot be loaded, a leftover playit agent is still stopped by path
-try { $Host.UI.RawUI.WindowTitle = (Get-LocalizedText 'Minecraft Sunucusu - Kapat' 'Minecraft Server - Stop') } catch { }
+try { $Host.UI.RawUI.WindowTitle = (Get-LocalizedText 'Minecraft Sunucusu' 'Minecraft Server') + $(if ($Edition -ceq 'java') { ' (Java)' } else { '' }) + (Get-LocalizedText ' - Kapat' ' - Stop') } catch { }
 
 if ($Edition -ceq 'java') { Write-Host (Get-LocalizedText '=== Minecraft Java Sunucusu: Kapat ===' '=== Minecraft Java Server: Stop ===') -ForegroundColor Green }
 else { Write-Host (Get-LocalizedText '=== Minecraft Bedrock Sunucusu: Kapat ===' '=== Minecraft Bedrock Server: Stop ===') -ForegroundColor Green }

@@ -94,6 +94,27 @@ Check ($c.Status -ceq 'error') 'copy: a file that is not a backup_<ts>.zip -> er
 # local backups untouched by the second-folder retention
 Check (@(Get-ChildItem -LiteralPath $BackupsDir -Filter 'backup_*.zip').Count -ge 2) 'local backups are not touched'
 
+# ================= Java server: copies go to a java\ subfolder =================
+Use-Edition 'java'
+$javaWorld = Join-Path $WorldsDir 'World'
+[void][IO.Directory]::CreateDirectory($javaWorld)
+[IO.File]::WriteAllText((Join-Path $javaWorld 'level.dat'), 'java level', $utf8)
+Set-Second $second
+$bedrockCopies = @(Get-ChildItem -LiteralPath $second -File | Where-Object { $_.Name -match $BackupFilePattern } | ForEach-Object { $_.Name } | Sort-Object)
+Start-Sleep -Milliseconds 1100
+$yj = New-Backup
+$c = Copy-BackupToSecondFolder $yj.Path
+$javaSecond = Join-Path $second 'java'
+$javaCopy = Join-Path $javaSecond ([IO.Path]::GetFileName($yj.Path))
+Check ($yj.Path.StartsWith($JavaBackupsDir + '\') -and $c.Status -ceq 'ok' -and $c.File -ceq $javaCopy -and $c.Folder -ceq $javaSecond -and (Test-Path -LiteralPath $javaCopy)) 'Java: the copy goes to <second folder>\java (created when needed)' ($c.Status + ' ' + $c.File + ' ' + $c.Message)
+Check ((Get-FileHash -LiteralPath $javaCopy -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $yj.Path -Algorithm SHA256).Hash) 'Java: copy verified (SHA-256 equal)'
+$afterCopies = @(Get-ChildItem -LiteralPath $second -File | Where-Object { $_.Name -match $BackupFilePattern } | ForEach-Object { $_.Name } | Sort-Object)
+Check (($afterCopies -join ',') -ceq ($bedrockCopies -join ',') -and $c.Deleted.Count -eq 0) 'Java: the Bedrock copies in the folder itself are untouched (separate retention)'
+$missingBase = Join-Path $work 'second-missing'
+Set-Second $missingBase
+$c = Copy-BackupToSecondFolder $yj.Path
+Check ($c.Status -ceq 'unavailable' -and -not (Test-Path -LiteralPath $missingBase)) 'Java: second folder missing -> unavailable; neither it nor java\ is created'
+Use-Edition 'bedrock'
 # ================= stop flow wiring (server-host.ps1) =================
 $hostText = [IO.File]::ReadAllText((Join-Path $fakeApp 'server-host.ps1'), [Text.Encoding]::UTF8)
 $iBackup = $hostText.IndexOf('$y = New-Backup'); $iCopy = $hostText.IndexOf('Copy-BackupToSecondFolder $y.Path'); $iSummary = $hostText.IndexOf('Write-FileAtomic $LastShutdownFile')

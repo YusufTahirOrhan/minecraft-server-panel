@@ -725,6 +725,8 @@ $BackupFilePattern = '^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]
 # is not there right now (USB drive unplugged, OneDrive folder removed), Status = 'unavailable' and nothing is written; on any
 # other problem Status = 'error'. The copy is written as <name>.tmp, checked (size and SHA-256 equal to the local backup) and only
 # then renamed; only files whose name matches $BackupFilePattern (and our own leftover .tmp files) are ever deleted there.
+# Backups of the Java server go to a java\ subfolder there (created when needed), so the two servers' copies and their
+# retention stay apart.
 function Copy-BackupToSecondFolder([string]$BackupPath) {
   $r = [pscustomobject]@{ Status = 'off'; Folder = $null; File = $null; Message = $null; Deleted = @() }
   try {
@@ -738,6 +740,11 @@ function Copy-BackupToSecondFolder([string]$BackupPath) {
       $r.Status = 'unavailable'
       $r.Message = (Get-LocalizedText 'İkinci yedek klasörüne ulaşılamadı (sürücü takılı değil ya da klasör yok): {0}' 'The second backup folder is not available (drive not connected or folder missing): {0}') -f $folder
       return $r
+    }
+    if ($Edition -ceq 'java') {
+      $folder = Join-Path $folder 'java'
+      [void][IO.Directory]::CreateDirectory($folder)
+      $r.Folder = $folder
     }
     $size = (New-Object IO.FileInfo $BackupPath).Length
     if ($drive.AvailableFreeSpace -lt ($size + 1MB)) { throw ((Get-LocalizedText 'İkinci yedek klasöründe yeterli boş yer yok.' 'Not enough free space in the second backup folder.')) }
