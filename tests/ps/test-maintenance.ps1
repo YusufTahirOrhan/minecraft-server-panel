@@ -91,6 +91,39 @@ Remove-Item -LiteralPath $KeptFiles -Recurse -Force
 $restoreCode = [IO.File]::ReadAllText((Join-Path $appFolder 'restore.ps1'), [Text.Encoding]::UTF8)
 Check ($restoreCode.Contains("[IO.File]::WriteAllText((Join-Path `$tempRoot 'KEEP.txt'), `$backupName, `$utf8)") -and $restoreCode.Contains('New-Backup -Keep $backupName')) 'ps-10: marker written when the extracted world must be kept; Yedek-Al -Koru used'
 
+# Java server (-Edition java): the world and its dimension folders are restored together from java\backups; bedrock\ is untouched
+Use-Edition 'java'
+[void][IO.Directory]::CreateDirectory($JavaWorldsDir)
+[IO.File]::WriteAllText($PropertiesFile, "level-name=world`r`nwhite-list=true`r`n", $utf8)
+function Write-JavaFile([string]$relative, [string]$content) { $f = Join-Path $JavaWorldsDir $relative; [void][IO.Directory]::CreateDirectory((Split-Path -Parent $f)); [IO.File]::WriteAllText($f, $content) }
+Write-JavaFile 'world\level.dat' 'old'
+Write-JavaFile 'world_nether\DIM-1\region\r.0.0.mca' 'old nether'
+Write-JavaFile 'world_the_end\DIM1\region\r.0.0.mca' 'old end'
+Write-JavaFile 'other\level.dat' 'other'
+[void][IO.Directory]::CreateDirectory($JavaBackupsDir)
+$javaZip = Join-Path $JavaBackupsDir 'backup_2020-02-01_10-00-00.zip'
+$z = [IO.Compression.ZipFile]::Open($javaZip, [IO.Compression.ZipArchiveMode]::Create)
+try {
+  foreach ($e in @(@('worlds/world/level.dat', 'new'), @('worlds/world_nether/DIM-1/region/r.0.0.mca', 'new nether'), @('worlds/other/level.dat', 'other from backup'), @('server.properties', 'level-name=world'))) {
+    $g = $z.CreateEntry($e[0]); $w = New-Object IO.StreamWriter($g.Open()); $w.Write($e[1]); $w.Dispose()
+  }
+} finally { $z.Dispose() }
+$bedrockListing = (@(Get-ChildItem -LiteralPath $BedrockDir -Recurse -Force -File | Sort-Object FullName | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }) -join "`n")
+$r = Invoke-Restore @('-Edition', 'java', '-Backup', (Q $javaZip), '-World', 'world')
+Check ($r.Code -eq 0 -and $r.Outcome.Ok -and $r.Outcome.SafetyBackup) ('Java: restore of world + dimensions -> exit ' + $r.Code + ' ' + $r.Outcome.Message + ' ' + $r.ErrorText)
+Check ([IO.File]::ReadAllText((Join-Path $JavaWorldsDir 'world\level.dat')) -ceq 'new' -and [IO.File]::ReadAllText((Join-Path $JavaWorldsDir 'world_nether\DIM-1\region\r.0.0.mca')) -ceq 'new nether') 'Java: world and world_nether from the backup'
+Check (-not (Test-Path -LiteralPath (Join-Path $JavaWorldsDir 'world_the_end')) -and [IO.File]::ReadAllText((Join-Path $JavaWorldsDir 'other\level.dat')) -ceq 'other') 'Java: the_end (not in the backup) removed, so the world is not mixed; other worlds untouched'
+$safety = Join-Path $JavaBackupsDir $r.Outcome.SafetyBackup
+$names = @(); $z = [IO.Compression.ZipFile]::OpenRead($safety); try { $names = @($z.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }) } finally { $z.Dispose() }
+Check ($names -contains 'worlds/world_the_end/DIM1/region/r.0.0.mca' -and $names -contains 'worlds/world/level.dat' -and $names -contains 'server.properties') ('Java: safety backup in java\backups has the previous state: ' + ($names -join ', '))
+Check (-not (Test-Path -LiteralPath (Join-Path $AppDir 'restore')) -and (Read-ServerProperty 'level-name') -ceq 'world' -and (Read-ServerProperty 'white-list') -ceq 'true') 'Java: no temp folders left; server.properties kept'
+$bedrockAfter = (@(Get-ChildItem -LiteralPath $BedrockDir -Recurse -Force -File | Sort-Object FullName | ForEach-Object { $_.FullName + '|' + $_.Length + '|' + $_.LastWriteTimeUtc.Ticks }) -join "`n")
+Check ($bedrockAfter -ceq $bedrockListing) 'Java: bedrock\ untouched'
+$r = Invoke-Restore @('-Edition', 'java', '-Backup', (Q $zip1), '-World', 'Test')
+Check ($r.Code -eq 1 -and -not $r.Outcome.Ok) ('Java: a Bedrock backup is refused (only java\backups): ' + $r.Outcome.Message)
+$r = Invoke-Restore @('-Edition', 'java', '-Backup', (Q $javaZip), '-World', 'world_the_end')
+Check ($r.Code -eq 1 -and (Test-Path -LiteralPath (Join-Path $JavaWorldsDir 'world\level.dat'))) ('Java: a world the backup does not have is refused: ' + $r.Outcome.Message)
+Use-Edition 'bedrock'
 # ps-16: host start guard (block taken from the scratch host copy)
 $hostSourceText = [IO.File]::ReadAllText((Join-Path $appFolder 'server-host.ps1'), [Text.Encoding]::UTF8)
 $headBytes = $hostSourceText.IndexOf('  # An unfinished restore may have left')

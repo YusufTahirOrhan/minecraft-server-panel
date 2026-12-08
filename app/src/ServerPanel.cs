@@ -3615,8 +3615,11 @@ namespace ServerPanel
             bool activeExists = false;
             if (Directory.Exists(WorldsDir))
             {
-                foreach (var dir in new DirectoryInfo(WorldsDir).GetDirectories().OrderBy(x => x.Name))
+                var allDirs = new DirectoryInfo(WorldsDir).GetDirectories();
+                var allNames = allDirs.Select(x => x.Name).ToList();
+                foreach (var dir in allDirs.OrderBy(x => x.Name))
                 {
+                    if (IsJava && IsJavaDimensionOf(dir.Name, allNames)) continue;   // shown as part of its world
                     long size = 0;
                     DateTime last = dir.LastWriteTime;
                     try
@@ -3628,6 +3631,19 @@ namespace ServerPanel
                         }
                     }
                     catch { }
+                    if (IsJava)
+                        foreach (var dim in new[] { dir.Name + "_nether", dir.Name + "_the_end" })
+                            try
+                            {
+                                var dimDir = new DirectoryInfo(Path.Combine(WorldsDir, dim));
+                                if (!dimDir.Exists) continue;
+                                foreach (var f in dimDir.EnumerateFiles("*", SearchOption.AllDirectories))
+                                {
+                                    size += f.Length;
+                                    if (f.LastWriteTime > last) last = f.LastWriteTime;
+                                }
+                            }
+                            catch { }
                     string visible = null;
                     try
                     {
@@ -3655,6 +3671,8 @@ namespace ServerPanel
             s["mode"] = ReadProperty("gamemode");
             s["difficulty"] = ReadProperty("difficulty");
             s["seed"] = ReadProperty("level-seed");
+            s["edition"] = currentEdition;
+            if (IsJava) s["levelType"] = ReadProperty("level-type");
             s["worlds"] = list;
             s["off"] = IsServerOff() && !IsUpdateRunning() && !IsMaintenanceRunning();
             return s;
@@ -3678,6 +3696,8 @@ namespace ServerPanel
                 }
                 if (found == null) return Result(false, T("Dünya bulunamadı.", "World not found."));
                 folder = found.Name;
+                if (IsJava && IsJavaDimensionOf(folder, new DirectoryInfo(WorldsDir).GetDirectories().Select(x => x.Name)))
+                    return Result(false, T("Bu klasör bir dünyanın Nether/End boyutu; dünyanın kendisini seçin.", "This folder is a world's Nether/End dimension; select the world itself."));
                 // Windows ignores a trailing dot or space: a folder with such a name would open as a different folder in the server.
                 if (folder.EndsWith(".") || folder.EndsWith(" "))
                     return Result(false, T("Bu dünyanın klasör adı nokta ya da boşlukla bittiği için seçilemez.", "This world can't be selected because its folder name ends with a dot or a space."));
@@ -3718,6 +3738,15 @@ namespace ServerPanel
                     return Result(false, T("Dünya adında yalnızca harf, rakam, boşluk, - ve _ kullanın.", "Use only letters, digits, spaces, - and _ in the world name."));
                 if (Directory.Exists(Path.Combine(WorldsDir, name)))
                     return Result(false, T("Bu adda bir dünya zaten var; listeden seçebilirsiniz.", "A world with this name already exists; you can select it from the list."));
+                string levelType = null;
+                if (IsJava)
+                {
+                    if (name.EndsWith("_nether", StringComparison.OrdinalIgnoreCase) || name.EndsWith("_the_end", StringComparison.OrdinalIgnoreCase)
+                        || Directory.Exists(Path.Combine(WorldsDir, name + "_nether")) || Directory.Exists(Path.Combine(WorldsDir, name + "_the_end")))
+                        return Result(false, T("Bu ad Java dünyalarının boyut klasörleriyle karışır; başka bir ad seçin.", "This name clashes with the dimension folders of Java worlds; choose another name."));
+                    levelType = Str(g, "levelType") ?? "minecraft:normal";
+                    if (!JavaLevelTypes.Contains(levelType)) return Result(false, T("Geçersiz dünya türü.", "Invalid world type."));
+                }
                 var seed = (Str(g, "seed") ?? "").Trim();
                 if (seed.Length > 40 || seed.IndexOfAny(new[] { '\r', '\n' }) >= 0)
                     return Result(false, T("Tohum en fazla 40 karakter olmalı.", "The seed can be at most 40 characters long."));
@@ -3731,6 +3760,7 @@ namespace ServerPanel
                 changes["level-seed"] = seed;
                 changes["gamemode"] = mode;
                 changes["difficulty"] = difficulty;
+                if (levelType != null) changes["level-type"] = levelType;
                 WriteProperties(changes);
                 var d = new Dictionary<string, object>();
                 d["mode"] = mode;
@@ -6670,6 +6700,26 @@ namespace ServerPanel
 
         // ---------------------------------------------------------------- Backups and folders
 
+        // Java world types for a new world (level-type in server.properties).
+        static readonly string[] JavaLevelTypes = { "minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified" };
+
+        // A Java dimension folder next to its world (<world>_nether, <world>_the_end): shown, backed up and restored as part of the world.
+        static bool IsJavaDimensionOf(string folder, IEnumerable<string> all)
+        {
+            foreach (var suffix in new[] { "_nether", "_the_end" })
+                if (folder.Length > suffix.Length && folder.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+                    && all.Any(x => string.Equals(x, folder.Substring(0, folder.Length - suffix.Length), StringComparison.OrdinalIgnoreCase))) return true;
+            return false;
+        }
+
+        // Worlds of a backup without the Java dimension folders (Bedrock: all).
+        static List<string> RestorableWorlds(BackupSummary summary)
+        {
+            if (summary == null) return new List<string>();
+            if (!IsJava) return summary.WorldsDir;
+            return summary.WorldsDir.Where(x => !IsJavaDimensionOf(x, summary.WorldsDir)).ToList();
+        }
+
         static Dictionary<string, object> GetBackups()
         {
             var list = new List<object>();
@@ -6684,7 +6734,7 @@ namespace ServerPanel
                     r["date"] = f.LastWriteTime.ToString("s");
                     // Manually named zips cannot be restored (the name must match backup_<date>.zip); they are not opened.
                     var summary = BackupNamePattern.IsMatch(f.Name) ? GetBackupSummary(f) : null;
-                    r["worlds"] = summary != null ? summary.WorldsDir : new List<string>();
+                    r["worlds"] = RestorableWorlds(summary);
                     r["activeWorld"] = summary != null ? summary.ActiveWorld : null;
                     names.Add(f.Name);
                     list.Add(r);
@@ -6820,7 +6870,7 @@ namespace ServerPanel
                 if (!IsServerOff()) return Result(false, T("Geri yüklemek için önce sunucuyu kapatın.", "Stop the server before restoring."));
                 var file = new FileInfo(Path.Combine(BackupsDir, name));
                 if (!file.Exists || !IsUnder(file.FullName, BackupsDir)) return Result(false, T("Yedek bulunamadı.", "Backup not found."));
-                selected = GetBackupSummary(file).WorldsDir.FirstOrDefault(x => string.Equals(x, world, StringComparison.OrdinalIgnoreCase));
+                selected = RestorableWorlds(GetBackupSummary(file)).FirstOrDefault(x => string.Equals(x, world, StringComparison.OrdinalIgnoreCase));
                 if (selected == null) return Result(false, T("Bu yedekte \"" + world + "\" adlı dünya yok.", "This backup has no world named \"" + world + "\"."));
                 if (!File.Exists(RestoreScript)) return Result(false, T("Geri yükleme betiği (restore.ps1) bulunamadı.", "The restore script (restore.ps1) was not found."));
                 // The script switches level-name to the restored world; the currently selected world's game mode and difficulty are saved first
@@ -6845,6 +6895,7 @@ namespace ServerPanel
                     + "& " + PsQuote(RestoreScript) + " -Backup " + PsQuote(file.FullName) + " -World " + PsQuote(selected)
                     + (target.ContainsKey("gamemode") ? " -GameMode " + PsQuote(target["gamemode"]) : "")
                     + (target.ContainsKey("difficulty") ? " -Difficulty " + PsQuote(target["difficulty"]) : "")
+                    + (IsJava ? " -Edition java" : "")
                     + " -Panel\n"
                     + "exit $LASTEXITCODE\n";
                 restoreRunning = true;

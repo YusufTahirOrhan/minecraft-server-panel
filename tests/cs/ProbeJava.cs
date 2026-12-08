@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -318,6 +319,74 @@ static partial class ProbeFeatures
             var steve = players.Cast<Dictionary<string, object>>().FirstOrDefault(x => (string)x["name"] == "Steve");
             Check(players.Length == 2 && steve != null && (int)steve["session"] == 2 && !(bool)steve["online"], "player history from app\\java\\players.json", h);
             Check(!File.Exists(Path.Combine(BedrockDir, "allowlist.json")) || !File.ReadAllText(Path.Combine(BedrockDir, "allowlist.json")).Contains("Steve"), "Bedrock allowlist.json untouched", null);
+        }
+        finally
+        {
+            SetEdition("bedrock");
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
+            try { if (Directory.Exists(state)) Directory.Delete(state, true); } catch { }
+        }
+    }
+
+    // ================================================================ Java worlds and backups (commit 6c)
+    static void JavaWorldsTests()
+    {
+        Console.WriteLine("--- Java: worlds and backups");
+        var javaRoot = Path.Combine(RootDir, "java");
+        var worlds = Path.Combine(javaRoot, "worlds");
+        var props = Path.Combine(javaRoot, "server.properties");
+        var state = Path.Combine(AppDir, "java");
+        var saved = ReadSettings();
+        try
+        {
+            WriteSettings("{\"Language\":\"en\"}");
+            foreach (var f in new[] { "world\\level.dat", "world_nether\\DIM-1\\region\\r.0.0.mca", "world_the_end\\DIM1\\region\\r.0.0.mca", "Second\\level.dat" })
+            {
+                var path = Path.Combine(worlds, f);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllBytes(path, new byte[1000]);
+            }
+            File.WriteAllText(props, "level-name=world\r\ngamemode=survival\r\ndifficulty=easy\r\nlevel-type=minecraft\\:normal\r\n", new UTF8Encoding(false));
+            SetEdition("java");
+            var w = J(Get("/api/worlds"));
+            var folders = ((object[])D(w, "worlds")).Cast<Dictionary<string, object>>().Select(x => (string)x["folder"]).ToList();
+            Check(folders.Count == 2 && folders.Contains("world") && folders.Contains("Second"), "worlds: dimension folders are not listed on their own", w);
+            var main = ((object[])D(w, "worlds")).Cast<Dictionary<string, object>>().First(x => (string)x["folder"] == "world");
+            Check(Convert.ToInt64(main["bytes"]) == 3000 && (bool)main["active"] && (string)D(w, "edition") == "java", "world size includes its Nether and End", main);
+            var y = J(Post("/api/world/select", "{\"folder\":\"world_nether\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("dimension"), "a dimension folder can't be selected", y);
+            y = J(Post("/api/world/select", "{\"folder\":\"Second\"}"));
+            Check((bool)D(y, "done") && File.ReadAllText(props).Contains("level-name=Second"), "select another Java world", y);
+            Check(File.Exists(Path.Combine(state, "world-settings.json")), "world settings in app\\java", null);
+            y = J(Post("/api/world/new", "{\"name\":\"Flat One\",\"mode\":\"creative\",\"difficulty\":\"peaceful\",\"levelType\":\"minecraft:flat\",\"seed\":\"42\"}"));
+            var text = File.ReadAllText(props);
+            Check((bool)D(y, "done") && text.Contains("level-name=Flat One") && text.Contains("level-type=minecraft:flat") && text.Contains("level-seed=42"), "new Java world with a world type", new object[] { y, text });
+            foreach (var bad in new[] { "{\"name\":\"x\",\"levelType\":\"minecraft:void\"}", "{\"name\":\"Base_nether\"}", "{\"name\":\"world\"}" })
+            {
+                y = J(Post("/api/world/new", bad));
+                Check(!(bool)D(y, "done"), "new world refused: " + bad, y);
+            }
+            Directory.CreateDirectory(Path.Combine(worlds, "Lonely_nether"));
+            y = J(Post("/api/world/new", "{\"name\":\"Lonely\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("dimension"), "new world refused when its dimension folder name is taken", y);
+
+            var backups = Path.Combine(javaRoot, "backups");
+            Directory.CreateDirectory(backups);
+            var zipPath = Path.Combine(backups, "backup_2026-12-01_10-00-00.zip");
+            using (var z = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+                foreach (var e in new[] { "worlds/world/level.dat", "worlds/world_nether/level.dat", "worlds/world_the_end/level.dat", "worlds/Other_nether/level.dat", "server.properties" })
+                    using (var s = z.CreateEntry(e).Open()) s.WriteByte(65);
+            var b = J(Get("/api/backups"));
+            var bw = ((object[])D((Dictionary<string, object>)((object[])D(b, "backups"))[0], "worlds")).Cast<string>().ToList();
+            Check(bw.Count == 2 && bw.Contains("world") && bw.Contains("Other_nether"), "backup worlds: dimension folders of a listed world hidden", bw);
+            y = J(Post("/api/backup/restore", "{\"name\":\"backup_2026-12-01_10-00-00.zip\",\"world\":\"world_nether\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("no world"), "restoring a dimension folder alone is refused", y);
+            Check(!File.Exists(Path.Combine(BedrockDir, "backups", "backup_2026-12-01_10-00-00.zip")), "the Java backup is only in java\\backups", null);
+            SetEdition("bedrock");
+            b = J(Get("/api/backups"));
+            Check(!((object[])D(b, "backups")).Cast<Dictionary<string, object>>().Any(x => (string)x["name"] == "backup_2026-12-01_10-00-00.zip"), "Bedrock backups list does not show Java backups", b);
         }
         finally
         {

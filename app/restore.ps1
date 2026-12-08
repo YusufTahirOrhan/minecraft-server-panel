@@ -1,5 +1,7 @@
 ﻿# Restores one world from a backup. The panel's Backups card runs this with "Restore"; it can also be run by hand:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File "<install folder>\app\restore.ps1" -Backup "<install folder>\bedrock\backups\backup_....zip" -World "<world folder>" [-GameMode <game mode>] [-Difficulty <difficulty>]
+#   Java server: -Edition java -Backup "<install folder>\java\backups\backup_....zip"; the world's dimension folders <World>_nether and
+#   <World>_the_end are restored with it (a dimension missing from the backup is removed too, so the world is never mixed).
 # Runs only while the server is stopped; while it runs the server cannot be started and no update can be done.
 #  1. Only worlds/<World>/ is extracted from the backup to a temp folder (file paths that leave the folder are rejected).
 #  2. A normal backup (safety backup) is made of the current state of all worlds; the backup being restored is not
@@ -15,11 +17,15 @@ param(
   [string]$World,   # folder name of the world to restore (worlds/<name>/ in the backup)
   [string]$GameMode,     # optional: this world's game mode (survival, creative, adventure) -> gamemode
   [string]$Difficulty,  # optional: this world's difficulty (peaceful, easy, normal, hard) -> difficulty
+  [string]$Edition = 'bedrock',   # bedrock | java (anything else counts as bedrock)
   [switch]$Panel    # started from the panel: only the result line is written to stdout
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$isJava = $Edition -ceq 'java'   # (read before common.ps1, which sets its own $Edition)
 . (Join-Path $PSScriptRoot 'common.ps1')
+if ($isJava) { Use-Edition 'java' }
+$ServerExeName = [IO.Path]::GetFileName($ServerExe)   # bedrock_server.exe or java.exe
 
 $RestoreDir = Join-Path $AppDir 'restore'
 $Time = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
@@ -72,6 +78,20 @@ function Get-ResultLine([bool]$done, [string]$message) {
   return ('{"Ok":' + $t + ',"Message":"' + (ConvertTo-JsonEscaped $message) + '","SafetyBackup":' + $safetyBackupJson + '}')
 }
 
+# Puts everything back as it was before step 5 (Java dimension folders in reverse order, then the world). $true if all of it worked.
+function Undo-WorldMoves {
+  try {
+    for ($i = $dimMoves.Count - 1; $i -ge 0; $i--) {
+      $m = $dimMoves[$i]
+      if ($m.Placed) { [IO.Directory]::Move($m.Target, $m.Temp); $m.Placed = $false }
+      if ($m.Previous) { [IO.Directory]::Move($m.Previous, $m.Target); $m.Previous = $null }
+    }
+    if (Test-Path -LiteralPath $targetWorld) { [IO.Directory]::Move($targetWorld, $tempWorld) }
+    if ($script:previousFolder) { [IO.Directory]::Move($script:previousFolder, $targetWorld); $script:previousFolder = $null }
+    return $true
+  } catch { return $false }
+}
+
 $created = $false
 $mutex = $null
 try { $mutex = New-Object System.Threading.Mutex($true, $MaintenanceMutexName, [ref]$created) } catch { $created = $false }
@@ -88,6 +108,8 @@ $tempRoot = $null      # <RootDir>\app\restore\<guid>
 $tempWorld = $null    # world extracted from the backup
 $tempKeep = $false
 $previousFolder = $null   # the world's current state stays here while it is being replaced
+$dimMoves = New-Object System.Collections.Generic.List[object]   # Java dimension folders: Target, Temp, Previous, Placed
+$targetWorld = $null
 try {
   Initialize-Folders
   $script:record = New-Object IO.StreamWriter((Join-Path $LogsDir ('restore_' + $Time + '.log')), $true, $utf8)
@@ -97,7 +119,7 @@ try {
   # 1. The server and updates must be stopped (checked after the restore lock is taken).
   if (Test-HostRunning) { Stop-WithError (Get-LocalizedText 'Sunucu çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server is running. Stop the server before restoring.') }
   if (Test-UpdateRunning) { Stop-WithError (Get-LocalizedText 'Sunucu güncelleniyor. Güncelleme bitince yeniden deneyin.' 'The server is being updated. Try again when the update finishes.') }
-  if ((Get-ServerProcesses).Count -gt 0) { Stop-WithError (Get-LocalizedText 'Sunucu (bedrock_server.exe) çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server (bedrock_server.exe) is running. Stop the server before restoring.') }
+  if ((Get-ServerProcesses).Count -gt 0) { Stop-WithError ((Get-LocalizedText 'Sunucu ({0}) çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server ({0}) is running. Stop the server before restoring.') -f $ServerExeName) }
 
   # 2. Inputs.
   if ([string]::IsNullOrWhiteSpace($Backup)) { Stop-WithError (Get-LocalizedText 'Yedek dosyası belirtilmedi.' 'No backup file was given.') }
@@ -135,28 +157,33 @@ try {
   $tempRoot = Join-Path $RestoreDir ([Guid]::NewGuid().ToString('N'))
   $tempWorld = Join-Path $tempRoot $World
   [void][IO.Directory]::CreateDirectory($tempWorld)
-  $tempFull = [IO.Path]::GetFullPath($tempWorld).TrimEnd('\') + '\'
-  $prefix = 'worlds/' + $World + '/'
+  # Java: the dimension folders are extracted next to the world (only if the backup has them).
+  $folders = @($World)
+  if ($isJava) { $folders += @(($World + '_nether'), ($World + '_the_end')) }
   $fileCount = 0
   Write-Log ((Get-LocalizedText 'Yedek açılıyor: ' 'Opening the backup: ') + $backupName)
   $zip = $null
   try { $zip = [IO.Compression.ZipFile]::OpenRead($backupPath) } catch { Stop-WithError ((Get-LocalizedText 'Yedek dosyası açılamadı (bozuk olabilir): ' 'Could not open the backup file (it may be damaged): ') + (Get-ErrorText $_)) }
   try {
-    foreach ($g in $zip.Entries) {
-      $name = $g.FullName.Replace('\', '/')
-      if (-not $name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
-      $relative = $name.Substring($prefix.Length)
-      if ($relative.Length -eq 0) { continue }
-      # Zip-slip protection: the target path is resolved and must stay inside the temp folder.
-      $target = $null
-      try { $target = [IO.Path]::GetFullPath($tempFull + $relative.Replace('/', '\')) } catch { $target = $null }
-      if (-not $target -or -not $target.StartsWith($tempFull, [StringComparison]::OrdinalIgnoreCase)) {
-        Stop-WithError ((Get-LocalizedText 'Yedekte güvenli olmayan bir dosya yolu var ("{0}"); geri yükleme yapılmadı.' 'The backup contains an unsafe file path ("{0}"); nothing was restored.') -f $g.FullName)
+    foreach ($folder in $folders) {
+      $tempFull = [IO.Path]::GetFullPath((Join-Path $tempRoot $folder)).TrimEnd('\') + '\'
+      $prefix = 'worlds/' + $folder + '/'
+      foreach ($g in $zip.Entries) {
+        $name = $g.FullName.Replace('\', '/')
+        if (-not $name.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $relative = $name.Substring($prefix.Length)
+        if ($relative.Length -eq 0) { continue }
+        # Zip-slip protection: the target path is resolved and must stay inside the temp folder.
+        $target = $null
+        try { $target = [IO.Path]::GetFullPath($tempFull + $relative.Replace('/', '\')) } catch { $target = $null }
+        if (-not $target -or -not $target.StartsWith($tempFull, [StringComparison]::OrdinalIgnoreCase)) {
+          Stop-WithError ((Get-LocalizedText 'Yedekte güvenli olmayan bir dosya yolu var ("{0}"); geri yükleme yapılmadı.' 'The backup contains an unsafe file path ("{0}"); nothing was restored.') -f $g.FullName)
+        }
+        if ($name.EndsWith('/', [StringComparison]::Ordinal)) { [void][IO.Directory]::CreateDirectory($target); continue }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($g, $target, $false)
+        if ($folder -ceq $World) { $fileCount++ }
       }
-      if ($name.EndsWith('/', [StringComparison]::Ordinal)) { [void][IO.Directory]::CreateDirectory($target); continue }
-      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-      [IO.Compression.ZipFileExtensions]::ExtractToFile($g, $target, $false)
-      $fileCount++
     }
   } catch [System.ApplicationException] { throw }
   catch { Stop-WithError ((Get-LocalizedText 'Yedek açılamadı: ' 'Could not extract the backup: ') + (Get-ErrorText $_)) }
@@ -177,7 +204,7 @@ try {
   $sourceDeleted = @($y.Deleted) -contains $backupName
 
   # 5. Replace the world folder (a move on the same disk: fast and atomic). If it fails, the old folder is put back.
-  if ((Get-ServerProcesses).Count -gt 0) { Stop-WithError (Get-LocalizedText 'Sunucu (bedrock_server.exe) bu sırada başlatılmış; geri yükleme yapılmadı.' 'The server (bedrock_server.exe) was started in the meantime; nothing was restored.') }
+  if ((Get-ServerProcesses).Count -gt 0) { Stop-WithError ((Get-LocalizedText 'Sunucu ({0}) bu sırada başlatılmış; geri yükleme yapılmadı.' 'The server ({0}) was started in the meantime; nothing was restored.') -f $ServerExeName) }
   $worldsFolder = $WorldsDir
   [void][IO.Directory]::CreateDirectory($worldsFolder)
   $targetWorld = Join-Path $worldsFolder $World
@@ -198,6 +225,24 @@ try {
     Stop-WithError ((Get-LocalizedText 'Dünya yerine konamadı: {0} Dünya eski haliyle bırakıldı.' 'Could not put the world in place: {0} The world was left as it was.') -f $reason)
   }
   Write-Log ((Get-LocalizedText 'Yedekteki dünya yerine kondu: ' 'The world from the backup is in place: ') + $targetWorld)
+  # Java: the dimension folders are replaced too (a dimension the backup does not have is moved aside, so the world is not mixed).
+  if ($isJava) {
+    try {
+      foreach ($dim in @(($World + '_nether'), ($World + '_the_end'))) {
+        $m = [pscustomobject]@{ Target = (Join-Path $worldsFolder $dim); Temp = (Join-Path $tempRoot $dim); Previous = $null; Placed = $false }
+        $dimMoves.Add($m)
+        if (Test-Path -LiteralPath $m.Target) {
+          $m.Previous = Join-Path $RestoreDir ('previous-' + $dim + '-' + $Time)
+          [IO.Directory]::Move($m.Target, $m.Previous)
+        }
+        if (Test-Path -LiteralPath $m.Temp) { [IO.Directory]::Move($m.Temp, $m.Target); $m.Placed = $true; Write-Log ((Get-LocalizedText 'Boyut klasörü yerine kondu: ' 'Dimension folder in place: ') + $m.Target) }
+      }
+    } catch {
+      $reason = Get-ErrorText $_
+      if (Undo-WorldMoves) { Stop-WithError ((Get-LocalizedText 'Dünya yerine konamadı: {0} Dünya eski haliyle bırakıldı.' 'Could not put the world in place: {0} The world was left as it was.') -f $reason) }
+      Stop-WithError ((Get-LocalizedText 'Dünya yerine konamadı ({0}) ve değişiklik geri alınamadı. Dünyanın eski hali şurada: {1} (güvenlik yedeğinde de var).' 'Could not put the world in place ({0}), and the change could not be undone. The previous world is here: {1} (it is also in the safety backup).') -f $reason, $RestoreDir)
+    }
+  }
 
   # 6. Select this world: level-name (and, if given, gamemode / difficulty) change in server.properties in one go.
   try {
@@ -209,12 +254,7 @@ try {
     else { Write-ServerProperty $changes; Write-Log ('server.properties: ' + (($different | ForEach-Object { $_ + '=' + $changes[$_] }) -join ', ')) }
   } catch {
     $reason = Get-ErrorText $_
-    $backTaken = $false
-    try {
-      [IO.Directory]::Move($targetWorld, $tempWorld)
-      if ($previousFolder) { [IO.Directory]::Move($previousFolder, $targetWorld); $previousFolder = $null }
-      $backTaken = $true
-    } catch { }
+    $backTaken = Undo-WorldMoves
     if ($backTaken) { Stop-WithError ((Get-LocalizedText 'server.properties güncellenemedi: {0} Dünya eski haliyle bırakıldı.' 'Could not update server.properties: {0} The world was left as it was.') -f $reason) }
     $suffix = ''
     if ($previousFolder) { $suffix = (Get-LocalizedText ' Dünyanın eski hali şurada: {0}.' ' The previous world is here: {0}.') -f $previousFolder }
@@ -227,6 +267,12 @@ try {
     try { Remove-Item -LiteralPath $previousFolder -Recurse -Force; Write-Log (Get-LocalizedText 'Dünyanın eski hali silindi (güvenlik yedeğinde duruyor).' 'Deleted the previous world (it is kept in the safety backup).') }
     catch { Write-Log ((Get-LocalizedText 'WARNING: dünyanın eski hali silinemedi: ' 'WARNING: could not delete the previous world: ') + $previousFolder + ' (' + (Get-ErrorText $_) + ')') }
     $previousFolder = $null
+  }
+  foreach ($m in $dimMoves) {
+    if ($m.Previous) {
+      try { Remove-Item -LiteralPath $m.Previous -Recurse -Force }
+      catch { Write-Log ((Get-LocalizedText 'WARNING: boyut klasörünün eski hali silinemedi: ' 'WARNING: could not delete the previous dimension folder: ') + $m.Previous + ' (' + (Get-ErrorText $_) + ')') }
+    }
   }
   $message = (Get-LocalizedText '"{0}" dünyası {1} tarihli yedekten geri yüklendi; sunucu başlatıldığında bu dünya açılır. Dünyanın önceki hali güvenlik yedeğinde: {2}.' 'The world "{0}" was restored from the backup of {1}; it opens when the server starts. The previous state of the world is in the safety backup: {2}.') -f $World, (Format-BackupDate $backupName), $script:safetyBackup
   if ($sourceDeleted) { $message += (Get-LocalizedText ' Not: geri yüklenen yedek en eskisiydi; yedek sayısı sınırı ({0}) yüzünden listeden silindi.' ' Note: the restored backup was the oldest one; it was removed from the list because of the backup limit ({0}).') -f $BackupCount }
