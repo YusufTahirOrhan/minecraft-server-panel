@@ -685,7 +685,11 @@
       'rule.announceAdvancements': 'Başarımlar sohbette duyurulsun',
       'rule.fallDamage': 'Düşme hasarı olsun',
       'rule.fireDamage': 'Ateş hasarı olsun',
-      'rule.drowningDamage': 'Boğulma hasarı olsun'
+      'rule.drowningDamage': 'Boğulma hasarı olsun',
+      'banner.javaFirewall': 'Güvenlik duvarında Java sunucusu için izin kuralı yok: yerel ağdaki oyuncular bağlanamaz. Kuralları eklemek için Windows bir kez izin ister.',
+      'banner.javaFirewallRemote': 'Güvenlik duvarında Java sunucusu için izin kuralı yok: yerel ağdaki oyuncular bağlanamaz. Kurallar bilgisayardaki panelden eklenebilir.',
+      'banner.javaFirewallButton': 'Kuralları ekle',
+      'banner.javaFirewallWaiting': 'Windows izni bekleniyor…'
     },
     en: {
       'page.title': 'Server Panel',
@@ -1366,7 +1370,11 @@
       'rule.announceAdvancements': 'Announce advancements in chat',
       'rule.fallDamage': 'Fall damage',
       'rule.fireDamage': 'Fire damage',
-      'rule.drowningDamage': 'Drowning damage'
+      'rule.drowningDamage': 'Drowning damage',
+      'banner.javaFirewall': 'There is no firewall allow rule for the Java server: players on the local network cannot connect. Windows asks for permission once to add the rules.',
+      'banner.javaFirewallRemote': 'There is no firewall allow rule for the Java server: players on the local network cannot connect. The rules can be added from the panel on the computer.',
+      'banner.javaFirewallButton': 'Add the rules',
+      'banner.javaFirewallWaiting': 'Waiting for Windows permission…'
     }
   };
 
@@ -1998,6 +2006,11 @@
         text = t('banner.maintenance');
       } else if (javaMissing()) {
         text = t('banner.javaSetup');
+      } else if (isJava() && javaInfo() && javaInfo().installed && javaInfo().rulesOk === false) {
+        // The Java server's firewall rules are missing: players on the local network cannot connect. Added with one Windows
+        // permission prompt, so only from the panel on the server computer.
+        text = t(state.local ? 'banner.javaFirewall' : 'banner.javaFirewallRemote');
+        if (state.local) button = el('button', { class: 'button secondary small', onclick: addJavaFirewall }, t('banner.javaFirewallButton'));
       } else if (state.oldSession >= 2) {
         text = t('banner.oldSession');
         button = el('button', { class: 'button secondary small', onclick: fixPower }, t('banner.fixPower'));
@@ -2016,6 +2029,18 @@
     s.textContent = '';
     s.append(el('p', null, text));
     if (button) s.append(button);
+  }
+
+  async function addJavaFirewall(e) {
+    const b = e.currentTarget;
+    b.disabled = true;
+    b.textContent = t('banner.javaFirewallWaiting');
+    try {
+      await action('/api/java/firewall', {});
+    } finally {
+      $('banner').dataset.signature = '';
+      statusTask.now();
+    }
   }
 
   async function fixPower(e) {

@@ -106,6 +106,15 @@ $PanelRules = @(
      Ports = @('Any'); Profile = 'Domain,Public'; ProfileMask = 5; Remote = 'Any' }
 )
 
+# For java\runtime\bin\java.exe (the optional Java Edition server, installed from the panel). Only set up when it is installed;
+# names and format match the rules the panel creates itself (ServerPanel.cs JavaRuleCreateScript).
+$JavaRules = @(
+  @{ Name = 'Java Server - local network (TCP 25565)'; Action = 'Allow'; Protocol = 'TCP'
+     Ports = @('25565'); Profile = 'Private'; ProfileMask = 2; Remote = 'LocalSubnet' },
+  @{ Name = 'Java Server - blocked on public and domain networks'; Action = 'Block'; Protocol = 'Any'
+     Ports = @('Any'); Profile = 'Domain,Public'; ProfileMask = 5; Remote = 'Any' }
+)
+
 $script:warnings = New-Object System.Collections.Generic.List[string]
 $script:serverRulesOk = $false   # set by Invoke-FirewallStep
 $script:panelLanguage = $null             # set by Invoke-SettingsStep: the panel language ('tr' / 'en'); $null if unknown
@@ -889,6 +898,15 @@ function Invoke-FirewallStep([string]$target) {
        NeedText = (Get-SetupText 'Panelin telefondan açılabilmesi için (özellik açılana kadar etkisizdir) güvenlik duvarına kural eklenmesi gerekiyor.' 'Firewall rules are needed so that the panel can be opened from phones (they have no effect until that feature is turned on).')
        ListText = (Get-SetupText 'panel için' 'for the panel') }
   )
+  # The Java server only if it was installed from the panel (still the same single prompt).
+  $javaExe = Join-PathString $target 'java\runtime\bin\java.exe'
+  if ([IO.File]::Exists($javaExe)) {
+    $targets += @{ Type = 'java'; Program = $javaExe; Rules = $JavaRules
+       Description = (Get-SetupText 'Minecraft Java sunucusu' 'Minecraft Java server')
+       Name = (Get-SetupText 'Java sunucusu' 'Java server')
+       NeedText = (Get-SetupText 'Java Edition oyuncularının sunucuya bağlanabilmesi için güvenlik duvarına kural eklenmesi gerekiyor.' 'Firewall rules are needed so that Java Edition players can connect to the server.')
+       ListText = (Get-SetupText 'Java sunucusu için' 'for the Java server') }
+  }
   $missing = New-Object System.Collections.Generic.List[object]
   $panelLater = $null
   foreach ($h in $targets) {
@@ -906,7 +924,7 @@ function Invoke-FirewallStep([string]$target) {
         else { Write-Info $h.NeedText; $missing.Add($h) }
       }
     }
-    if ($h.Type -ne 'panel' -and ($status -eq 'done' -or $status -eq 'equivalent')) { $script:serverRulesOk = $true }
+    if ($h.Type -eq 'server' -and ($status -eq 'done' -or $status -eq 'equivalent')) { $script:serverRulesOk = $true }
   }
   # 2.x rules of this installation (old group, old program paths): replaced on the same prompt.
   $legacyPrograms = @()
@@ -978,11 +996,15 @@ function Invoke-FirewallStep([string]$target) {
     try { $new = Get-FirewallState $h.Program $h.Rules } catch { }
     if ($new -eq 'done') {
       Write-Ok ($h.Name + (Get-SetupText ': güvenlik duvarı kuralları eklendi.' ': firewall rules added.'))
-      if ($h.Type -ne 'panel') { $script:serverRulesOk = $true }
+      if ($h.Type -eq 'server') { $script:serverRulesOk = $true }
     }
     elseif ($h.Type -eq 'panel') {
       $all = $false
       Write-SetupWarning (Get-SetupText 'Panel için güvenlik duvarı kuralları eklenemedi; "Telefondan erişim" açılırken panel yeniden izin ister.' 'Could not add the panel''s firewall rules; the panel asks for permission again when "Phone access" is turned on.')
+    }
+    elseif ($h.Type -eq 'java') {
+      $all = $false
+      Write-SetupWarning (Get-SetupText 'Java sunucusu için güvenlik duvarı kuralları eklenemedi; Java oyuncuları bağlanamayabilir. Kurallar paneldeki uyarıdan da eklenebilir.' 'Could not add the Java server''s firewall rules; Java players may not be able to connect. The rules can also be added from the notice in the panel.')
     }
     else { $all = $false; Write-SetupWarning (Get-SetupText 'Güvenlik duvarı kuralları eklenemedi; telefonlar bağlanamayabilir.' 'Could not add the firewall rules; phones may not be able to connect.') }
   }

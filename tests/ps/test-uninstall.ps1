@@ -198,6 +198,12 @@ Check ($r.Out.Contains('bu kurulumun 4 güvenlik duvarı kuralı') -and $r.Out.C
 # ------------------------------------------------------------------ R. which rules and shortcuts belong to the install
 $rules = @(Get-InstallFirewallRules $i.Root)
 Check (((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',') -ceq $OwnIds) 'R firewall: own group, 2.x group and ungrouped rules of programs inside the install; not another group, not root2 (same prefix), not another drive' ((@($rules | ForEach-Object { $_.Id }) | Sort-Object) -join ',')
+# Java Edition server rules (java\runtime\bin\java.exe, the panel's "Java Server - ..." rules) belong to the install too.
+$script:fw.Add([pscustomobject]@{ Name = 'own-java'; DisplayName = 'Java Server - local network (TCP 25565)'; Group = 'Minecraft Server Panel'; Program = [IO.Path]::Combine($i.Root, 'java\runtime\bin\java.exe') })
+$script:fw.Add([pscustomobject]@{ Name = 'other-java'; DisplayName = 'Java Server - local network (TCP 25565)'; Group = 'Minecraft Server Panel'; Program = ($i.Root + '2\java\runtime\bin\java.exe') })
+$rulesJava = @(Get-InstallFirewallRules $i.Root)
+Check (((@($rulesJava | ForEach-Object { $_.Id }) | Sort-Object) -join ',') -ceq ((@(($OwnIds + ',own-java') -split ',') | Sort-Object) -join ',')) 'R firewall: the Java server''s rules (java\runtime\bin\java.exe inside the install) are removed too; not another install''s' ((@($rulesJava | ForEach-Object { $_.Id }) | Sort-Object) -join ',')
+Fill-Rules $i
 $sc = @(Get-InstallShortcuts $i.Desktop $i.Root) | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object
 Check ((@($sc) -join ',') -ceq 'renamed stop Ж.lnk,Sunucu Paneli.lnk,Sunucuyu Başlat.lnk') 'R desktop shortcuts matched by target (exe inside the install, or powershell -File with a script inside it); notepad, root2 exe and root2 script are not' (@($sc) -join ',')
 Check ((Test-ShortcutBelongs @{ Target = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; Arg = ('-File ' + $i.App + '\start.ps1') } $i.Root) -and -not (Test-ShortcutBelongs @{ Target = 'C:\Windows\notepad.exe'; Arg = ('"' + $i.App + '\start.ps1"') } $i.Root) -and -not (Test-ShortcutBelongs $null $i.Root)) 'R unquoted -File path matches; another program with an install path as argument does not'

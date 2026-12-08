@@ -303,6 +303,35 @@ $script:uacAccepted = $false
 $r = Invoke-Captured { Invoke-FirewallStep $currentOne }
 Check ($r.Returned[0] -eq 'notDone' -and $script:uacCallLog.Count -eq 1) 'C17 2.x rules, UAC declined: notDone' ($r.Returned -join ',')
 
+# Java Edition server (installed from the panel): its rules are part of the same single prompt, only if java.exe exists.
+$withJava = New-InstallFolder 'javali' $true $false
+[void][IO.Directory]::CreateDirectory([IO.Path]::Combine($withJava, 'java\runtime\bin'))
+[IO.File]::WriteAllText([IO.Path]::Combine($withJava, 'java\runtime\bin\java.exe'), 'sahte')
+function Get-JavaPath([string]$k) { [IO.Path]::Combine($k, 'java\runtime\bin\java.exe') }
+Sifirla
+$script:fwStatus[(Get-BdsPath $currentOne)] = 'done'
+$r = Invoke-Captured { Invoke-FirewallStep $currentOne }
+Check ($script:uacCallLog.Count -eq 0 -and $r.Returned[0] -eq 'ready' -and $r.Printed -notlike '*Java*') 'C18 no java\runtime\bin\java.exe: no Java rules, nothing about Java' ((Get-UacText) + ' / ' + ($r.Returned -join ','))
+Sifirla
+$script:fwStatus[(Get-BdsPath $withJava)] = 'done'
+$r = Invoke-Captured { Invoke-FirewallStep $withJava }
+Check ((Get-UacText) -eq 'Java sunucusu+Panel/' -and $r.Returned[0] -eq 'ready' -and $script:serverRulesOk -eq $true) 'C19 Java installed, its rules missing: ONE prompt for the Java rules (panel rides along), ready' ((Get-UacText) + ' / ' + ($r.Returned -join ','))
+Check ($r.Printed -like '*Java Edition oyuncularının sunucuya bağlanabilmesi için*' -and $r.Printed -like '*Java sunucusu için 2 gelen kuralı*' -and $r.Printed -like '*Java sunucusu: güvenlik duvarı kuralları eklendi.*') 'C19 the prompt explanation names the Java rules; added afterwards' $r.Printed
+Sifirla
+$script:fwStatus[(Get-BdsPath $withJava)] = 'done'; $script:fwStatus[(Get-JavaPath $withJava)] = 'done'
+$r = Invoke-Captured { Invoke-FirewallStep $withJava }
+Check ($script:uacCallLog.Count -eq 0 -and $r.Returned[0] -eq 'ready' -and $r.Printed -like '*Java sunucusu: kurallar hazır*') 'C20 Java rules in place: no prompt, ready' ((Get-UacText) + ' / ' + ($r.Returned -join ','))
+Sifirla
+$script:fwStatus[(Get-BdsPath $withJava)] = 'missing'
+$script:uacAccepted = $false
+$r = Invoke-Captured { Invoke-FirewallStep $withJava }
+Check ((Get-UacText) -eq 'Minecraft sunucusu+Java sunucusu+Panel/' -and $r.Returned[0] -eq 'notDone' -and $script:serverRulesOk -eq $false) 'C21 Bedrock and Java rules missing, declined: one prompt for both, notDone, Bedrock rules flagged missing' ((Get-UacText) + ' / ' + ($r.Returned -join ','))
+Sifirla
+$script:fwStatus[(Get-BdsPath $withJava)] = 'equivalent'
+$script:uacAccepted = $false
+$r = Invoke-Captured { Invoke-FirewallStep $withJava }
+Check ($r.Returned[0] -eq 'notDone' -and $script:serverRulesOk -eq $true) 'C22 only Java rules missing, declined: notDone, the Bedrock rules still count as present (Java rules do not set it)' ($r.Returned -join ',')
+
 
 # ------------------------------------------------------------------ D. panel launch with [ ] in the folder (ku-3)
 function New-Probe([string]$itemName) {
@@ -602,6 +631,13 @@ $script:SetupLanguage = 'tr'
 $cs = [IO.File]::ReadAllText([IO.Path]::Combine($Work0, 'app\src\ServerPanel.cs'), [Text.Encoding]::UTF8)
 Check ($cs.Contains('const string FirewallGroup = "Minecraft Server Panel";') -and $cs.Contains('PsQuote("Server Panel (phone access, TCP " + Port + ")")') -and $cs.Contains('PsQuote("Server Panel (blocked on public networks)")') -and
          $PanelRules[0].Name -ceq 'Server Panel (phone access, TCP 19150)' -and $PanelRules[1].Name -ceq 'Server Panel (blocked on public networks)') 'FW setup.ps1 $PanelRules names and group match ServerPanel.cs (the panel recreates the same rules)'
+Check ($cs.Contains('PsQuote("Java Server - local network (TCP " + JavaPort + ")")') -and $cs.Contains('PsQuote("Java Server - blocked on public and domain networks")') -and $cs.Contains('internal const int JavaPort = 25565;') -and
+         $JavaRules[0].Name -ceq 'Java Server - local network (TCP 25565)' -and $JavaRules[1].Name -ceq 'Java Server - blocked on public and domain networks' -and
+         $JavaRules[0].Protocol -ceq 'TCP' -and ($JavaRules[0].Ports -join ',') -ceq '25565' -and $JavaRules[0].Profile -ceq 'Private' -and $JavaRules[0].Remote -ceq 'LocalSubnet' -and
+         $JavaRules[1].Action -ceq 'Block' -and $JavaRules[1].Profile -ceq 'Domain,Public' -and $JavaRules[1].ProfileMask -eq 5) 'FW setup.ps1 $JavaRules (TCP 25565 Private LocalSubnet; block Domain+Public) match ServerPanel.cs (the panel creates the same rules)'
+$fwJ = Get-FirewallScript @(@{ Program = 'C:\yok\java\runtime\bin\java.exe'; Rules = $JavaRules; Description = 'DJ' }) @() 'C:\yok\sonuc.txt'
+Check ($fwJ.Contains("FromBase64String('" + (B64 'Java Server - local network (TCP 25565)') + "')") -and $fwJ.Contains(' -Protocol TCP -LocalPort 25565 -RemoteAddress LocalSubnet') -and
+         $fwJ.Contains('-Action Block -Profile Domain,Public -Program $program | Out-Null') -and $fwJ -notmatch 'UDP') 'FW the elevated script for java.exe: TCP 25565 from the local subnet only, blocked on Domain+Public, no UDP'
 
 # ------------------------------------------------------------------ K. ku-r2: install folders whose path contains [ or ]
 $KK = [IO.Path]::Combine($work, 'K')
@@ -1502,6 +1538,8 @@ Check ($pjs.Contains("'javaSetup.title': 'Install the Java server (Paper)'") -an
 foreach ($p in @(@{ N = 'README.md'; T = $en }, @{ N = 'README.tr.md'; T = $tr })) {
   Check ($p.T.Contains('fill-data.papermc.io') -and $p.T.Contains('Adoptium') -and $p.T.Contains('25565') -and $p.T.Contains('https://aka.ms/MinecraftEULA') -and $p.T.Contains('SHA-256')) ('R ' + $p.N + ': Java section names the download sources, the EULA, the checksum and the port')
 }
+Check ($pjs.Contains("'banner.javaFirewallButton': 'Add the rules'") -and $en.Contains('**Add the rules**') -and $pjs.Contains("'banner.javaFirewallButton': 'Kuralları ekle'") -and $tr.Contains('**Kuralları ekle**') -and
+       ($en -replace '\s+', ' ').Contains('TCP 25565 allowed only on private networks and only from the local network') -and ($tr -replace '\s+', ' ').Contains('TCP 25565 yalnızca özel ağlarda ve yalnızca yerel ağdan izinli')) 'R both READMEs: the Java firewall rules and the panel button that adds them'
 $cmdBytes = [IO.File]::ReadAllBytes($CmdPath)
 $cmdText = [Text.Encoding]::ASCII.GetString($cmdBytes)
 Check (@($cmdBytes | Where-Object { $_ -gt 127 }).Count -eq 0 -and -not [regex]::IsMatch($cmdText, '[^\r]\n') -and $cmdText.Contains('Kurulum tamamlanamadi, hata kodu: %EXIT_CODE%') -and $cmdText.Contains('Setup did not complete, error code: %EXIT_CODE%') -and $cmdText.Contains('First right-click the ZIP file') -and $cmdText.Contains('-File "%~dp0setup.ps1" %*')) 'R Setup.cmd: ASCII only, CRLF, messages in both languages, same launch line (setup.ps1)'

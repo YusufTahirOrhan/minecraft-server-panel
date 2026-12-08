@@ -54,8 +54,9 @@ static partial class ProbeFeatures
         // Never touch %LOCALAPPDATA% or the Startup folder.
         P.GetField("internetDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-playit"));
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
+        InstallFakeFirewall();   // the firewall is never read or changed from here
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests })
+        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }

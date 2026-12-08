@@ -649,7 +649,7 @@ namespace ServerPanel
                 if (line == "DONE") { done = true; continue; }
                 if (!line.StartsWith("RULE|", StringComparison.Ordinal)) continue;
                 count++;
-                var p = line.Substring(6).Split('|');
+                var p = line.Substring("RULE|".Length).Split('|');   // 3.0 kept the 2.x offset (6, "KURAL|") and never matched
                 if (p.Length != 7 || !SameText(p[0], "Inbound") || !SameText(p[2], "True")) continue;
                 if (SameText(p[1], "Allow") && p[3] == "2" && SameText(p[4], "TCP") && p[5] == portText && SameText(p[6], "LocalSubnet")) allow = true;
                 else if (SameText(p[1], "Block") && p[3] == "5" && SameText(p[4], "Any") && SameText(p[5], "Any") && SameText(p[6], "Any")) block = true;
@@ -964,6 +964,16 @@ namespace ServerPanel
         static string sessionsStamp;                                // last read/written state of sessions.json (size:time)
         static bool rulesExist;
         static DateTime rulesCheckedAt = DateTime.MinValue;
+        // Java server firewall rules (java\runtime\bin\java.exe): last check result (null: not known yet) and when it was made.
+        static readonly object javaFirewallLock = new object();        // the two fields below
+        static readonly object javaFirewallSetupLock = new object();   // one POST /api/java/firewall at a time (may wait for the UAC prompt)
+        static bool? javaRulesExist;
+        static DateTime javaRulesCheckedAt = DateTime.MinValue;
+        static int javaRulesChecking;   // 1 while a background check runs
+        // Test hooks: run the (read-only) rule check script and return its output; run a script with administrator permission and
+        // return an error text or null. Tests replace them; the real ones start PowerShell.
+        internal static Func<string, string> ruleCheckRunner = RunRuleCheck;
+        internal static Func<string, string, string> elevatedRunner = RunElevated;
         static string startupShortcut = StartupShortcutPath();
 
         // Online play: per-user data folder (%LOCALAPPDATA%\MinecraftServerPanel\playit). The panel only reads
@@ -2062,6 +2072,7 @@ namespace ServerPanel
                     case "/api/update": return JsonResponse(StartUpdate(g));
                     case "/api/edition": return JsonResponse(SwitchEdition(g));
                     case "/api/java/setup": return JsonResponse(SetupJava(g));
+                    case "/api/java/firewall": return JsonResponse(SetupJavaFirewall());
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
                     case "/api/gamerules": return JsonResponse(GetGameRules());
@@ -5119,6 +5130,8 @@ namespace ServerPanel
             j["eula"] = IsJavaEulaAccepted();
             j["version"] = PaperVersionText(info);
             j["runtimeName"] = Str(info, "Runtime");
+            // Firewall rules for java.exe (null: not known yet or not installed; checked in the background).
+            j["rulesOk"] = runtime ? JavaRulesState() : null;
             var r = new Dictionary<string, object>();
             r["bedrock"] = b;
             r["java"] = j;
@@ -6372,12 +6385,14 @@ namespace ServerPanel
         }
 
         // Lists this program's rules in the group (no administrator permission needed); its output is checked with Access.IsRuleOutputOk.
-        static string RuleCheckScript()
+        static string RuleCheckScript() { return RuleCheckScript(PanelExe); }
+
+        static string RuleCheckScript(string program)
         {
             return "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n"
                 + "$ProgressPreference = 'SilentlyContinue'\n"
                 + "$group = " + PsQuote(FirewallGroup) + "\n"
-                + "$program = " + PsQuote(PanelExe) + "\n"
+                + "$program = " + PsQuote(program) + "\n"
                 + "try {\n"
                 + "  foreach ($k in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {\n"
                 + "    $p = [Environment]::ExpandEnvironmentVariables([string]($k | Get-NetFirewallApplicationFilter).Program)\n"
@@ -6391,46 +6406,57 @@ namespace ServerPanel
                 + "} catch { [Console]::Out.WriteLine('ERROR|' + $_.Exception.Message) }\n";
         }
 
-        static bool CheckRules()
+        static bool CheckRules() { return Access.IsRuleOutputOk(ruleCheckRunner(RuleCheckScript()), Port); }
+
+        // Runs the rule check script with a hidden PowerShell (no administrator permission); its output, or null.
+        static string RunRuleCheck(string script)
         {
             try
             {
-                using (var p = StartHiddenPowerShell(EncodeCommand(RuleCheckScript()), true))
+                using (var p = StartHiddenPowerShell(EncodeCommand(script), true))
                 {
                     var output = p.StandardOutput.ReadToEndAsync();   // output is read continuously; the process does not block on a full buffer
                     if (!p.WaitForExit(60000))
                     {
                         try { p.Kill(); } catch { }
                         LogError(T("Güvenlik duvarı kuralları 60 saniyede okunamadı.", "The firewall rules could not be read within 60 seconds."));
-                        return false;
+                        return null;
                     }
                     var text = output.Wait(5000) ? output.Result : null;
                     // If the check did not run to the end (an ERROR line or no output at all) the rules count as missing; the reason is logged.
                     if (text == null || !text.Contains("DONE"))
                         LogError(T("Güvenlik duvarı kuralları okunamadı (çıkış kodu " + p.ExitCode + "): ", "The firewall rules could not be read (exit code " + p.ExitCode + "): ")
                             + (text ?? "").Trim());
-                    return Access.IsRuleOutputOk(text, Port);
+                    return text;
                 }
             }
-            catch (Exception e) { LogError(e); return false; }
+            catch (Exception e) { LogError(e); return null; }
         }
 
         // Script that deletes this program's rules in the group and recreates the two rules (run with administrator permission).
         static string RuleCreateScript()
         {
+            return RuleCreateScript(PanelExe, "Minecraft Server Panel, phone access: " + PanelExe, PsQuote("Server Panel (phone access, TCP " + Port + ")"),
+                PsQuote("Server Panel (blocked on public networks)"), Port);
+        }
+
+        // The same two rules for another program: TCP <port> allowed on Private networks from the local subnet, everything blocked on
+        // Domain and Public networks. The rule names are given already quoted (PsQuote).
+        static string RuleCreateScript(string program, string description, string allowNameQuoted, string blockNameQuoted, int port)
+        {
             return "$ErrorActionPreference = 'Stop'\n"
                 + "$group = " + PsQuote(FirewallGroup) + "\n"
-                + "$program = " + PsQuote(PanelExe) + "\n"
-                + "$description = " + PsQuote("Minecraft Server Panel, phone access: " + PanelExe) + "\n"
+                + "$program = " + PsQuote(program) + "\n"
+                + "$description = " + PsQuote(description) + "\n"
                 + "$code = 0\n"
                 + "try {\n"
                 + "  foreach ($k in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {\n"
                 + "    $p = [Environment]::ExpandEnvironmentVariables([string]($k | Get-NetFirewallApplicationFilter).Program)\n"
                 + "    if ([string]::Equals($p, $program, [StringComparison]::OrdinalIgnoreCase)) { $k | Remove-NetFirewallRule }\n"
                 + "  }\n"
-                + "  New-NetFirewallRule -DisplayName " + PsQuote("Server Panel (phone access, TCP " + Port + ")") + " -Group $group -Description $description"
-                + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol TCP -LocalPort " + Port + " -RemoteAddress LocalSubnet | Out-Null\n"
-                + "  New-NetFirewallRule -DisplayName " + PsQuote("Server Panel (blocked on public networks)") + " -Group $group -Description $description"
+                + "  New-NetFirewallRule -DisplayName " + allowNameQuoted + " -Group $group -Description $description"
+                + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol TCP -LocalPort " + port + " -RemoteAddress LocalSubnet | Out-Null\n"
+                + "  New-NetFirewallRule -DisplayName " + blockNameQuoted + " -Group $group -Description $description"
                 + " -Direction Inbound -Action Block -Profile Domain,Public -Program $program | Out-Null\n"
                 + "} catch { $code = 1 }\n"
                 + "exit $code\n";
@@ -6440,7 +6466,71 @@ namespace ServerPanel
         // in 2 minutes, otherwise null (the result must be checked again separately).
         static string CreatePanelRules()
         {
-            var psi = new ProcessStartInfo(PowerShellPath(), "-WindowStyle Hidden " + EncodeCommand(RuleCreateScript()));
+            return elevatedRunner(RuleCreateScript(), T("Bilgisayardaki izin penceresine 'Evet' demeden telefondan erişim açılamaz.", "Phone access can't be turned on unless you answer 'Yes' in the permission prompt on the computer."));
+        }
+
+        // ---- Java server firewall rules: group "Minecraft Server Panel", program java\runtime\bin\java.exe (the same names as setup.ps1
+        // $JavaRules). TCP 25565 is allowed only on Private networks and from the local subnet; everything is blocked on Domain and Public.
+
+        internal const int JavaPort = 25565;
+
+        static string JavaRuleCreateScript()
+        {
+            return RuleCreateScript(JavaExe, "Minecraft Server Panel, Java server: " + JavaExe, PsQuote("Java Server - local network (TCP " + JavaPort + ")"),
+                PsQuote("Java Server - blocked on public and domain networks"), JavaPort);
+        }
+
+        static bool CheckJavaRules() { return Access.IsRuleOutputOk(ruleCheckRunner(RuleCheckScript(JavaExe)), JavaPort); }
+
+        // For /api/status: the last known state of the Java rules (null: not known yet). A stale result (10 minutes) is refreshed in the
+        // background, so the status answer never waits for PowerShell.
+        static bool? JavaRulesState()
+        {
+            lock (javaFirewallLock)
+            {
+                if (DateTime.UtcNow - javaRulesCheckedAt < TimeSpan.FromMinutes(10)) return javaRulesExist;
+            }
+            if (Interlocked.CompareExchange(ref javaRulesChecking, 1, 0) == 0)
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { RefreshJavaRules(); }
+                    catch (Exception e) { LogError(e); }
+                    finally { Interlocked.Exchange(ref javaRulesChecking, 0); }
+                });
+            lock (javaFirewallLock) return javaRulesExist;
+        }
+
+        static bool RefreshJavaRules()
+        {
+            bool ok = CheckJavaRules();
+            lock (javaFirewallLock)
+            {
+                javaRulesExist = ok;
+                javaRulesCheckedAt = DateTime.UtcNow;
+            }
+            return ok;
+        }
+
+        // POST /api/java/firewall (local only): adds the Java server's rules with one administrator (UAC) prompt.
+        static Dictionary<string, object> SetupJavaFirewall()
+        {
+            if (!IsJavaInstalled()) return Result(false, T("Java sunucusu kurulu değil; önce kurun.", "The Java server is not installed; install it first."));
+            lock (javaFirewallSetupLock)
+            {
+                if (RefreshJavaRules()) return Result(true, T("Java sunucusunun güvenlik duvarı kuralları zaten var.", "The Java server's firewall rules are already in place."));
+                var error = elevatedRunner(JavaRuleCreateScript(), T("Bilgisayardaki izin penceresine 'Evet' demeden güvenlik duvarı kuralları eklenemez.", "The firewall rules can't be added unless you answer 'Yes' in the permission prompt on the computer."));
+                if (error != null) return Result(false, error);
+                if (!RefreshJavaRules())
+                    return Result(false, T("Güvenlik duvarı kuralları eklenemedi ya da doğrulanamadı.", "The firewall rules could not be added or verified."));
+                return Result(true, T("Java sunucusu için güvenlik duvarı kuralları eklendi: yerel ağdaki oyuncular bağlanabilir.", "Firewall rules for the Java server were added: players on the local network can connect."));
+            }
+        }
+
+        // Runs a script with administrator permission (UAC). Returns cancelledText if the user declines, an error text if it cannot be
+        // asked or does not finish in 2 minutes, otherwise null (the result must be checked again separately).
+        static string RunElevated(string script, string cancelledText)
+        {
+            var psi = new ProcessStartInfo(PowerShellPath(), "-WindowStyle Hidden " + EncodeCommand(script));
             psi.UseShellExecute = true;
             psi.Verb = "runas";
             psi.WindowStyle = ProcessWindowStyle.Hidden;
@@ -6458,7 +6548,7 @@ namespace ServerPanel
             catch (System.ComponentModel.Win32Exception e)
             {
                 if (e.NativeErrorCode == 1223)   // ERROR_CANCELLED
-                    return T("Bilgisayardaki izin penceresine 'Evet' demeden telefondan erişim açılamaz.", "Phone access can't be turned on unless you answer 'Yes' in the permission prompt on the computer.");
+                    return cancelledText;
                 LogError(e);
                 return T("Güvenlik duvarı kuralları için yönetici izni istenemedi: ", "Could not ask for administrator permission for the firewall rules: ") + e.Message;
             }

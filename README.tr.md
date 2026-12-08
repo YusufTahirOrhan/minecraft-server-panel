@@ -242,6 +242,10 @@ biri çalışır; Bedrock sunucusu, dünyaları ve yedekleri olduğu gibi kalır
 3. Sunucuyu her zamanki gibi **Sunucuyu Başlat** kısayoluyla ya da panelden açın. Oyuncular sunucuyu Minecraft'ta
    *Çok Oyunculu > Sunucu Ekle* bölümünden, panelde görünen adres ve **25565** bağlantı noktasıyla ekler. İlk
    açılışta dünya oluşturulduğu için açılış daha uzun sürer.
+4. Windows güvenlik duvarı: Java sunucusu için kurallar yoksa panel bir uyarı gösterir. **Kuralları ekle**
+   Windows'tan bir kez izin ister ve "Minecraft Server Panel" grubuna iki kural ekler: TCP 25565 yalnızca özel
+   ağlarda ve yalnızca yerel ağdan izinli; ortak ve etki alanı ağlarında her şey engelli. Java sunucusu kuruluysa
+   kurulumu yeniden çalıştırmak da bu kuralları ekler.
 
 Java sunucusunda farklı olanlar:
 

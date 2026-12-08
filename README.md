@@ -253,6 +253,10 @@ time; the Bedrock server, its worlds and its backups stay as they are.
 3. Start the server as usual with **Start Server** or in the panel. Players add the server in Minecraft under
    *Multiplayer > Add Server* with the address shown in the panel and port **25565**. The first start creates the
    world and takes longer.
+4. Windows firewall: if the rules for the Java server are missing, the panel shows a notice. **Add the rules**
+   asks Windows for permission once and adds two rules to the "Minecraft Server Panel" group: TCP 25565 allowed
+   only on private networks and only from the local network, everything blocked on public and domain networks.
+   Running setup again also adds them when the Java server is installed.
 
 What is different for the Java server:
 

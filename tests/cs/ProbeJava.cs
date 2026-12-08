@@ -446,4 +446,107 @@ static partial class ProbeFeatures
             try { if (Directory.Exists(commands)) Directory.Delete(commands, true); } catch { }
         }
     }
+
+    // ================================================================ Java server firewall rules (commit 8)
+    // The firewall is never read or changed from the tests: the rule check returns fakeRuleOutput and the elevated (UAC) step only
+    // records its script (InstallFakeFirewall runs before every test, from Main).
+    static string fakeRuleOutput = "DONE\n";
+    static string fakeElevatedResult = null;       // null: the elevated step "ran"; "cancel": the user said No; any other text: an error
+    static readonly List<string> elevatedScripts = new List<string>();
+    static readonly List<string> checkScripts = new List<string>();
+    const string JavaRulesOkOutput = "RULE|Inbound|Allow|True|2|TCP|25565|LocalSubnet\nRULE|Inbound|Block|True|5|Any|Any|Any\nDONE\n";
+
+    static void InstallFakeFirewall()
+    {
+        P.GetField("ruleCheckRunner", SF).SetValue(null, new Func<string, string>(script => { lock (checkScripts) checkScripts.Add(script); return fakeRuleOutput; }));
+        P.GetField("elevatedRunner", SF).SetValue(null, new Func<string, string, string>((script, cancelled) =>
+        {
+            lock (elevatedScripts) elevatedScripts.Add(script);
+            return fakeElevatedResult == "cancel" ? cancelled : fakeElevatedResult;
+        }));
+    }
+
+    static void JavaFirewallTests()
+    {
+        Console.WriteLine("--- Java: firewall rules");
+        var saved = ReadSettings();
+        var javaRoot = Path.Combine(RootDir, "java");
+        var javaExe = Path.Combine(javaRoot, "runtime", "bin", "java.exe");
+        var access = P.Assembly.GetType("ServerPanel.Access", true);
+        Func<string, int, bool> ok = (o, port) => (bool)access.GetMethod("IsRuleOutputOk", SF).Invoke(null, new object[] { o, port });
+        try
+        {
+            WriteSettings("{\"Language\":\"en\"}");
+            Check(ok(JavaRulesOkOutput, 25565), "IsRuleOutputOk 25565: allow TCP 25565 Private LocalSubnet + block Domain/Public", null);
+            Check(!ok(JavaRulesOkOutput, 19150), "IsRuleOutputOk: the Java rules are not the panel's (19150)", null);
+            Check(ok(JavaRulesOkOutput.Replace("|25565|", "|19150|"), 19150), "IsRuleOutputOk 19150: the panel's own rules (phone access) are recognised (3.0 parsed the lines with a wrong offset)", null);
+            Check(!ok(JavaRulesOkOutput.Replace("|TCP|", "|UDP|"), 25565), "IsRuleOutputOk 25565: UDP refused", null);
+            Check(!ok(JavaRulesOkOutput.Replace("LocalSubnet", "Any"), 25565), "IsRuleOutputOk 25565: allow from anywhere refused", null);
+            Check(!ok(JavaRulesOkOutput.Replace("|True|2|", "|True|6|"), 25565), "IsRuleOutputOk 25565: allow on Public too refused", null);
+            Check(!ok("RULE|Inbound|Allow|True|2|TCP|25565|LocalSubnet\nDONE\n", 25565), "IsRuleOutputOk 25565: block rule missing", null);
+            Check(!ok(JavaRulesOkOutput.Replace("DONE\n", "RULE|Inbound|Allow|True|7|Any|Any|Any\nDONE\n"), 25565), "IsRuleOutputOk 25565: an extra rule refused", null);
+            Check(!ok(JavaRulesOkOutput.Replace("DONE\n", ""), 25565), "IsRuleOutputOk 25565: an unfinished check refused", null);
+
+            var create = (string)P.GetMethod("JavaRuleCreateScript", SF).Invoke(null, null);
+            Check(create.Contains("'Java Server - local network (TCP 25565)'") && create.Contains("'Java Server - blocked on public and domain networks'")
+                && create.Contains("-Direction Inbound -Action Allow -Profile Private -Program $program -Protocol TCP -LocalPort 25565 -RemoteAddress LocalSubnet")
+                && create.Contains("-Direction Inbound -Action Block -Profile Domain,Public -Program $program") && create.Contains("$group = 'Minecraft Server Panel'")
+                && create.Contains(javaExe) && !create.Contains("UDP") && !create.Contains("19150"), "Java rule script: TCP 25565 from the local subnet, blocked on Domain/Public, program java.exe of this install", create);
+            var panel = (string)P.GetMethod("RuleCreateScript", SF, null, Type.EmptyTypes, null).Invoke(null, null);
+            Check(panel.Contains("'Server Panel (phone access, TCP ") && panel.Contains("'Server Panel (blocked on public networks)'") && panel.Contains("ServerPanel.exe") && !panel.Contains("java.exe"), "the panel's own rule script is unchanged", panel);
+            var check = (string)P.GetMethod("RuleCheckScript", SF, null, new[] { typeof(string) }, null).Invoke(null, new object[] { javaExe });
+            Check(check.Contains(javaExe) && check.Contains("Get-NetFirewallRule -Group $group") && !check.Contains("New-NetFirewallRule") && !check.Contains("Remove-NetFirewallRule"), "Java rule check script: read-only, java.exe of this install", check);
+
+            if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true);
+            SetEdition("java");
+            lock (elevatedScripts) elevatedScripts.Clear();
+            var y = J(Post("/api/java/firewall", "{}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("not installed") && elevatedScripts.Count == 0, "firewall refused while Java is not installed; no prompt", y);
+            Check(D(J(Get("/api/status")), "editions", "java", "rulesOk") == null, "status: rulesOk unknown while Java is not installed", null);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(javaExe));
+            File.WriteAllBytes(javaExe, new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(javaRoot, "paper.jar"), new byte[] { 0x50, 0x4B, 3, 4 });
+            File.WriteAllText(Path.Combine(javaRoot, "paper.json"), "{\"MinecraftVersion\":\"26.3\",\"Build\":273,\"JavaMajor\":25,\"Runtime\":\"jdk-25.0.1+8\",\"Flags\":[]}", new UTF8Encoding(false));
+            fakeRuleOutput = "DONE\n";
+            P.GetField("javaRulesCheckedAt", SF).SetValue(null, DateTime.MinValue);
+            object rulesOk = null;
+            for (int i = 0; i < 50 && !(rulesOk is bool); i++)
+            {
+                rulesOk = D(J(Get("/api/status")), "editions", "java", "rulesOk");
+                if (!(rulesOk is bool)) Thread.Sleep(100);
+            }
+            Equal(rulesOk, false, "status: rulesOk false (checked in the background) while the rules are missing", null);
+            bool asked; lock (checkScripts) asked = checkScripts.Any(x => x.Contains(javaExe));
+            Check(asked, "the background check asked about java.exe", null);
+
+            fakeElevatedResult = "cancel";
+            y = J(Post("/api/java/firewall", "{}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("'Yes'") && elevatedScripts.Count == 1 && elevatedScripts[0].Contains("Java Server - local network (TCP 25565)"), "prompt declined: refused with the 'Yes' hint; one elevated script with the Java rules", y);
+            fakeElevatedResult = null;
+            y = J(Post("/api/java/firewall", "{}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("verified") && elevatedScripts.Count == 2, "the step ran but the rules are still missing: reported", y);
+
+            lock (elevatedScripts) elevatedScripts.Clear();
+            var answer = new Func<string, string, string>((script, cancelled) => { lock (elevatedScripts) elevatedScripts.Add(script); fakeRuleOutput = JavaRulesOkOutput; return null; });
+            P.GetField("elevatedRunner", SF).SetValue(null, answer);
+            y = J(Post("/api/java/firewall", "{}"));
+            Check((bool)D(y, "done") && ((string)D(y, "message")).Contains("were added") && elevatedScripts.Count == 1, "rules added with one prompt", y);
+            Equal(D(J(Get("/api/status")), "editions", "java", "rulesOk"), true, "status: rulesOk true right after", null);
+            y = J(Post("/api/java/firewall", "{}"));
+            Check((bool)D(y, "done") && ((string)D(y, "message")).Contains("already") && elevatedScripts.Count == 1, "rules already in place: no second prompt", y);
+        }
+        finally
+        {
+            InstallFakeFirewall();
+            fakeRuleOutput = "DONE\n";
+            fakeElevatedResult = null;
+            P.GetField("javaRulesCheckedAt", SF).SetValue(null, DateTime.MinValue);
+            P.GetField("javaRulesExist", SF).SetValue(null, null);
+            SetEdition("bedrock");
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
+        }
+    }
 }
