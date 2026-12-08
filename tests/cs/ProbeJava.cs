@@ -166,9 +166,13 @@ static partial class ProbeFeatures
             v = J(Get("/api/version"));
             Check(calls.Count == 1 && calls[0] == " -Check" && (bool)D(v, "checking") && (string)D(v, "installed") == "Paper 26.3 #273", "version: no check result yet -> java-update.ps1 -Check started", new object[] { v, calls });
             v = J(Get("/api/version?refresh=1"));
-            Check(calls.Count == 1, "no second check within a minute", calls);
+            Check(calls.Count == 1 && (bool)D(v, "checking"), "no second check within a minute; still checking while no result", new object[] { v, calls });
+            File.WriteAllText(versionsJava, "{\"Time\":\"" + DateTime.Now.AddMinutes(-10).ToString("s") + "\",\"Installed\":\"26.3\",\"LatestBuild\":273,\"LatestMinecraft\":\"26.3\",\"Error\":null}", new UTF8Encoding(false));
+            v = J(Get("/api/version"));
+            Check(calls.Count == 1 && (bool)D(v, "checking"), "a result older than the running check does not end it", new object[] { v, calls });
             File.WriteAllText(versionsJava, "{\"Time\":\"" + DateTime.Now.ToString("s") + "\",\"Installed\":\"26.3\",\"InstalledBuild\":273,\"LatestBuild\":280,\"LatestMinecraft\":\"27.1\",\"LatestMinecraftBuild\":5,\"Error\":null}", new UTF8Encoding(false));
             v = J(Get("/api/version"));
+            Check(!(bool)D(v, "checking"), "check over once versions-java.json is newer than its start", v);
             Check((bool)D(v, "updateAvailable") && (int)D(v, "latestBuild") == 280 && (bool)D(v, "upgradeAvailable") && (string)D(v, "latestMinecraft") == "27.1" && (string)D(v, "runtime") == "jdk-25.0.1+8" && D(v, "error") == null, "version: new build and newer Minecraft version from versions-java.json", v);
             File.WriteAllText(versionsJava, "{\"Time\":\"" + DateTime.Now.ToString("s") + "\",\"Installed\":\"26.3\",\"LatestBuild\":273,\"LatestMinecraft\":\"26.3\",\"Error\":\"offline\"}", new UTF8Encoding(false));
             v = J(Get("/api/version"));

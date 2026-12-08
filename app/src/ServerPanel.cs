@@ -5786,8 +5786,9 @@ namespace ServerPanel
         {
             var record = ReadJson(VersionsJavaFile) as Dictionary<string, object>;
             var info = ReadPaperInfo();
-            DateTime last;
-            bool stale = record == null || !TryReadDate(Str(record, "Time"), out last) || (DateTime.Now - last).TotalHours >= 6 || last > DateTime.Now.AddMinutes(5);
+            DateTime last = DateTime.MinValue;
+            bool haveLast = record != null && TryReadDate(Str(record, "Time"), out last);
+            bool stale = !haveLast || (DateTime.Now - last).TotalHours >= 6 || last > DateTime.Now.AddMinutes(5);
             bool checking = false;
             lock (versionLock)
             {
@@ -5796,7 +5797,9 @@ namespace ServerPanel
                     javaCheckStartedUtc = DateTime.UtcNow;
                     checking = javaUpdateStarter(" -Check");
                 }
-                else checking = DateTime.UtcNow - javaCheckStartedUtc < TimeSpan.FromSeconds(30);
+                // A started check runs until versions-java.json is newer than its start (the file keeps whole seconds), at most 2 minutes.
+                else checking = DateTime.UtcNow - javaCheckStartedUtc < TimeSpan.FromMinutes(2)
+                    && (!haveLast || last.ToUniversalTime() < javaCheckStartedUtc.AddSeconds(-1));
             }
             var installedMinecraft = Str(info, "MinecraftVersion");
             int? installedBuild = ToIntOrNull(ValueOf(info, "Build"));

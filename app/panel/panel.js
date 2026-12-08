@@ -4399,12 +4399,32 @@
     renderPacks();
   }, () => 60000);
 
+  // The Java server's check runs in the background (checking: true): the version is then read every 2 s until it is over.
+  const versionChecking = () => !!(state.version && state.version.checking);
   const versionTask = task(async () => {
-    if (document.hidden && state.version && !updateRunning()) return;
+    if (document.hidden && state.version && !updateRunning() && !versionChecking()) return;
     state.version = await apiGet('/api/version');
     renderVersion();
     renderGeyser();
-  }, () => (updateRunning() ? 1500 : 300000));
+    reportVersionCheck();
+  }, () => (updateRunning() ? 1500 : versionChecking() ? 2000 : 300000));
+
+  // "Check now" was pressed: the result is reported (and the button given back) once the check is over.
+  let versionCheckAsked = false;
+  function reportVersionCheck() {
+    const v = state.version;
+    if (!versionCheckAsked || !v || v.checking) return;
+    versionCheckAsked = false;
+    const b = $('btnCheckVersion');
+    b.disabled = false;
+    b.textContent = t('version.check');
+    if (v.error) return;
+    const java = v.edition === 'java';
+    const newer = !java ? (v.updateAvailable ? v.stable : null)
+      : v.updateAvailable ? 'Paper ' + v.installedMinecraft + ' #' + v.latestBuild
+      : v.upgradeAvailable ? 'Minecraft ' + v.latestMinecraft : null;
+    report(newer ? t('version.newAvailable', { version: newer }) : t('version.upToDateVersion', { version: v.installed || '?' }));
+  }
 
   const backupTask = task(async () => {
     if (document.hidden && state.backups) return;
@@ -4696,15 +4716,14 @@
     b.textContent = t('version.checking');
     try {
       state.version = await apiGet('/api/version?refresh=1');
+      versionCheckAsked = true;
       renderVersion();
-      if (!state.version.error) {
-        report(state.version.updateAvailable
-          ? t('version.newAvailable', { version: state.version.stable })
-          : t('version.upToDateVersion', { version: state.version.installed || '?' }));
-      }
+      renderGeyser();
+      reportVersionCheck();
+      if (versionCheckAsked) setTimeout(() => versionTask.now(), 2000);
     } catch (err) {
+      versionCheckAsked = false;
       report(t('version.fetchFailed'), true);
-    } finally {
       b.disabled = false;
       b.textContent = t('version.check');
     }
