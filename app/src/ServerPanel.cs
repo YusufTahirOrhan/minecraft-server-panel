@@ -2000,6 +2000,7 @@ namespace ServerPanel
                 if (IsLocalOnly(i.Path))
                     return JsonResponse(Result(false, T("Bu işlem yalnızca sunucu bilgisayarından yapılabilir.", "This can only be done on the server computer.")), 403);
             }
+            if (IsJava && IsBedrockOnly(i.Method, i.Path)) return JsonResponse(Result(false, NotForJava));
             if (i.Method == "GET")
             {
                 switch (i.Path)
@@ -3233,6 +3234,105 @@ namespace ServerPanel
                 : Result(true, T(connectedName + " artık yönetici değil.", connectedName + " is no longer an operator."));
         }
 
+        // ---------------------------------------------------------------- Java: game rules, chat, kick; Bedrock-only operations
+        // Operations that exist only for the Bedrock server (packs, .mcworld import/export, world map, 3D view, online play):
+        // with the Java server they answer "Not available for the Java server".
+        static readonly string[] BedrockOnlyPosts = {
+            "/api/packs/upload", "/api/packs/enable", "/api/packs/remove", "/api/world/import", "/api/world/export",
+            "/api/minimap/refresh", "/api/internet", "/api/internet/install", "/api/internet/link", "/api/internet/retry"
+        };
+        static readonly string[] BedrockOnlyGets = { "/api/packs", "/api/world/export/download", "/api/minimap/tile", "/api/world3d/atlas", "/api/world3d/area" };
+
+        static bool IsBedrockOnly(string method, string path)
+        {
+            return method == "POST" ? BedrockOnlyPosts.Contains(path) : method == "GET" && BedrockOnlyGets.Contains(path);
+        }
+
+        // Game rules the panel shows for the Java server (asked one by one; newer versions may use snake_case names, which are tried
+        // when the camelCase names get no answer).
+        static readonly string[] JavaGameRules = {
+            "keepInventory", "doDaylightCycle", "doWeatherCycle", "doMobSpawning", "mobGriefing", "doFireTick", "naturalRegeneration",
+            "doInsomnia", "showDeathMessages", "announceAdvancements", "doImmediateRespawn", "fallDamage", "fireDamage", "drowningDamage",
+            "playersSleepingPercentage", "spawnRadius"
+        };
+        // The answer line: "...]: Gamerule <name> is currently set to: <value>" (anchored after "]: ", so chat "<name> Gamerule ..." does not match).
+        static readonly Regex JavaGameRuleLine = new Regex(@"\]: Gamerule ([A-Za-z_]{1,64}) is currently set to: ([^\s]{1,32})\s*\z", RegexOptions.CultureInvariant);
+
+        static string SnakeCase(string s) { return Regex.Replace(s, "([a-z0-9])([A-Z])", "$1_$2").ToLowerInvariant(); }
+
+        // Complete lines written to the log after startPos (at most 256 KB).
+        static List<string> ReadNewLines(string path, long startPos)
+        {
+            var l = new List<string>();
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (fs.Length <= startPos) return l;
+                    fs.Position = startPos;
+                    var buf = new byte[(int)Math.Min(fs.Length - startPos, 256 * 1024)];
+                    int n = 0, k;
+                    while (n < buf.Length && (k = fs.Read(buf, n, buf.Length - n)) > 0) n += k;
+                    var parts = Encoding.UTF8.GetString(buf, 0, n).Split('\n');
+                    for (int i = 0; i < parts.Length - 1; i++) l.Add(parts[i].TrimEnd('\r'));
+                }
+            }
+            catch { }
+            return l;
+        }
+
+        static Dictionary<string, object> QueryJavaGameRules(string path, List<string> names, int waitMs)
+        {
+            var rules = new Dictionary<string, object>();
+            long startPos = new FileInfo(path).Length;
+            WriteCommandFile(string.Join("\n", names.Select(x => "gamerule " + x)));
+            var end = DateTime.UtcNow.AddMilliseconds(waitMs);
+            while (DateTime.UtcNow < end && rules.Count < names.Count)
+            {
+                Thread.Sleep(250);
+                foreach (var line in ReadNewLines(path, startPos))
+                {
+                    var m = JavaGameRuleLine.Match(line);
+                    if (m.Success && names.Contains(m.Groups[1].Value)) rules[m.Groups[1].Value] = m.Groups[2].Value;
+                }
+            }
+            return rules;
+        }
+
+        static Dictionary<string, object> GetJavaGameRules()
+        {
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            lock (gameRulesLock)
+            {
+                var path = ActiveLogPath();
+                if (path == null || !File.Exists(path)) return Result(false, T("Sunucu kaydı bulunamadı.", "The server log was not found."));
+                var rules = QueryJavaGameRules(path, JavaGameRules.ToList(), 4000);
+                if (rules.Count == 0) rules = QueryJavaGameRules(path, JavaGameRules.Select(SnakeCase).ToList(), 4000);
+                if (rules.Count == 0) return Result(false, T("Oyun kuralları okunamadı; sunucu yanıt vermedi.", "Could not read the game rules; the server did not respond."));
+                var r = Result(true, "");
+                r["rules"] = rules;
+                r["edition"] = "java";
+                return r;
+            }
+        }
+
+        // tellraw to everyone: "[Server] <text>" (legacy colour codes removed; JSON with non-ASCII escaped).
+        static Dictionary<string, object> JavaSendChatMessage(string text)
+        {
+            text = new string(text.Where(ch => ch != (char)0xA7).ToArray());
+            WriteCommandFile("tellraw @a [\"\",{\"text\":\"" + JsonEscape(T("[Sunucu] ", "[Server] ")) + "\",\"color\":\"yellow\"},{\"text\":\"" + JsonEscape(text) + "\",\"color\":\"white\"}]");
+            return Result(true, T("Mesaj tüm oyunculara gönderildi.", "Message sent to all players."));
+        }
+
+        static Dictionary<string, object> JavaKickPlayer(string name)
+        {
+            name = (name ?? "").Trim();
+            if (!JavaNamePattern.IsMatch(name)) return Result(false, JavaInvalidName);
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            WriteCommandFile("kick " + name);
+            return Result(true, T(name + " sunucudan çıkarıldı. İsterse yeniden girebilir.", name + " was kicked from the server. They can rejoin if they want."));
+        }
+
         // ---------------------------------------------------------------- Console
 
         static string ActiveLogPath()
@@ -3492,12 +3592,14 @@ namespace ServerPanel
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             var online = ArrayOf(ReadStatus(), "PlayerDetails");
             if (online == null || online.Length == 0) return Result(false, T("Şu an bağlı oyuncu yok; mesaj gönderilmedi.", "No players are online right now; the message was not sent."));
+            if (IsJava) return JavaSendChatMessage(text);
             WriteCommandFile("tellraw @a {\"rawtext\":[{\"text\":\"" + JsonEscape("\u00a7e" + T("[Sunucu]", "[Server]") + "\u00a7f " + text) + "\"}]}");
             return Result(true, T("Mesaj tüm oyunculara gönderildi.", "Message sent to all players."));
         }
 
         static Dictionary<string, object> KickPlayer(string name)
         {
+            if (IsJava) return JavaKickPlayer(name);
             if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[] { '"', '\\', '\r', '\n' }) >= 0) return Result(false, InvalidPlayerName);
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             WriteCommandFile("kick \"" + name + "\"");
@@ -4835,6 +4937,7 @@ namespace ServerPanel
         // Sends "gamerule" to the server and reads the single-line list that appears in the log.
         static Dictionary<string, object> GetGameRules()
         {
+            if (IsJava) return GetJavaGameRules();
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             lock (gameRulesLock)
             {

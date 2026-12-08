@@ -397,4 +397,53 @@ static partial class ProbeFeatures
             try { if (Directory.Exists(state)) Directory.Delete(state, true); } catch { }
         }
     }
+
+    // ================================================================ Java game rules, chat, kick; Bedrock-only operations (commit 6d)
+    static void JavaGameplayTests()
+    {
+        Console.WriteLine("--- Java: game rules, chat, kick, Bedrock-only operations");
+        var saved = ReadSettings();
+        var commands = Path.Combine(AppDir, "commands");
+        try
+        {
+            WriteSettings("{\"Language\":\"en\"}");
+            SetEdition("java");
+            var notJava = "Not available for the Java server.";
+            Equal(Message(Get("/api/packs")), notJava, "GET /api/packs refused", null);
+            Equal(Message(Get("/api/minimap/tile?d=0&l=0&x=0&z=0")), notJava, "GET /api/minimap/tile refused", null);
+            foreach (var path in new[] { "/api/packs/enable", "/api/packs/remove", "/api/world/export", "/api/minimap/refresh", "/api/internet", "/api/internet/install" })
+                Equal(Message(Post(path, "{}")), notJava, "POST " + path + " refused", null);
+            Equal(Message(Upload("/api/world/import", new byte[] { 1, 2, 3 }, null)), notJava, "world import refused before reading the upload", null);
+            Check(J(Get("/api/minimap")) != null && J(Get("/api/internet")) != null, "state GETs still answer (the page hides those cards)", null);
+
+            var y = J(Post("/api/kick", "{\"name\":\"Bad Name\"}"));
+            Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("Java player name"), "kick: Java name rule", y);
+            y = J(Post("/api/kick", "{\"name\":\"Alex_1\"}"));
+            Check(!(bool)D(y, "done") && !((string)D(y, "message")).Contains("name"), "kick: valid name, server not running", y);
+            y = J(Post("/api/gamerules", "{}"));
+            Check(!(bool)D(y, "done"), "game rules need the running server", y);
+
+            var line = (System.Text.RegularExpressions.Regex)P.GetField("JavaGameRuleLine", SF).GetValue(null);
+            Check(line.Match("[12:00:00 INFO]: Gamerule keepInventory is currently set to: false").Groups[2].Value == "false", "game rule answer line parsed", null);
+            Check(line.Match("[12:00:00 INFO]: Gamerule keep_inventory is currently set to: true").Groups[1].Value == "keep_inventory", "snake_case answer parsed", null);
+            Check(!line.IsMatch("[12:00:00 INFO]: <Alex> Gamerule keepInventory is currently set to: true"), "a chat line that copies the answer is not parsed", null);
+            Equal(P.GetMethod("SnakeCase", SF).Invoke(null, new object[] { "doDaylightCycle" }), "do_daylight_cycle", "snake_case name", null);
+
+            if (Directory.Exists(commands)) Directory.Delete(commands, true);
+            P.GetMethod("JavaSendChatMessage", SF).Invoke(null, new object[] { "Hi " + ((char)0xA7) + "cthere " + ((char)0xFC) + "\"x\"" });
+            var cmd = Directory.GetFiles(commands, "*.cmd.txt").Select(f => File.ReadAllText(f)).FirstOrDefault() ?? "";
+            string bs = "\\";
+            Equal(cmd, "tellraw @a [\"\",{\"text\":\"[Server] \",\"color\":\"yellow\"},{\"text\":\"Hi cthere " + bs + "u00fc" + bs + "\"x" + bs + "\"\",\"color\":\"white\"}]", "chat: tellraw JSON, colour codes removed, non-ASCII and quotes escaped", cmd);
+
+            SetEdition("bedrock");
+            Check(Message(Get("/api/packs")) != notJava, "Bedrock: packs answer as before", null);
+        }
+        finally
+        {
+            SetEdition("bedrock");
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            try { if (Directory.Exists(commands)) Directory.Delete(commands, true); } catch { }
+        }
+    }
 }
