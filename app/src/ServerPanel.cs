@@ -1217,6 +1217,7 @@ namespace ServerPanel
             {
                 var m = ReadManagementSettings();
                 if (!(bool)m["MinimapEnabled"]) { minimapRunNow = false; return "off"; }
+                if (IsJava) { minimapRunNow = false; return "java"; }   // the map reads Bedrock worlds only
                 bool host = IsHostRunning();
                 if (host)
                 {
@@ -1962,7 +1963,7 @@ namespace ServerPanel
 
         // Operations that can only be done from the server computer (including their sub-paths).
         static readonly string[] LocalOnlyPaths = {
-            "/api/phone", "/api/open-folder", "/api/update",
+            "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset"
         };
 
@@ -2057,7 +2058,9 @@ namespace ServerPanel
                     case "/api/packs/upload": return JsonResponse(UploadPacks(i));
                     case "/api/packs/enable": return JsonResponse(EnablePack(g));
                     case "/api/packs/remove": return JsonResponse(RemovePack(g));
-                    case "/api/update": return JsonResponse(StartUpdate());
+                    case "/api/update": return JsonResponse(StartUpdate(g));
+                    case "/api/edition": return JsonResponse(SwitchEdition(g));
+                    case "/api/java/setup": return JsonResponse(SetupJava(g));
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
                     case "/api/gamerules": return JsonResponse(GetGameRules());
@@ -2512,6 +2515,7 @@ namespace ServerPanel
 
         static string InstalledVersion()
         {
+            if (IsJava) return PaperVersionText(ReadPaperInfo());
             try
             {
                 var fi = new FileInfo(ServerExe);
@@ -2638,7 +2642,11 @@ namespace ServerPanel
             s["oldSessionPower"] = d != null && HasPowerChange(d);
             s["updateRunning"] = IsUpdateRunning();
             s["ip"] = LocalIPs();
-            s["port"] = ReadProperty("server-port") ?? "19132";
+            s["port"] = ReadProperty("server-port") ?? (IsJava ? "25565" : "19132");
+            s["editions"] = GetEditionsInfo();
+            var switchBlock = EditionSwitchBlock();
+            s["canSwitch"] = switchBlock == null;
+            s["switchBlock"] = switchBlock;
             s["serverName"] = ReadProperty("server-name");
             s["maxPlayers"] = ReadProperty("max-players");
             s["settingsWorld"] = ReadProperty("level-name");
@@ -3133,6 +3141,8 @@ namespace ServerPanel
                     return Result(false, T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + StopShortcutName);
                 if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince başlatabilirsiniz.", "An update is running; you can start the server when it finishes."));
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince başlatabilirsiniz.", "A backup is being restored; you can start the server when it finishes."));
+                if (IsJava && !IsJavaInstalled()) return Result(false, T("Java sunucusu kurulu değil; önce Java kartından kurun.", "The Java server is not installed; install it in the Java card first."));
+                if (IsJava && !IsJavaEulaAccepted()) return Result(false, T("Minecraft EULA kabul edilmemiş; Java kartından kabul edin.", "The Minecraft EULA has not been accepted; accept it in the Java card."));
                 using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + HostScript + "\"")) { }
                 var end = DateTime.UtcNow.AddSeconds(20);
                 while (DateTime.UtcNow < end)
@@ -4616,6 +4626,217 @@ namespace ServerPanel
             currentEdition = NormalizeEdition(ReadManagementSettings()["ServerEdition"]);
         }
 
+        // ---------------------------------------------------------------- Edition switch and Java setup
+        // The edition is switched only while nothing runs (POST /api/edition, local only); nothing is deleted, moved or converted.
+        // The Java server is installed by java-update.ps1 -FirstInstall after the user accepted the Minecraft EULA in the panel
+        // (POST /api/java/setup, local only): eula.txt is written only then, never silently.
+        const string JavaEulaUrl = "https://aka.ms/MinecraftEULA";
+        static readonly string JavaUpdateScript = Path.Combine(AppDir, "java-update.ps1");
+        static readonly string VersionsJavaFile = Path.Combine(AppDir, "versions-java.json");
+        static readonly string JavaEulaFile = Path.Combine(JavaRoot, "eula.txt");
+        // Starts java-update.ps1 -Panel with extra arguments (" -FirstInstall", " -Upgrade", " -Check", ""); tests replace it (they never
+        // start PowerShell or reach the network). Returns false if the script is missing or could not be started.
+        internal static Func<string, bool> javaUpdateStarter = StartJavaUpdateScript;
+        // How long a started install/update is waited for (until it holds the update lock); tests set 0.
+        internal static int updateStartWaitSeconds = 10;
+        static DateTime javaCheckStartedUtc = DateTime.MinValue;
+
+        static bool StartJavaUpdateScript(string extra)
+        {
+            if (!File.Exists(JavaUpdateScript)) return false;
+            try
+            {
+                using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + JavaUpdateScript + "\" -Panel" + extra)) { }
+                return true;
+            }
+            catch (Exception e) { LogError(e); return false; }
+        }
+
+        static void WaitForUpdateStart()
+        {
+            var end = DateTime.UtcNow.AddSeconds(updateStartWaitSeconds);
+            while (DateTime.UtcNow < end && !IsUpdateRunning()) Thread.Sleep(200);
+        }
+
+        // paper.json written by java-update.ps1 (MinecraftVersion, Build, JavaMajor, Runtime, ...); null if missing or invalid.
+        static Dictionary<string, object> ReadPaperInfo()
+        {
+            var d = ReadJson(PaperInfoFile) as Dictionary<string, object>;
+            var v = Str(d, "MinecraftVersion");
+            if (v == null || !Regex.IsMatch(v, @"^[0-9A-Za-z.+-]{1,32}\z", RegexOptions.CultureInvariant)) return null;
+            return d;
+        }
+
+        // "Paper 26.3 #273" (the same text as java.ps1 Get-PaperVersionText); null if not installed.
+        static string PaperVersionText(Dictionary<string, object> info)
+        {
+            if (info == null) return null;
+            var s = "Paper " + Str(info, "MinecraftVersion");
+            int? b = ToIntOrNull(ValueOf(info, "Build"));
+            if (b.HasValue && b.Value > 0) s += " #" + b.Value;
+            return s;
+        }
+
+        static bool IsJavaInstalled() { return File.Exists(JavaExe) && File.Exists(PaperJar) && ReadPaperInfo() != null; }
+
+        // Does java\eula.txt say eula=true (the same rule as java.ps1 Test-JavaEula)?
+        static bool IsJavaEulaAccepted()
+        {
+            var text = ReadText(JavaEulaFile);
+            return text != null && text.Split('\n').Any(x => x.Trim() == "eula=true");
+        }
+
+        static int CountServerProcesses(string exe)
+        {
+            int count = 0;
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            {
+                try { if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) count++; }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            return count;
+        }
+
+        // Why the edition cannot be switched now; null if it can (nothing of either edition runs, no update, restore, transfer or map run).
+        static string EditionSwitchBlock()
+        {
+            if (IsHostRunning()) return T("Sürüm türünü değiştirmek için önce sunucuyu kapatın.", "Stop the server before switching the edition.");
+            if (IsUpdateRunning()) return T("Kurulum ya da güncelleme sürüyor; bitince değiştirebilirsiniz.", "An installation or update is running; you can switch when it finishes.");
+            if (IsMaintenanceRunning()) return T("Yedek geri yükleniyor; bitince değiştirebilirsiniz.", "A backup is being restored; you can switch when it finishes.");
+            if (transferRunning != null) return TransferBusy;
+            if (MinimapWorkerRunning()) return T("Dünya haritası hazırlanıyor; bitince değiştirebilirsiniz.", "The world map is being prepared; you can switch when it finishes.");
+            if (CountServerProcesses(Path.Combine(BedrockRoot, "bedrock_server.exe")) > 0 || CountServerProcesses(JavaExe) > 0)
+                return T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + StopShortcutName;
+            return null;
+        }
+
+        // GET /api/status: what is installed for each edition.
+        static Dictionary<string, object> GetEditionsInfo()
+        {
+            var b = new Dictionary<string, object>();
+            b["installed"] = File.Exists(Path.Combine(BedrockRoot, "bedrock_server.exe"));
+            var j = new Dictionary<string, object>();
+            bool runtime = File.Exists(JavaExe), paper = File.Exists(PaperJar);
+            var info = ReadPaperInfo();
+            j["installed"] = runtime && paper && info != null;
+            j["runtime"] = runtime;
+            j["paper"] = paper;
+            j["eula"] = IsJavaEulaAccepted();
+            j["version"] = PaperVersionText(info);
+            j["runtimeName"] = Str(info, "Runtime");
+            var r = new Dictionary<string, object>();
+            r["bedrock"] = b;
+            r["java"] = j;
+            return r;
+        }
+
+        // POST /api/edition { edition: "bedrock" | "java" } (local only).
+        static Dictionary<string, object> SwitchEdition(Dictionary<string, object> g)
+        {
+            var e = ValueOf(g, "edition") as string;
+            if (e != "bedrock" && e != "java") return Result(false, T("Geçersiz sürüm türü.", "Invalid edition."));
+            lock (operationLock)
+            lock (managementSettingsLock)
+            {
+                var block = EditionSwitchBlock();
+                if (block != null) return Result(false, block);
+                var a = ReadManagementSettingsForUpdate();
+                if ((string)a["ServerEdition"] != e)
+                {
+                    a["ServerEdition"] = e;
+                    WriteManagementSettings(a);
+                }
+                currentEdition = e;
+                var r = Result(true, e == "java" ? T("Java sunucusuna geçildi.", "Switched to the Java server.") : T("Bedrock sunucusuna geçildi.", "Switched to the Bedrock server."));
+                r["edition"] = e;
+                return r;
+            }
+        }
+
+        // POST /api/java/setup { acceptEula: true, memoryMB } (local only): writes java\eula.txt and starts java-update.ps1 -FirstInstall.
+        static Dictionary<string, object> SetupJava(Dictionary<string, object> g)
+        {
+            var accept = ValueOf(g, "acceptEula");
+            if (!(accept is bool) || !(bool)accept)
+                return Result(false, T("Java sunucusunu kurmak için Minecraft EULA'yı kabul etmeniz gerekir.", "You must accept the Minecraft EULA to install the Java server."));
+            var memoryValue = ValueOf(g, "memoryMB");
+            int? memory = null;
+            if (memoryValue != null)
+            {
+                memory = JavaMemoryOrNull(memoryValue);
+                if (!memory.HasValue) return Result(false, T("Java sunucusu için bellek miktarı geçersiz.", "Invalid memory size for the Java server."));
+                var memoryError = CheckJavaMemory(memory.Value);
+                if (memoryError != null) return Result(false, memoryError);
+            }
+            lock (operationLock)
+            {
+                if (IsUpdateRunning()) return Result(false, T("Kurulum ya da güncelleme zaten sürüyor.", "An installation or update is already running."));
+                if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince kurabilirsiniz.", "A backup is being restored; you can install when it finishes."));
+                if (transferRunning != null) return Result(false, TransferBusy);
+                if (IsHostRunning() || CountServerProcesses(JavaExe) > 0) return Result(false, T("Kurmak için önce sunucuyu kapatın.", "Stop the server before installing."));
+                if (IsJavaInstalled()) return Result(false, T("Java sunucusu zaten kurulu.", "The Java server is already installed."));
+                Directory.CreateDirectory(JavaRoot);
+                WriteTextWithRetry(JavaEulaFile, "# Minecraft EULA (" + JavaEulaUrl + ") accepted by the user in Minecraft Server Panel on "
+                    + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "\r\neula=true\r\n");
+                if (memory.HasValue)
+                    lock (managementSettingsLock)
+                    {
+                        var a = ReadManagementSettingsForUpdate();
+                        if ((int)a["JavaMemoryMB"] != memory.Value) { a["JavaMemoryMB"] = memory.Value; WriteManagementSettings(a); }
+                    }
+                if (!javaUpdateStarter(" -FirstInstall")) return Result(false, T("Java kurulumu başlatılamadı.", "The Java installation could not be started."));
+                WaitForUpdateStart();
+                return Result(true, T("Java sunucusu kuruluyor (yaklaşık 100 MB indirilir).", "Installing the Java server (about 100 MB is downloaded)."));
+            }
+        }
+
+        // GET /api/version for the Java server: paper.json and the last java-update.ps1 -Check result (versions-java.json). A check is
+        // started in the background when asked (refresh) or when the last one is 6 hours old; the panel reads the result on its next request.
+        static Dictionary<string, object> GetJavaVersionStatus(bool refresh)
+        {
+            var record = ReadJson(VersionsJavaFile) as Dictionary<string, object>;
+            var info = ReadPaperInfo();
+            DateTime last;
+            bool stale = record == null || !TryReadDate(Str(record, "Time"), out last) || (DateTime.Now - last).TotalHours >= 6 || last > DateTime.Now.AddMinutes(5);
+            bool checking = false;
+            lock (versionLock)
+            {
+                if ((refresh || stale) && info != null && !IsUpdateRunning() && DateTime.UtcNow - javaCheckStartedUtc > TimeSpan.FromMinutes(1))
+                {
+                    javaCheckStartedUtc = DateTime.UtcNow;
+                    checking = javaUpdateStarter(" -Check");
+                }
+                else checking = DateTime.UtcNow - javaCheckStartedUtc < TimeSpan.FromSeconds(30);
+            }
+            var installedMinecraft = Str(info, "MinecraftVersion");
+            int? installedBuild = ToIntOrNull(ValueOf(info, "Build"));
+            int? latestBuild = ToIntOrNull(ValueOf(record, "LatestBuild"));
+            var latestMinecraft = Str(record, "LatestMinecraft");
+            bool sameVersion = installedMinecraft != null && Str(record, "Installed") == installedMinecraft;
+            var r = new Dictionary<string, object>();
+            r["edition"] = "java";
+            r["installed"] = PaperVersionText(info);
+            r["installedMinecraft"] = installedMinecraft;
+            r["installedBuild"] = installedBuild;
+            r["runtime"] = Str(info, "Runtime");
+            r["latestBuild"] = sameVersion ? latestBuild : null;
+            r["latestMinecraft"] = latestMinecraft;
+            r["latestMinecraftBuild"] = ToIntOrNull(ValueOf(record, "LatestMinecraftBuild"));
+            r["updateAvailable"] = sameVersion && latestBuild.HasValue && installedBuild.HasValue && latestBuild.Value > installedBuild.Value;
+            r["upgradeAvailable"] = installedMinecraft != null && latestMinecraft != null && IsNewer(latestMinecraft, installedMinecraft);
+            r["lastCheck"] = Str(record, "Time");
+            r["checking"] = checking;
+            var checkError = Str(record, "Error");
+            r["error"] = checkError == null ? null : T("En son sürüm öğrenilemedi (internet bağlantısını kontrol edin): ", "Could not check for the latest version (check your internet connection): ") + checkError;
+            r["stable"] = null;
+            r["preview"] = null;
+            r["history"] = new object[0];
+            r["update"] = GetUpdateStatus();
+            r["off"] = IsServerOff();
+            return r;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         struct MemoryStatusEx
         {
@@ -5937,6 +6158,7 @@ namespace ServerPanel
 
         static Dictionary<string, object> GetVersionStatus(bool refresh)
         {
+            if (IsJava) return GetJavaVersionStatus(refresh);
             string error = null;
             Dictionary<string, object> record;
             lock (versionLock)
@@ -6160,7 +6382,8 @@ namespace ServerPanel
             return d;
         }
 
-        static Dictionary<string, object> StartUpdate()
+        // POST /api/update { upgrade } (local only): update.ps1 for Bedrock; java-update.ps1 for Java (upgrade: newest Minecraft version).
+        static Dictionary<string, object> StartUpdate(Dictionary<string, object> g)
         {
             lock (operationLock)
             {
@@ -6168,6 +6391,14 @@ namespace ServerPanel
                 if (transferRunning != null) return Result(false, TransferBusy);
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince güncelleyebilirsiniz.", "A backup is being restored; you can update when it finishes."));
                 if (!IsServerOff()) return Result(false, T("Güncellemek için önce sunucuyu kapatın.", "Stop the server before updating."));
+                if (IsJava)
+                {
+                    if (!IsJavaInstalled()) return Result(false, T("Java sunucusu kurulu değil; önce kurun.", "The Java server is not installed; install it first."));
+                    var upgrade = ValueOf(g, "upgrade");
+                    if (!javaUpdateStarter(upgrade is bool && (bool)upgrade ? " -Upgrade" : "")) return Result(false, T("Java güncelleme betiği başlatılamadı.", "The Java update script could not be started."));
+                    WaitForUpdateStart();
+                    return Result(true, T("Güncelleme başladı.", "Update started."));
+                }
                 if (!File.Exists(UpdateScript)) return Result(false, T("Güncelleme betiği bulunamadı.", "The update script was not found."));
                 using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + UpdateScript + "\" -Panel")) { }
                 var end = DateTime.UtcNow.AddSeconds(10);
