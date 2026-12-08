@@ -30,6 +30,7 @@ bir panelden yönetilir.
   - dünyalar: dünya seçme, yeni dünya oluşturma, **dünya içe/dışa aktarma** (`.mcworld`)
   - **kaynak ve davranış paketleri** (`.mcpack` / `.mcaddon`): kurma, dünya başına açma/kapatma, kaldırma
   - yedekler ve **yedekten geri yükleme**; istenirse **yedek klasörlerine** kopya (USB bellek, OneDrive / Google Drive / Dropbox / iCloud klasörü)
+    ve **Google Drive ya da OneDrive**'a yükleme (bulut hesapları; bu sürümde ayarlanmışsa)
   - Minecraft sunucusunu tek tıkla güncelleme (Microsoft imzası doğrulanır)
 - **Paneli telefondan açma (isteğe bağlı, varsayılan kapalı).** Panel, aynı Wi-Fi'daki telefonun tarayıcısından PIN ile açılabilir; ayrıntılar aşağıda.
 - **İnternetten katılım (isteğe bağlı, varsayılan kapalı).** Evde olmayan arkadaşlar da katılabilir; ayrıntılar aşağıda.
@@ -327,6 +328,34 @@ doğrulanır (boyut ve SHA-256 aynı olmalı) ve her birinde en yeni 10 kopya tu
   en yeni 10 kopya tutulur.
 - 3.1'deki "ikinci yedek klasörü" listenin ilk klasörü olur.
 
+### Bulut yedeği: Google Drive ve OneDrive (isteğe bağlı)
+
+Varsayılan olarak kapalıdır. **Yedekler** kartında **Bulut hesapları** altında Google Drive ya da OneDrive'ın yanındaki
+**Oturum aç** düğmesine basın (yalnızca sunucu bilgisayarında). Tarayıcıda Google'ın ya da Microsoft'un oturum açma
+sayfası açılır; erişime izin verince sayfa oturum açıldığını söyler, kapatabilirsiniz. Bundan sonra sunucu her
+kapandığında en yeni yedek arka planda o hesaba da yüklenir.
+
+- Panelin erişebildiği yer: Google Drive'da yalnızca kendi oluşturduğu dosyalar (Drive'ım içinde
+  `Minecraft Server Panel` klasörü, `drive.file` izni); OneDrive'da yalnızca kendi uygulama klasörü
+  (`Uygulamalar\Minecraft Server Panel`). Öteki dosyalarınızı göremez.
+- Yalnızca en yeni yedek yüklenir (Java Edition yedekleri `java` alt klasörüne); kaçırılan eski yedekler sonradan
+  yüklenmez. Orada en yeni 10 yedek tutulur; yalnızca panelin yüklediği yedekler silinir.
+- Yükleme ayrı, düşük öncelikli bir arka plan işleminde yapılır. Sunucu açıkken bekler, bilgisayarı uyanık tutmaz,
+  sunucunun kapanmasını geciktirmez ve sonra kaldığı yerden sürer. İnternet yoksa panel daha sonra yeniden dener
+  (1 dakika sonra, sonra giderek daha seyrek); **Şimdi yükle** hemen dener.
+- Her hesap satırı hesabı, son yüklemeyi, ilerlemeyi ve varsa sorunu gösterir. **Duraklat**, oturumu kapatmadan
+  yüklemeyi durdurur. **Oturumu kapat** bu bilgisayardaki oturumu siler (Google'da erişimi de kaldırır); yüklenmiş
+  yedekler hesabınızda kalır.
+- Oturum bilgisi Windows kullanıcınıza özel olarak şifrelenmiş biçimde (Windows DPAPI)
+  `%LOCALAPPDATA%\MinecraftServerPanel\cloud` klasöründe tutulur. Panelde hiçbir zaman gösterilmez, telefonlara
+  gönderilmez; telefonlar yalnızca yükleme durumunu görür. Bkz. [PRIVACY.md](PRIVACY.md).
+- Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır; buluttan geri yüklemek için önce yedeği
+  `bedrock\backups` klasörüne indirin.
+- iCloud Drive için burada oturum açılmaz: Windows için iCloud uygulamasını kurun ve klasörünü **Yedek klasörleri**
+  altında işaretleyin.
+- Bir hizmet **bu sürümde ayarlanmamış** görünüyorsa o sürüm uygulama kaydı olmadan hazırlanmıştır (yayımlayanlar
+  için: [docs/cloud-setup.tr.md](docs/cloud-setup.tr.md)). Yedek klasörleri her durumda çalışır.
+
 ## Dünya haritası (isteğe bağlı)
 
 Varsayılan olarak kapalıdır. Panelin **Yönetim** bölümünde (yalnızca sunucu bilgisayarından) **Dünya haritası**
@@ -435,7 +464,8 @@ yakınlık düzeyinde yüklenir ve (yüzeyi gösteren) 2B harita çizilmez: yük
    Windows güvenlik duvarı kuralları için bir kez izin sorar; **Evet**'e tıklayın.
 3. Bu kurulumun güvenlik duvarı kurallarını, masaüstü ve Başlangıç kısayollarını (adlarını değiştirmiş olsanız da
    gösterdikleri yere göre bulunur), `%LOCALAPPDATA%\MinecraftServerPanel` klasörünü (internetten katılım
-   verileri), `app` klasörünü ve `Uninstall.cmd`'nin kendisini kaldırır. Sonunda neyin kaldırıldığını ve neyin
+   verileri ve bulut oturumları: önce Google Drive ve OneDrive oturumlarını kapatır; yüklenmiş yedekler orada
+   kalır), `app` klasörünü ve `Uninstall.cmd`'nin kendisini kaldırır. Sonunda neyin kaldırıldığını ve neyin
    korunduğunu yazar.
    Windows klasörün ya da `ServerPanel.exe`'nin kullanımda olduğunu söylerse panel henüz kapanmamıştır: biraz
    bekleyin ya da Görev Yöneticisi'nden sonlandırın, sonra `app` klasöründen kalanları elle silin.
@@ -509,6 +539,10 @@ bulunur; derlenmiş panel (kurulum onu kullanıcının bilgisayarında derler), 
 her zaman aynı ZIP'i verir. Commit edilmemiş değişiklik ya da izlenmeyen dosya varsa betik `-AllowDirty` verilmedikçe
 çalışmaz. Commit'i `v<sürüm>` olarak etiketleyip iki dosyayı GitHub sürümüne ekleyin; paneldeki güncelleme bildirimi
 bu etiketi `app\VERSION` ile karşılaştırır.
+
+Bulut yedeği için bir Google ve bir Microsoft uygulama kaydı gerekir; bunların herkese açık istemci kimlikleri
+`app\src\Cloud.cs` dosyasına yazılır. Kimlikler yoksa hizmetler "bu sürümde ayarlanmamış" görünür. Bir kerelik
+adımlar [docs/cloud-setup.tr.md](docs/cloud-setup.tr.md) dosyasındadır.
 
 ## Lisans notu
 

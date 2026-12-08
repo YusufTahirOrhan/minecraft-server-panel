@@ -1073,6 +1073,9 @@ namespace ServerPanel
             // Cloud backup uploads (app\src\Cloud.cs): a background process without a window or a port.
             if (args.Length > 0 && args[0] == "--cloud-worker")
                 return MinecraftServerPanel.Cloud.Worker.Run(args, Console.Out);
+            // Uninstall: sign out of the cloud accounts (Google access revoked) before the data folder is removed.
+            if (args.Length > 0 && args[0] == "--cloud-signout-all")
+                return MinecraftServerPanel.Cloud.Worker.SignOutAll(args, Console.Out);
             if (args.Length > 0 && args[0] == "--world3d-atlas")
             {
                 MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();

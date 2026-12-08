@@ -1,4 +1,4 @@
-// Provider parts of the cloud backup against fake servers on 127.0.0.1 (ProbeCloudFake.cs): Microsoft sign-in (token rotation), Google sign-in (code exchange, refresh,
+// Provider parts of the cloud backup against fake servers on 127.0.0.1 (ProbeCloudFake.cs): Microsoft sign-in (token rotation) and OneDrive uploads, Google sign-in (code exchange, refresh,
 // revocation) and Google Drive uploads (folders, resumable chunks, resume, verify, rotation). Nothing here reaches Google or Microsoft.
 using System;
 using System.Collections.Generic;
@@ -14,6 +14,7 @@ static partial class ProbeCloud
         GoogleAuthTests();
         GoogleDriveTests();
         MicrosoftAuthTests();
+        OneDriveTests();
     }
 
     internal static string FakeIdToken(string json)
@@ -355,6 +356,190 @@ static partial class ProbeCloud
             finally
             {
                 Endpoints.MicrosoftToken = saved[0]; Endpoints.MicrosoftClientId = saved[1];
+                Allow(false);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ fake OneDrive (Graph app folder, upload sessions)
+    sealed class FakeGraph
+    {
+        public sealed class Entry { public string Id, Name, Folder; public bool IsFolder; public byte[] Data = new byte[0]; }
+        sealed class Session { public string Name, Folder; public long Size; public string DoneId; public MemoryStream Got = new MemoryStream(); }
+        public readonly Dictionary<string, Entry> Items = new Dictionary<string, Entry>();
+        readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>();
+        int next;
+        public string Base;
+        public bool AppRootCreated;
+        public int Chunks, DropAtChunk;
+        public Func<FakeRequest, FakeResponse> Before;
+        public List<string> AuthOnUpload = new List<string>();
+
+        public string Add(string name, string folder, byte[] data, bool isFolder)
+        {
+            var e = new Entry { Id = "item" + (++next), Name = name, Folder = folder, IsFolder = isFolder, Data = data ?? new byte[0] };
+            Items[e.Id] = e;
+            return e.Id;
+        }
+        public List<Entry> In(string folder) { return Items.Values.Where(x => x.Folder == folder && !x.IsFolder).OrderBy(x => x.Name).ToList(); }
+
+        static string ItemJson(Entry e)
+        {
+            return "{\"id\":\"" + e.Id + "\",\"name\":\"" + e.Name + "\",\"size\":" + e.Data.Length + (e.IsFolder ? ",\"folder\":{}" : ",\"file\":{}") + "}";
+        }
+        static FakeResponse Ranges(Session s, int status)
+        {
+            return FakeResponse.Json(status, "{\"expirationDateTime\":\"2099-01-01T00:00:00Z\",\"nextExpectedRanges\":[\"" + s.Got.Length + "-\"]}");
+        }
+
+        public FakeResponse Handle(FakeRequest q)
+        {
+            if (q.Path == "/token") return FakeResponse.Json(200, "{\"access_token\":\"ACCESSSECRET-G\",\"refresh_token\":\"REFRESHSECRET-G" + (++next) + "\"}");
+            if (q.Path.StartsWith("/upload/"))
+            {
+                AuthOnUpload.Add(q.Header("Authorization") ?? "");
+                if (Before != null) { var b = Before(q); if (b != null) return b; }
+                Session s;
+                if (!sessions.TryGetValue(q.Path, out s)) return FakeResponse.Json(404, "{\"error\":{\"code\":\"itemNotFound\"}}");
+                if (q.Method == "GET") return s.DoneId != null ? FakeResponse.Json(200, ItemJson(Items[s.DoneId])) : Ranges(s, 200);
+                var m = System.Text.RegularExpressions.Regex.Match(q.Header("Content-Range"), @"^bytes (\d+)-(\d+)/(\d+)$");
+                long from = long.Parse(m.Groups[1].Value);
+                s.Size = long.Parse(m.Groups[3].Value);
+                if (from != s.Got.Length) return FakeResponse.Json(416, "{\"error\":{\"code\":\"invalidRange\"}}");
+                s.Got.Write(q.Body, 0, q.Body.Length);
+                Chunks++;
+                if (Chunks == DropAtChunk) return new FakeResponse { Status = -1 };
+                if (s.Got.Length < s.Size) return Ranges(s, 202);
+                var old = Items.Values.FirstOrDefault(x => x.Folder == s.Folder && x.Name == s.Name);
+                if (old != null) Items.Remove(old.Id);   // conflictBehavior replace
+                s.DoneId = Add(s.Name, s.Folder, s.Got.ToArray(), false);
+                return FakeResponse.Json(201, ItemJson(Items[s.DoneId]));
+            }
+            if (q.Header("Authorization") != "Bearer ACCESSSECRET-G") return FakeResponse.Json(401, "{\"error\":{\"code\":\"InvalidAuthenticationToken\"}}");
+            if (Before != null) { var b = Before(q); if (b != null) return b; }
+            var path = Uri.UnescapeDataString(q.Path);
+            const string approot = "/me/drive/special/approot";
+            if (q.Method == "GET" && path == approot) { AppRootCreated = true; return FakeResponse.Json(200, "{\"id\":\"approot\"}"); }
+            if (q.Method == "POST" && path == approot + "/children")
+            {
+                var d = Json.Parse(q.Text);
+                if (Items.Values.Any(x => x.IsFolder && x.Name == Json.Str(d, "name") && x.Folder == "")) return FakeResponse.Json(409, "{\"error\":{\"code\":\"nameAlreadyExists\"}}");
+                Add(Json.Str(d, "name"), "", null, true);
+                return FakeResponse.Json(201, "{}");
+            }
+            if (q.Method == "POST" && path.StartsWith(approot + ":/") && path.EndsWith(":/createUploadSession"))
+            {
+                var rel = path.Substring((approot + ":/").Length);
+                rel = rel.Substring(0, rel.Length - ":/createUploadSession".Length);
+                var folder = rel.StartsWith("java/") ? "java" : "";
+                if (folder == "java" && !Items.Values.Any(x => x.IsFolder && x.Name == "java")) return FakeResponse.Json(404, "{}");
+                var s = new Session { Name = folder == "" ? rel : rel.Substring(5), Folder = folder, Size = -1 };
+                var url = "/upload/" + (++next);
+                sessions[url] = s;
+                return FakeResponse.Json(200, "{\"uploadUrl\":\"" + Base + url + "?tempauth=SESSIONSECRET" + next + "\",\"expirationDateTime\":\"2099-01-01T00:00:00Z\"}");
+            }
+            if (q.Method == "GET" && (path == approot + "/children" || path == approot + ":/java:/children"))
+            {
+                var folder = path.Contains(":/java:") ? "java" : "";
+                var all = In(folder).Concat(Items.Values.Where(x => x.IsFolder && x.Folder == folder)).ToList();
+                var v = q.QueryValues();
+                int skip = v.ContainsKey("skip") ? int.Parse(v["skip"]) : 0;
+                var page = all.Skip(skip).Take(4).ToList();
+                var more = skip + 4 < all.Count ? ",\"@odata.nextLink\":\"" + Base + q.Path + "?$select=id,name,size,file&skip=" + (skip + 4) + "\"" : "";
+                return FakeResponse.Json(200, "{\"value\":[" + string.Join(",", page.Select(ItemJson)) + "]" + more + "}");
+            }
+            if (q.Method == "DELETE" && path.StartsWith("/me/drive/items/"))
+                return FakeResponse.Json(Items.Remove(path.Substring("/me/drive/items/".Length)) ? 204 : 404, "");
+            return FakeResponse.Json(400, "{\"error\":{\"code\":\"fake: unknown request\"}}");
+        }
+    }
+
+    static void OneDriveTests()
+    {
+        Console.WriteLine("== OneDrive uploads (fake Graph)");
+        var saved = new[] { Endpoints.MicrosoftToken, Endpoints.Graph, Endpoints.MicrosoftClientId };
+        var dir = Path.Combine(Work, "onedrive-data");
+        var root = Path.Combine(Work, "onedrive-root");
+        foreach (var d in new[] { dir, root }) if (Directory.Exists(d)) Directory.Delete(d, true);
+        Directory.CreateDirectory(Path.Combine(root, "bedrock", "backups"));
+        Directory.CreateDirectory(Path.Combine(root, "java", "backups"));
+        using (var fake = new FakeHttp())
+        {
+            var graph = new FakeGraph();
+            graph.Base = fake.Base;
+            fake.Handler = q => { lock (graph) return graph.Handle(q); };
+            try
+            {
+                Allow(true);
+                Endpoints.MicrosoftToken = fake.Base + "/token";
+                Endpoints.Graph = fake.Base;
+                Endpoints.MicrosoftClientId = "00000000-1111-2222-3333-444444444444";
+                TokenStore.Save(dir, Providers.OneDrive, new TokenRecord { RefreshToken = "REFRESHSECRET-G0", Account = "player@outlook.com", Generation = 3 });
+                var target = Worker.TargetFactory(Providers.OneDrive, dir);
+                Check(target is OneDriveTarget, "worker: the OneDrive target once a client ID is set", target == null ? null : target.GetType().Name);
+
+                var data = new byte[11 * 1024 * 1024 + 7];
+                new Random(9).NextBytes(data);
+                File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-01_10-00-00.zip"), data);
+                graph.Add("notes.txt", "", new byte[] { 1 }, false);
+                for (int i = 0; i < 11; i++) graph.Add(string.Format("backup_2030-02-{0:00}_00-00-00.zip", i + 1), "", new byte[] { 2 }, false);
+                fake.Clear();
+                var state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
+                var names = graph.In("").Select(x => x.Name).ToList();
+                var up = graph.In("").FirstOrDefault(x => x.Name == "backup_2031-02-01_10-00-00.zip");
+                Check(state == "idle" && up != null && up.Data.SequenceEqual(data) && graph.AppRootCreated, "upload: the backup arrives complete in the app folder", state);
+                Check(graph.Chunks == 3 && graph.AuthOnUpload.All(a => a == ""), "upload: three 5 MiB fragments, never with the Authorization header", graph.AuthOnUpload.Count);
+                Check(names.Count(n => Uploader.BackupName.IsMatch(n)) == 10 && names.Contains("notes.txt") && !names.Contains("backup_2030-02-01_00-00-00.zip"), "rotation: 10 newest backups kept (all pages read), other files untouched", names);
+                Check(TokenStore.Load(dir, Providers.OneDrive).RefreshToken.StartsWith("REFRESHSECRET-G") && TokenStore.Load(dir, Providers.OneDrive).RefreshToken != "REFRESHSECRET-G0", "the rotated refresh token was stored", null);
+                Check(!File.ReadAllText(StatusFile.PathOf(dir)).Contains("SESSIONSECRET") && !File.ReadAllText(StatusFile.PathOf(dir)).Contains("tempauth"), "status: no upload address", null);
+
+                // Java: the java folder is created (409 when it exists is fine); a lost answer is resumed from nextExpectedRanges
+                File.WriteAllBytes(Path.Combine(root, "java", "backups", "backup_2031-02-02_10-00-00.zip"), data.Take(8 * 1024 * 1024).ToArray());
+                graph.DropAtChunk = graph.Chunks + 1;
+                state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
+                Check(state == "idle" && graph.In("java").Count == 1 && graph.In("java")[0].Data.Length == 8 * 1024 * 1024, "java: uploaded into the java folder after a lost answer", state);
+                graph.DropAtChunk = 0;
+
+                // a fragment that was already received (416): ask, then continue
+                int puts = 0;
+                graph.Before = q => q.Method == "PUT" && ++puts == 2 ? FakeResponse.Json(416, "{\"error\":{\"code\":\"invalidRange\"}}") : null;
+                File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-03_10-00-00.zip"), data);
+                state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
+                Check(state == "idle" && graph.In("").Any(x => x.Name == "backup_2031-02-03_10-00-00.zip" && x.Data.Length == data.Length), "416: the status is asked and the upload continues", state);
+
+                // the session is gone (404): a new session from the start
+                puts = 0;
+                graph.Before = q => q.Method == "PUT" && ++puts == 2 ? FakeResponse.Json(404, "{}") : null;
+                File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-04_10-00-00.zip"), data);
+                state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
+                Check(state == "idle" && graph.In("").Any(x => x.Name == "backup_2031-02-04_10-00-00.zip" && x.Data.Length == data.Length), "404 on the upload address: started again and completed", state);
+
+                // OneDrive full (507): quota
+                graph.Before = q => q.Path.EndsWith(":/createUploadSession") ? FakeResponse.Json(507, "{\"error\":{\"code\":\"quotaLimitReached\"}}") : null;
+                File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-05_10-00-00.zip"), new byte[] { 5 });
+                state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
+                Check(state == "error" && Json.Str(Json.Obj(StatusFile.Target(StatusFile.Read(dir), Providers.OneDrive), "lastError"), "code") == "quota", "a full OneDrive: quota", state);
+                graph.Before = null;
+
+                // uninstall: --cloud-signout-all deletes every sign-in (Google revoked; Microsoft has no revocation)
+                TokenStore.Save(dir, Providers.Google, new TokenRecord { RefreshToken = "REFRESHSECRET-X", Generation = 1 });
+                var savedGoogle = new[] { Endpoints.GoogleRevoke, Endpoints.GoogleClientId };
+                Endpoints.GoogleRevoke = fake.Base + "/revoke";
+                Endpoints.GoogleClientId = "test-client.apps.googleusercontent.com";
+                fake.Clear();
+                fake.Handler = q => q.Path == "/revoke" ? FakeResponse.Json(200, "{}") : FakeResponse.Json(400, "{}");
+                var output = new StringWriter();
+                int code = Worker.SignOutAll(new[] { "--cloud-signout-all", "--data", dir }, output);
+                var revoke = fake.Snapshot().FirstOrDefault(q => q.Path == "/revoke");
+                Endpoints.GoogleRevoke = savedGoogle[0]; Endpoints.GoogleClientId = savedGoogle[1];
+                Check(code == 0 && revoke != null && revoke.Form()["token"] == "REFRESHSECRET-X" && !TokenStore.Exists(dir, Providers.Google) && !TokenStore.Exists(dir, Providers.OneDrive)
+                    && Json.Str(StatusFile.Target(StatusFile.Read(dir), Providers.OneDrive), "state") == "signedOut", "sign-out-all: Google revoked, both sign-ins deleted", output.ToString());
+                Check(Worker.SignOutAll(new[] { "--cloud-signout-all", "--data", Path.Combine(Work, "no-such-folder") }, new StringWriter()) == 0, "sign-out-all without data: exit 0", null);
+            }
+            finally
+            {
+                Endpoints.MicrosoftToken = saved[0]; Endpoints.Graph = saved[1]; Endpoints.MicrosoftClientId = saved[2];
+                Http.TimeoutMs = 60000;
                 Allow(false);
             }
         }

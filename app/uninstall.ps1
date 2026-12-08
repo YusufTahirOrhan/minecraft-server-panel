@@ -270,6 +270,24 @@ function Remove-Path([string]$path, [string[]]$allowedParents) {
 # ---------------------------------------------------------------- Main flow
 
 # Returns the exit code: 0 = uninstalled (warnings are listed), 1 = refused, cancelled or failed before anything changed.
+# Cloud accounts (Google Drive, OneDrive): before the data folder with the encrypted sign-ins is removed, the panel signs out
+# (ServerPanel.exe --cloud-signout-all; Google's access is revoked, Microsoft has no revocation). Waited for at most 15 seconds, best effort.
+# $null: nothing to do (no sign-in); otherwise @{ Done; Error }.
+function Invoke-CloudSignOutAll([string]$app, [string]$cloudDir) {
+  if (-not [IO.Directory]::Exists($cloudDir) -or @([IO.Directory]::GetFiles($cloudDir, '*.token')).Count -eq 0) { return $null }
+  $exe = [IO.Path]::Combine($app, 'ServerPanel.exe')
+  if (-not [IO.File]::Exists($exe)) { return @{ Done = $false; Error = 'ServerPanel.exe' } }
+  try {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo($exe, ('--cloud-signout-all --data "' + $cloudDir + '"'))
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    if (-not $p.WaitForExit(15000)) { return @{ Done = $false; Error = 'timeout' } }   # never stopped (its own network timeouts end it)
+    if ($p.ExitCode -ne 0) { return @{ Done = $false; Error = ('exit ' + $p.ExitCode) } }
+    return @{ Done = $true; Error = $null }
+  } catch { return @{ Done = $false; Error = $_.Exception.Message } }
+}
+
 function Invoke-Uninstall {
   $root = $RootDir
   $app = $AppDir
@@ -306,6 +324,8 @@ function Invoke-Uninstall {
   $shortcuts = @(@(Get-InstallShortcuts (Get-DesktopFolder) $root) + @(Get-InstallShortcuts (Get-StartupFolder) $root))
   $data = Get-DataFolder
   $dataExists = [IO.Directory]::Exists($data)
+  $cloudDir = [IO.Path]::Combine($data, 'cloud')
+  $cloudSignedIn = [IO.Directory]::Exists($cloudDir) -and @([IO.Directory]::GetFiles($cloudDir, '*.token')).Count -gt 0
   $javaExists = [IO.Directory]::Exists($java)
   $bedrockExists = [IO.Directory]::Exists($bedrock)
 
@@ -319,6 +339,7 @@ function Invoke-Uninstall {
   if ($shortcuts.Count -gt 0) { Write-Info ('  - ' + (Get-UninstallText 'kısayollar: ' 'shortcuts: ') + ((@($shortcuts | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })) -join ', ')) }
   else { Write-Info ('  - ' + (Get-UninstallText 'kısayol yok' 'no shortcuts found')) }
   if ($dataExists) { Write-Info ('  - ' + $data + (Get-UninstallText ' (internetten katılım verileri; playit.gg hesabınızdaki bu bilgisayarın kaydını playit.gg sitesinden ayrıca silebilirsiniz)' ' (online play data; you can also remove this computer from your playit.gg account on the playit.gg website)')) }
+  if ($cloudSignedIn) { Write-Info ('  - ' + (Get-UninstallText 'bulut hesaplarındaki oturum (Google Drive / OneDrive); buluta yüklenmiş yedekler orada kalır' 'the cloud account sign-ins (Google Drive / OneDrive); backups already uploaded stay in the cloud')) }
   Write-Info ('  - ' + $app + (Get-UninstallText ' (panel, ayarlar, kayıtlar, oyuncu geçmişi)' ' (panel, settings, logs, player history)'))
   if ([IO.File]::Exists($cmdFile)) { Write-Info ('  - ' + $cmdFile) }
   Write-Host ''
@@ -377,7 +398,15 @@ function Invoke-Uninstall {
     catch { $warnings.Add((Get-UninstallText 'Kısayol silinemedi: ' 'Could not remove a shortcut: ') + $k + ' (' + $_.Exception.Message + ')') }
   }
 
-  # 3. %LOCALAPPDATA%\MinecraftServerPanel.
+  # 3. %LOCALAPPDATA%\MinecraftServerPanel (cloud sign-ins first, while the panel program still exists).
+  if ($cloudSignedIn) {
+    $c = Invoke-CloudSignOutAll $app $cloudDir
+    if ($c -and $c.Done) { $removed.Add((Get-UninstallText 'bulut hesaplarındaki oturum (yüklenmiş yedekler bulutta kalır)' 'the cloud account sign-ins (uploaded backups stay in the cloud)')) }
+    elseif ($c) {
+      $warnings.Add((Get-UninstallText ('Bulut hesaplarından çıkış tamamlanamadı (' + $c.Error + '); bu bilgisayardaki oturum yine de silinir. Erişimi tamamen kaldırmak için: Google Hesabı > Güvenlik > Üçüncü taraf uygulamalar; Microsoft hesabı: https://account.live.com/consent/Manage') `
+                                       ('Signing out of the cloud accounts did not finish (' + $c.Error + '); the sign-in on this computer is deleted anyway. To remove the access completely: Google Account > Security > Third-party apps; Microsoft account: https://account.live.com/consent/Manage')))
+    }
+  }
   if ($dataExists) {
     $e = Remove-Path $data @([IO.Path]::GetDirectoryName($data))
     if ($e) { $warnings.Add((Get-UninstallText 'Silinemedi: ' 'Could not remove: ') + $data + ' (' + $e + ')') } else { $removed.Add($data) }

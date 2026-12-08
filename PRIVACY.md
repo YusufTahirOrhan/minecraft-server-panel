@@ -1,0 +1,52 @@
+# Privacy
+
+*Türkçe özet aşağıda.*
+
+Minecraft Server Panel runs entirely on your own computer. It has no server of its own, collects no analytics and
+sends nothing to its authors.
+
+## Cloud backup (Google Drive, OneDrive)
+
+Only if you sign in under **Backups** → **Cloud accounts**:
+
+- **What is accessed.** Google Drive: only files the app created itself (permission `drive.file`), i.e. the
+  `Minecraft Server Panel` folder and the backups in it. OneDrive: only the app's own folder
+  (`Apps\Minecraft Server Panel`, permission `Files.ReadWrite.AppFolder`). The app also reads your account's e-mail
+  address or user name (`openid`, `email` / `profile`) to show which account is signed in.
+- **What is sent.** Your world backups (`backup_<date>.zip`), directly from your computer to Google or Microsoft.
+  Nothing else.
+- **What is stored.** The sign-in (a refresh token) is stored on your computer only, encrypted for your Windows user
+  with Windows DPAPI, in `%LOCALAPPDATA%\MinecraftServerPanel\cloud`, together with the upload status and a small
+  log without tokens or addresses. The token is never shown in the panel and never sent to phones; phones see only
+  the upload status, not the account.
+- **Deleting it.** **Sign out** in the panel deletes the sign-in on your computer and, for Google, revokes the
+  app's access. For Microsoft, remove the permission at https://account.live.com/consent/Manage (personal account)
+  or https://myapps.microsoft.com (work or school account). Uninstalling signs out too. Backups already uploaded
+  stay in your account until you delete them.
+
+Google's and Microsoft's own privacy policies apply to the data stored in your accounts.
+
+## Other network use
+
+- **Update notice** (can be turned off): at most once a day the panel asks GitHub for the latest release of this
+  app; the request carries only the panel's version number.
+- **Minecraft server and Java/Paper/Geyser updates** download from Microsoft, Adoptium, PaperMC and GeyserMC when
+  you install or update them.
+- **Online play** (optional) uses playit.gg; see its own policy.
+
+---
+
+## Türkçe özet
+
+Panel tamamen kendi bilgisayarınızda çalışır; kendi sunucusu yoktur, kullanım verisi toplamaz ve yapımcılarına bir
+şey göndermez.
+
+**Bulut yedeği** yalnızca **Yedekler** → **Bulut hesapları** altında oturum açarsanız çalışır. Google Drive'da yalnızca
+uygulamanın kendi oluşturduğu dosyalara (`drive.file`), OneDrive'da yalnızca uygulamanın kendi klasörüne
+(`Uygulamalar\Minecraft Server Panel`, `Files.ReadWrite.AppFolder`) erişilir; hangi hesabın bağlı olduğunu göstermek
+için e-posta adresi ya da kullanıcı adı okunur. Gönderilen tek şey dünya yedeklerinizdir. Oturum bilgisi yalnızca
+bilgisayarınızda, Windows kullanıcınıza özel şifrelenmiş olarak (Windows DPAPI) `%LOCALAPPDATA%\MinecraftServerPanel\cloud`
+klasöründe tutulur; panelde gösterilmez, telefonlara gönderilmez. **Oturumu kapat** bu bilgisayardaki oturumu siler ve
+Google'da erişimi kaldırır; Microsoft'ta izni https://account.live.com/consent/Manage (kişisel hesap) ya da
+https://myapps.microsoft.com (iş ya da okul hesabı) adresinden kaldırın. Kaldırma da oturumları kapatır. Yüklenmiş
+yedekler siz silene kadar hesabınızda kalır.

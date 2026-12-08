@@ -826,6 +826,7 @@ namespace MinecraftServerPanel.Cloud
         {
             if (!Providers.IsConfigured(provider)) return null;
             if (provider == Providers.Google) return new GoogleDriveTarget(dataDir);
+            if (provider == Providers.OneDrive) return new OneDriveTarget(dataDir);
             return null;
         }
 
@@ -852,6 +853,41 @@ namespace MinecraftServerPanel.Cloud
                 }
                 finally { try { m.ReleaseMutex(); } catch { } }
             }
+        }
+
+        // ServerPanel.exe --cloud-signout-all [--data <cloud data folder>] (uninstall): Google access is revoked where it can be
+        // (Microsoft has no revocation), then every token and upload session file is deleted. Exit 0; best effort, quick timeouts.
+        public static int SignOutAll(string[] args, TextWriter output)
+        {
+            string data = null;
+            for (int i = 1; i + 1 < args.Length; i += 2)
+                if (args[i] == "--data") data = args[i + 1];
+            if (string.IsNullOrEmpty(data)) data = DefaultDataDir(AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(data)) return 0;
+            Http.TimeoutMs = 8000;
+            foreach (var p in Providers.All)
+            {
+                if (!TokenStore.Exists(data, p)) continue;
+                bool revoked = false;
+                try
+                {
+                    var t = TokenStore.Load(data, p);
+                    if (p == Providers.Google && t != null && Providers.IsConfigured(p)) revoked = GoogleAuth.Revoke(t.RefreshToken);
+                }
+                catch (Exception e) { CloudLog.Write(p + ": sign-out " + e.GetType().Name); }
+                TokenStore.Delete(data, p);
+                output.WriteLine(p + ": signed out" + (revoked ? " (access revoked)" : ""));
+            }
+            StatusFile.Update(data, d =>
+            {
+                foreach (var p in Providers.All)
+                {
+                    var t = StatusFile.Target(d, p);
+                    t.Clear();
+                    t["state"] = "signedOut";
+                }
+            });
+            return 0;
         }
 
         public static string DefaultDataDir(string appDir)

@@ -258,6 +258,37 @@ Reset-Run; $Silent = $true
 $r = Run { Invoke-Uninstall }
 Check ($r.Ret[-1] -eq 0 -and $script:fwCalls.Count -eq 0 -and $r.Out.Contains('güvenlik duvarı kuralı yok')) 'C no rules of this install: no administrator prompt'
 
+# ------------------------------------------------------------------ G. cloud sign-ins: signed out before the data folder goes
+$i = New-Install 'g'
+$script:inst = $i
+. ([IO.Path]::Combine($i.App, 'uninstall.ps1'))
+Apply-Mocks
+$cloud = [IO.Path]::Combine($i.Lad, 'MinecraftServerPanel\cloud')
+Check ($null -eq (Invoke-CloudSignOutAll $i.App $cloud)) 'G no sign-in: nothing to do, the panel program is not started'
+Write-Text ([IO.Path]::Combine($cloud, 'google.token')) 'x'
+$real = Invoke-CloudSignOutAll $i.App $cloud
+Check ($real -and -not $real.Done -and $real.Error) 'G the panel program cannot run (a fake exe here): not done, with the reason' $(if ($real) { $real.Error })
+$script:cloudCalls = New-Object System.Collections.Generic.List[string]
+$script:cloudResult = @{ Done = $true; Error = $null }
+Set-Item -Path function:script:Invoke-CloudSignOutAll -Value {
+  param([string]$app, [string]$cloudDir)
+  $script:cloudCalls.Add($app + '|' + $cloudDir + '|' + [IO.File]::Exists([IO.Path]::Combine($cloudDir, 'google.token')) + '|' + [IO.File]::Exists([IO.Path]::Combine($app, 'ServerPanel.exe')))
+  return $script:cloudResult
+}
+Reset-Run; $Silent = $true
+$r = Run { Invoke-Uninstall }
+Check ($r.Ret[-1] -eq 0 -and $script:cloudCalls.Count -eq 1 -and $script:cloudCalls[0] -ceq ($i.App + '|' + $cloud + '|True|True') -and -not [IO.Directory]::Exists($cloud)) 'G signed in: sign-out first (token and panel program still there), then the data folder is removed' (($script:cloudCalls -join ' / ') + ' || ' + $r.Out)
+Check ($r.Out.Contains('stay in the cloud') -or $r.Out.Contains('bulutta kalır')) 'G the plan and the summary say uploaded backups stay in the cloud' $r.Out
+$i = New-Install 'g2'
+$script:inst = $i
+. ([IO.Path]::Combine($i.App, 'uninstall.ps1'))
+Apply-Mocks
+Set-Item -Path function:script:Invoke-CloudSignOutAll -Value { param([string]$app, [string]$cloudDir) $script:cloudCalls.Add('g2'); return @{ Done = $false; Error = 'timeout' } }
+Write-Text ([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel\cloud\onedrive.token')) 'x'
+Reset-Run; $Silent = $true
+$r = Run { Invoke-Uninstall }
+Check ($r.Ret[-1] -eq 0 -and $r.Out.Contains('account.live.com/consent/Manage') -and $r.Out.Contains('timeout') -and -not [IO.Directory]::Exists([IO.Path]::Combine($i.Lad, 'MinecraftServerPanel'))) 'G sign-out failed: a warning with where to remove the access; the rest is still removed' $r.Out
+
 # ------------------------------------------------------------------ D. -RemoveWorlds (interactive)
 # D1: yes, then any answer but the word -> worlds kept
 $i = New-Install 'd1'

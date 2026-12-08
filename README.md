@@ -30,6 +30,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - worlds: choose a world, create a new world, **import and export worlds** (`.mcworld`)
   - **resource and behavior packs** (`.mcpack` / `.mcaddon`): install, turn on/off per world, remove
   - backups and **restore from backup**, optionally copied to **backup folders** (USB drive, OneDrive / Google Drive / Dropbox / iCloud folder)
+    and uploaded to **Google Drive or OneDrive** (cloud accounts, when this build has them configured)
   - one-click Minecraft server updates (Microsoft's signature is verified)
 - **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
 - **Java Edition server (optional).** Instead of the Bedrock server, the panel can also install and run a Paper server for Minecraft: Java Edition players; details below.
@@ -339,6 +340,34 @@ checked (size and SHA-256 must match) and the 10 newest copies are kept in each;
   its own 10 newest copies.
 - The 3.1 "second backup folder" becomes the first entry of the list automatically.
 
+### Cloud backup: Google Drive and OneDrive (optional)
+
+Off by default. In the **Backups** card, under **Cloud accounts**, click **Sign in** next to Google Drive or
+OneDrive (on the server computer only). Your browser opens the Google or Microsoft sign-in page; after you allow
+access, the page says you are signed in and you can close it. From then on, every time the server stops, the
+newest backup is also uploaded to that account in the background.
+
+- What the panel can reach: on Google Drive only the files it creates itself (a `Minecraft Server Panel` folder in
+  My Drive, permission `drive.file`); on OneDrive only its own app folder (`Apps\Minecraft Server Panel`). It
+  cannot see your other files.
+- Only the newest backup is uploaded (Java Edition backups into a `java` subfolder); missed older ones are not
+  uploaded afterwards. The 10 newest uploaded backups are kept there; only backups the panel uploaded are ever
+  deleted.
+- Uploads run in a separate background process with low priority. They pause while the server runs, never keep
+  the computer awake, never delay the server's stop, and continue later where they stopped. If the internet is
+  down, the panel tries again later (after 1 minute, then less and less often); **Upload now** tries at once.
+- Each account row shows the account, the last upload, the progress and any problem. **Pause** stops uploading
+  without signing out. **Sign out** deletes the sign-in on this computer (on Google it also removes the access);
+  the backups already uploaded stay in your account.
+- The sign-in is stored encrypted for your Windows user (Windows DPAPI) in
+  `%LOCALAPPDATA%\MinecraftServerPanel\cloud`. It is never shown in the panel, never sent to phones, and phones
+  only see the upload status. See [PRIVACY.md](PRIVACY.md).
+- Restores always use the backups on this computer; to restore from the cloud, download the backup into
+  `bedrock\backups` first.
+- iCloud Drive has no sign-in here: install iCloud for Windows and tick its folder under **Backup folders**.
+- If a provider shows **not configured in this build**, that build was made without its app registration
+  (maintainers: see [docs/cloud-setup.md](docs/cloud-setup.md)). Backup folders work either way.
+
 ## World map (optional)
 
 Off by default. Turn on **World map** in the panel's **Management** section (on the server computer only) and pick
@@ -445,7 +474,8 @@ view stays empty.
    changes nothing. Otherwise it lists what it will remove and asks for confirmation. Windows then shows one
    permission prompt for the firewall rules; click **Yes**.
 3. It removes this installation's firewall rules, its desktop and Startup shortcuts (found by where they point,
-   even if you renamed them), the `%LOCALAPPDATA%\MinecraftServerPanel` folder (online play data), the `app`
+   even if you renamed them), the `%LOCALAPPDATA%\MinecraftServerPanel` folder (online play data and cloud
+   sign-ins: it signs out of Google Drive and OneDrive first; backups already uploaded stay there), the `app`
    folder and `Uninstall.cmd` itself. At the end it prints what was removed and what was kept. If Windows says the
    folder or `ServerPanel.exe` is in use, the panel has not exited yet: wait a little or end it in Task Manager, then
    delete what is left of the `app` folder by hand.
@@ -522,6 +552,10 @@ no compiled panel (setup builds it on the user's computer) and no tests or tools
 same ZIP. The script refuses to run with uncommitted changes or untracked files unless `-AllowDirty` is given.
 Tag the commit as `v<version>` and attach both files to the GitHub release; the panel's update notice compares that
 tag with `app\VERSION`.
+
+Cloud backup needs a Google and a Microsoft app registration whose public client IDs go into `app\src\Cloud.cs`;
+without them the providers show "not configured in this build". The one-time steps are in
+[docs/cloud-setup.md](docs/cloud-setup.md).
 
 ## License note
 
