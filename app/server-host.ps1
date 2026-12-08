@@ -1372,7 +1372,7 @@ function Receive-JavaServerLine([string]$s) {
     'uuid' { $script:javaUuids[$e.Name] = $e.Uuid }
     'join' {
       $u = [string]$script:javaUuids[$e.Name]
-      if (-not $u) { $u = [string](Read-JavaUserCache (Join-Path $ServerDir 'usercache.json'))[$e.Name] }
+      if (-not $u) { $u = [string](Read-JavaUserCache (Get-JavaUserCachePath $ServerDir))[$e.Name] }
       $script:javaUuids.Remove($e.Name)
       Set-PlayerJoined $e.Name $u
       Send-Welcome $e.Name

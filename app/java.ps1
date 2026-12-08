@@ -33,7 +33,7 @@ function Get-JavaLogMessage([string]$line) {
 
 # What a server output line means for the host: @{ Kind = 'ready'|'join'|'leave'|'uuid'|'list'; Name; Uuid; Count; Max } or $null.
 # The patterns are anchored to the start of the message: chat lines start with "<name>" or "[Not Secure]", so what a player
-# types can never look like a join, leave or ready line.
+# types can never look like a join, leave or ready line. Paper 26.x prefixes command answers with "System chat: ".
 function Get-JavaLogEvent([string]$line) {
   $m = Get-JavaLogMessage $line
   if ($null -eq $m) { return $null }
@@ -45,7 +45,7 @@ function Get-JavaLogEvent([string]$line) {
     if ($u) { return @{ Kind = 'uuid'; Name = $Matches[1]; Uuid = $u } }
     return $null
   }
-  if ($m -cmatch '^There are (\d+) of a max of (\d+) players online') { return @{ Kind = 'list'; Count = [int]$Matches[1]; Max = [int]$Matches[2] } }
+  if ($m -cmatch '^(?:System chat: )?There are (\d+) of a max of (\d+) players online') { return @{ Kind = 'list'; Count = [int]$Matches[1]; Max = [int]$Matches[2] } }
   return $null
 }
 
@@ -72,7 +72,7 @@ function Get-OfflinePlayerUuid([string]$name) {
 function Get-JavaEntityData([string]$line) {
   $m = Get-JavaLogMessage $line
   if ($null -eq $m) { return $null }
-  if ($m -cmatch '^([A-Za-z0-9_]{1,16}) has the following entity data: \[([^\]]*)\]$') {
+  if ($m -cmatch '^(?:System chat: )?([A-Za-z0-9_]{1,16}) has the following entity data: \[([^\]]*)\]$') {
     $name = $Matches[1]
     $values = New-Object 'System.Collections.Generic.List[double]'
     foreach ($part in $Matches[2].Split(',')) {
@@ -82,14 +82,14 @@ function Get-JavaEntityData([string]$line) {
     }
     return @{ Name = $name; Numbers = $values.ToArray() }
   }
-  if ($m -cmatch '^([A-Za-z0-9_]{1,16}) has the following entity data: "([a-z0-9_.:/-]{1,64})"$') { return @{ Name = $Matches[1]; Text = $Matches[2] } }
+  if ($m -cmatch '^(?:System chat: )?([A-Za-z0-9_]{1,16}) has the following entity data: "([a-z0-9_.:/-]{1,64})"$') { return @{ Name = $Matches[1]; Text = $Matches[2] } }
   return $null
 }
 
 # Is the line the answer for a player who is not there ("No entity was found")?
 function Test-JavaNoEntity([string]$line) {
   $m = Get-JavaLogMessage $line
-  return ($null -ne $m -and $m -cmatch '^No entity was found')
+  return ($null -ne $m -and $m -cmatch '^(?:System chat: )?No entity was found')
 }
 
 # Commands that read a player's position (the answers are caught by the host, not logged); $null for an invalid name.
@@ -135,7 +135,8 @@ function Get-JavaWelcomeCommand([string]$name, [int]$count, $settings) {
 function Test-JvmFlag([string]$s) { return ([string]$s -cmatch $JvmFlagPattern) }
 
 # Arguments for java.exe (working directory: <root>\java). Memory: -Xms = -Xmx = $memoryMB. Flags not matching
-# $JvmFlagPattern are dropped. The worlds live in java\worlds\<level-name> (+ _nether, _the_end).
+# $JvmFlagPattern are dropped. The worlds live in java\worlds\<level-name> (26.x keeps the nether and the end inside it,
+# under dimensions\; older versions use <level-name>_nether and _the_end next to it).
 function Get-JavaArguments([int]$memoryMB, $flags) {
   $a = New-Object 'System.Collections.Generic.List[string]'
   $a.Add('-Xms' + $memoryMB + 'M'); $a.Add('-Xmx' + $memoryMB + 'M')
@@ -239,6 +240,13 @@ function Get-PaperVersionText($info) {
   $b = 0
   if ([int]::TryParse([string]$info.Build, [ref]$b) -and $b -gt 0) { $s += ' #' + $b }
   return $s
+}
+
+# Where the server keeps usercache.json: Paper 26.x writes it into the world container (java\worlds\), older versions into java\.
+function Get-JavaUserCachePath([string]$javaDir) {
+  $p = Join-Path (Join-Path $javaDir 'worlds') 'usercache.json'
+  if ([IO.File]::Exists($p)) { return $p }
+  return (Join-Path $javaDir 'usercache.json')
 }
 
 # usercache.json (name -> uuid, written by the server): a case-insensitive name -> uuid table; empty if missing or invalid.

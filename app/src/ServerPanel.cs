@@ -1,4 +1,4 @@
-// Minecraft Server Panel 3.0 – local management panel for a Minecraft Bedrock server.
+﻿// Minecraft Server Panel 3.0 – local management panel for a Minecraft Bedrock server.
 // By default it opens only on this computer (http://127.0.0.1:19150). If "Phone access" is on, phones on the same network
 // can also sign in with a PIN at http://<this computer's local network address>:19150.
 // "Online play" (optional, playit.gg) lets players on other networks join too: the panel starts the setup
@@ -3092,7 +3092,15 @@ namespace ServerPanel
         // panel edits whitelist.json with the player's UUID: from usercache.json or the player history, or the offline-mode UUID when
         // online-mode=false. An unknown name is refused while stopped (the panel never asks Mojang's services itself).
         static readonly Regex JavaNamePattern = new Regex(@"^[A-Za-z0-9_]{1,16}\z", RegexOptions.CultureInvariant);
-        static readonly string JavaUserCacheFile = Path.Combine(JavaRoot, "usercache.json");
+        // Paper 26.x writes usercache.json into the world container (java\worlds\), older versions into java\.
+        static string JavaUserCacheFile
+        {
+            get
+            {
+                var p = Path.Combine(Path.Combine(JavaRoot, "worlds"), "usercache.json");
+                return File.Exists(p) ? p : Path.Combine(JavaRoot, "usercache.json");
+            }
+        }
 
         static string JavaInvalidName { get { return T("Geçersiz Java oyuncu adı: 1-16 harf, rakam ya da _ olmalı.", "Invalid Java player name: use 1-16 letters, digits or _."); } }
         static string JavaServerStarting { get { return T("Sunucu açılıyor; hazır olunca yeniden deneyin.", "The server is starting; try again when it is ready."); } }
@@ -3259,18 +3267,21 @@ namespace ServerPanel
             return method == "POST" ? BedrockOnlyPosts.Contains(path) : method == "GET" && BedrockOnlyGets.Contains(path);
         }
 
-        // Game rules the panel shows for the Java server (asked one by one; newer versions may use snake_case names, which are tried
-        // when the camelCase names get no answer).
+        // Game rules the panel shows for the Java server, asked one by one: the 26.x names first (snake_case, several renamed),
+        // then the older camelCase names. The panel maps both to the same switch (panel.js JAVA_RULES).
         static readonly string[] JavaGameRules = {
+            "keep_inventory", "advance_time", "advance_weather", "spawn_mobs", "mob_griefing", "fire_spread_radius_around_player",
+            "natural_health_regeneration", "spawn_phantoms", "show_death_messages", "show_advancement_messages", "immediate_respawn",
+            "fall_damage", "fire_damage", "drowning_damage", "players_sleeping_percentage", "pvp", "tnt_explodes"
+        };
+        static readonly string[] JavaGameRulesLegacy = {
             "keepInventory", "doDaylightCycle", "doWeatherCycle", "doMobSpawning", "mobGriefing", "doFireTick", "naturalRegeneration",
             "doInsomnia", "showDeathMessages", "announceAdvancements", "doImmediateRespawn", "fallDamage", "fireDamage", "drowningDamage",
-            "playersSleepingPercentage", "spawnRadius"
+            "playersSleepingPercentage"
         };
-        // The answer line: "...]: Gamerule <name> is currently set to: <value>" (anchored after "]: ", so chat "<name> Gamerule ..." does not match).
-        static readonly Regex JavaGameRuleLine = new Regex(@"\]: Gamerule ([A-Za-z_]{1,64}) is currently set to: ([^\s]{1,32})\s*\z", RegexOptions.CultureInvariant);
-
-        static string SnakeCase(string s) { return Regex.Replace(s, "([a-z0-9])([A-Z])", "$1_$2").ToLowerInvariant(); }
-
+        // The answer line, anchored after "]: " so chat ("<name> ...") never matches: 26.x "System chat: Game rule <name> is
+        // currently set to <value>", older "Gamerule <name> is currently set to: <value>".
+        static readonly Regex JavaGameRuleLine = new Regex(@"\]: (?:System chat: )?(?:Game rule|Gamerule) ([A-Za-z_]{1,64}) is currently set to:? ([^\s]{1,32})\s*\z", RegexOptions.CultureInvariant);
         // Complete lines written to the log after startPos (at most 256 KB).
         static List<string> ReadNewLines(string path, long startPos)
         {
@@ -3318,7 +3329,7 @@ namespace ServerPanel
                 var path = ActiveLogPath();
                 if (path == null || !File.Exists(path)) return Result(false, T("Sunucu kaydı bulunamadı.", "The server log was not found."));
                 var rules = QueryJavaGameRules(path, JavaGameRules.ToList(), 4000);
-                if (rules.Count == 0) rules = QueryJavaGameRules(path, JavaGameRules.Select(SnakeCase).ToList(), 4000);
+                if (rules.Count == 0) rules = QueryJavaGameRules(path, JavaGameRulesLegacy.ToList(), 4000);
                 if (rules.Count == 0) return Result(false, T("Oyun kuralları okunamadı; sunucu yanıt vermedi.", "Could not read the game rules; the server did not respond."));
                 var r = Result(true, "");
                 r["rules"] = rules;

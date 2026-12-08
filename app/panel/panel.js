@@ -1470,26 +1470,29 @@
     { name: 'naturalRegeneration' },
     { name: 'doImmediateRespawn' }
   ];
-  // Java server game rules (the panel asks for each; a server that reports them in snake_case is also understood).
+  // Java server game rules. name: the older camelCase name; alt: the Paper 26.x name (snake_case, several renamed). The panel
+  // uses whichever the server reported. altOn/altOff/altIsOn: values when the 26.x rule is a number, not true/false.
   const JAVA_RULES = [
-    { name: 'keepInventory' },
-    { name: 'playersSleepingPercentage', on: '1', off: '100', isOn: (v) => Number(v) <= 1 },
-    { name: 'doDaylightCycle', text: 'doDayLightCycle' },
-    { name: 'doWeatherCycle' },
-    { name: 'doMobSpawning' },
-    { name: 'mobGriefing' },
-    { name: 'doFireTick' },
-    { name: 'naturalRegeneration' },
-    { name: 'doImmediateRespawn' },
-    { name: 'doInsomnia' },
-    { name: 'showDeathMessages' },
-    { name: 'announceAdvancements' },
-    { name: 'fallDamage' },
-    { name: 'fireDamage' },
-    { name: 'drowningDamage' }
+    { name: 'keepInventory', alt: 'keep_inventory' },
+    { name: 'playersSleepingPercentage', alt: 'players_sleeping_percentage', on: '1', off: '100', isOn: (v) => Number(v) <= 1 },
+    { name: 'doDaylightCycle', alt: 'advance_time', text: 'doDayLightCycle' },
+    { name: 'doWeatherCycle', alt: 'advance_weather' },
+    { name: 'doMobSpawning', alt: 'spawn_mobs' },
+    { name: 'mobGriefing', alt: 'mob_griefing' },
+    { name: 'doFireTick', alt: 'fire_spread_radius_around_player', altOn: '128', altOff: '0', altIsOn: (v) => Number(v) !== 0 },
+    { name: 'naturalRegeneration', alt: 'natural_health_regeneration' },
+    { name: 'doImmediateRespawn', alt: 'immediate_respawn' },
+    { name: 'doInsomnia', alt: 'spawn_phantoms' },
+    { name: 'showDeathMessages', alt: 'show_death_messages' },
+    { name: 'announceAdvancements', alt: 'show_advancement_messages' },
+    { name: 'fallDamage', alt: 'fall_damage' },
+    { name: 'fireDamage', alt: 'fire_damage' },
+    { name: 'drowningDamage', alt: 'drowning_damage' },
+    { name: 'pvp' },
+    { name: 'tntExplodes', alt: 'tnt_explodes' }
   ];
-  const ruleText = (r) => t('rule.' + (r.text || r.name));
-  const snakeCase = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  // The rule as used with the name the server reported (the number values of a 26.x rule replace on/off/isOn).
+  const javaRuleFor = (r, key) => (key === r.alt && r.altOn ? Object.assign({}, r, { on: r.altOn, off: r.altOff, isOn: r.altIsOn }) : r);  const ruleText = (r) => t('rule.' + (r.text || r.name));
   const SETTING_FIELDS = ['server-name', 'gamemode', 'difficulty', 'max-players', 'player-idle-timeout',
     'view-distance', 'tick-distance', 'default-player-permission-level', 'force-gamemode', 'allow-cheats'];
   // Java server (server.properties of Paper); pvp only if the file has it.
@@ -2393,10 +2396,11 @@
       ul.append(el('li', { class: 'empty' }, state.ruleLoading ? t('rule.reading') : t('rule.unreadable')));
       return;
     }
-    for (const r of isJava() ? JAVA_RULES : RULES) {
-      // The name the server reported (the Java server may use snake_case names).
-      const key = r.name in k ? r.name : isJava() && snakeCase(r.name) in k ? snakeCase(r.name) : null;
+    for (const rule of isJava() ? JAVA_RULES : RULES) {
+      // The name the server reported (the Java server may report the 26.x name).
+      const key = rule.name in k ? rule.name : isJava() && rule.alt && rule.alt in k ? rule.alt : null;
       if (!key) continue;
+      const r = isJava() ? javaRuleFor(rule, key) : rule;
       const box = el('input', { type: 'checkbox' });
       box.checked = r.isOn ? r.isOn(k[key]) : k[key] === 'true';
       box.addEventListener('change', () => changeRule(r, box, key));

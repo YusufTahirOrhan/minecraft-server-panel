@@ -1,4 +1,4 @@
-// FAKE java.exe for the Java Edition tests (own test double; not Java, not Paper). Compiled by the tests into a scratch
+﻿// FAKE java.exe for the Java Edition tests (own test double; not Java, not Paper). Compiled by the tests into a scratch
 // install as <root>\java\runtime\bin\java.exe. It never opens a network port and only writes the record file named by
 // FAKE_JAVA_LOG.
 //   java.exe ... -Dpaperclip.patchonly=true -jar paper.jar   smoke test of java-update.ps1: exit 0 (FAKE_JAVA_PATCH=fail: exit 3)
@@ -27,6 +27,7 @@ public static class FakeJava
         }
     }
 
+    // Command answers carry Paper 26.x's "System chat: " prefix (as seen on a real Paper 26.3 server).
     static void Say(string s) { output.WriteLine("[" + DateTime.Now.ToString("HH:mm:ss") + " INFO]: " + s); }
 
     static string ReadLine(Stream input, ref bool first)
@@ -87,7 +88,7 @@ public static class FakeJava
             }
             if (line == "list")
             {
-                Say("There are " + players.Count + " of a max of 10 players online: " + string.Join(", ", players));
+                Say("System chat: There are " + players.Count + " of a max of 10 players online: " + string.Join(", ", players));
                 continue;
             }
             if (parts.Length == 2 && (parts[0] == "test-join" || parts[0] == "test-join-nouuid"))
@@ -116,10 +117,10 @@ public static class FakeJava
             }
             if (parts.Length == 5 && parts[0] == "data" && parts[1] == "get" && parts[2] == "entity")
             {
-                if (!players.Contains(parts[3])) { Say("No entity was found"); continue; }
-                if (parts[4] == "Pos") Say(parts[3] + " has the following entity data: [1.5d, 70.0d, -2.25d]");
-                else if (parts[4] == "Dimension") Say(parts[3] + " has the following entity data: \"minecraft:the_nether\"");
-                else if (parts[4] == "Rotation") Say(parts[3] + " has the following entity data: [45.0f, 0.0f]");
+                if (!players.Contains(parts[3])) { Say("System chat: No entity was found"); continue; }
+                if (parts[4] == "Pos") Say("System chat: " + parts[3] + " has the following entity data: [1.5d, 70.0d, -2.25d]");
+                else if (parts[4] == "Dimension") Say("System chat: " + parts[3] + " has the following entity data: \"minecraft:the_nether\"");
+                else if (parts[4] == "Rotation") Say("System chat: " + parts[3] + " has the following entity data: [45.0f, 0.0f]");
                 continue;
             }
         }

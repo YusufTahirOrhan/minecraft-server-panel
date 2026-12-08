@@ -22,6 +22,9 @@ $e = Get-JavaLogEvent '[12:00:59 INFO]: UUID of player Alex is 0f1e2d3c4b5a69788
 Check ($e.Uuid -ceq '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0') 'UUID line without dashes'
 $e = Get-JavaLogEvent '[12:02:00 INFO]: There are 2 of a max of 10 players online: Alex, Steve'
 Check ($e.Kind -ceq 'list' -and $e.Count -eq 2 -and $e.Max -eq 10) 'list answer'
+# Paper 26.x prefixes command answers with "System chat: " (seen on a real Paper 26.3 server)
+$e = Get-JavaLogEvent '[13:43:06 INFO]: System chat: There are 0 of a max of 10 players online: '
+Check ($e.Kind -ceq 'list' -and $e.Count -eq 0 -and $e.Max -eq 10) 'list answer (26.x System chat prefix)'
 # chat and other spoof attempts: never a join/leave/ready/list
 $spoofs = @(
   '[12:03:00 INFO]: <Alex> Steve joined the game',
@@ -37,6 +40,8 @@ $spoofs = @(
   '[12:03:00 INFO]:Steve joined the game',
   'Steve joined the game',
   '[12:03:00 INFO]: <Alex> There are 5 of a max of 10 players online',
+  '[12:03:00 INFO]: <Alex> System chat: There are 5 of a max of 10 players online',
+  '[12:03:00 INFO]: System chat: Steve joined the game',
   '[12:03:00 INFO]: <Alex> UUID of player Steve is 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
   '[12:03:00 INFO]: UUID of player Steve is not-a-uuid',
   '',
@@ -57,6 +62,12 @@ Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: <Bob> Alex has the follow
 Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: Alex has the following entity data: [a, b]')) 'non-number list refused'
 Check (Test-JavaNoEntity '[12:04:00 INFO]: No entity was found') 'no entity line'
 Check (-not (Test-JavaNoEntity '[12:04:00 INFO]: <Alex> No entity was found')) 'no entity line: chat refused'
+$d = Get-JavaEntityData '[12:04:00 INFO]: System chat: Alex has the following entity data: [12.5d, 64.0d, -301.25d]'
+Check ($d.Name -ceq 'Alex' -and $d.Numbers.Count -eq 3) 'Pos answer (26.x System chat prefix)'
+$d = Get-JavaEntityData '[12:04:00 INFO]: System chat: Alex has the following entity data: "minecraft:overworld"'
+Check ($d.Text -ceq 'minecraft:overworld') 'Dimension answer (26.x System chat prefix)'
+Check (Test-JavaNoEntity '[13:41:59 INFO]: System chat: No entity was found') 'no entity line (26.x System chat prefix)'
+Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: <Bob> System chat: Alex has the following entity data: [1d, 2d, 3d]')) 'chat cannot fake a 26.x position answer'
 $r = New-JavaPositionRecord 'Alex' @(12.54, 64, -3.21) 'minecraft:the_end' @(-90.6, 0)
 Check ($r.Name -ceq 'Alex' -and $r.Dimension -eq 2 -and $r.X -eq 12.5 -and $r.Y -eq 64 -and $r.Z -eq -3.2 -and $r.Yaw -eq -91) 'position record (end = 2, rounded)'
 Check ((New-JavaPositionRecord 'Alex' @(1, 2, 3) 'mod:other' $null).Dimension -eq 0 -and $null -eq (New-JavaPositionRecord 'Alex' @(1, 2) $null $null)) 'position record: unknown dimension -> 0, short Pos -> none'
@@ -129,5 +140,9 @@ $c = Read-JavaUserCache $uc
 Check ($c.Count -eq 1 -and $c['alex'] -ceq '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0') 'usercache: valid entries only, case-insensitive names'
 [IO.File]::WriteAllText($uc, '{broken', $utf8n)
 Check ((Read-JavaUserCache $uc).Count -eq 0 -and (Read-JavaUserCache (Join-Path $jd 'none.json')).Count -eq 0) 'usercache: broken / missing -> empty'
+Check ((Get-JavaUserCachePath $jd) -ceq $uc) 'usercache path: java\usercache.json when worlds\ has none (older versions)'
+[void][IO.Directory]::CreateDirectory((Join-Path $jd 'worlds'))
+[IO.File]::WriteAllText((Join-Path $jd 'worlds\usercache.json'), '[]', $utf8n)
+Check ((Get-JavaUserCachePath $jd) -ceq (Join-Path $jd 'worlds\usercache.json')) 'usercache path: java\worlds\usercache.json first (Paper 26.x)'
 
 Write-Outcome

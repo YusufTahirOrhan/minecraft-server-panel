@@ -1,4 +1,4 @@
-// Java Edition (Paper) support in the panel: edition setting, status/management fields and (later) the Java endpoints.
+﻿// Java Edition (Paper) support in the panel: edition setting, status/management fields and (later) the Java endpoints.
 // Runs inside ProbeFeatures against the fake install k2 (no Java, no network; only files below the test work folder).
 using System;
 using System.Collections.Generic;
@@ -427,7 +427,14 @@ static partial class ProbeFeatures
             Check(line.Match("[12:00:00 INFO]: Gamerule keepInventory is currently set to: false").Groups[2].Value == "false", "game rule answer line parsed", null);
             Check(line.Match("[12:00:00 INFO]: Gamerule keep_inventory is currently set to: true").Groups[1].Value == "keep_inventory", "snake_case answer parsed", null);
             Check(!line.IsMatch("[12:00:00 INFO]: <Alex> Gamerule keepInventory is currently set to: true"), "a chat line that copies the answer is not parsed", null);
-            Equal(P.GetMethod("SnakeCase", SF).Invoke(null, new object[] { "doDaylightCycle" }), "do_daylight_cycle", "snake_case name", null);
+            var m26 = line.Match("[13:43:08 INFO]: System chat: Game rule spawn_mobs is currently set to true");
+            Check(m26.Groups[1].Value == "spawn_mobs" && m26.Groups[2].Value == "true", "Paper 26.x answer line parsed (System chat: Game rule ... set to ...)", null);
+            Check(line.Match("[13:43:14 INFO]: System chat: Game rule players_sleeping_percentage is currently set to 100").Groups[2].Value == "100", "26.x number value parsed", null);
+            Check(!line.IsMatch("[13:43:08 INFO]: <Alex> System chat: Game rule pvp is currently set to false"), "chat copying a 26.x answer is not parsed", null);
+            var rules26 = (string[])P.GetField("JavaGameRules", SF).GetValue(null);
+            var legacy = (string[])P.GetField("JavaGameRulesLegacy", SF).GetValue(null);
+            Check(rules26.Contains("advance_time") && rules26.Contains("spawn_phantoms") && rules26.Contains("fire_spread_radius_around_player") && rules26.Contains("pvp")
+                && legacy.Contains("doDaylightCycle") && legacy.Contains("doFireTick"), "26.x names asked first, older names as the fallback", null);
 
             if (Directory.Exists(commands)) Directory.Delete(commands, true);
             P.GetMethod("JavaSendChatMessage", SF).Invoke(null, new object[] { "Hi " + ((char)0xA7) + "cthere " + ((char)0xFC) + "\"x\"" });
