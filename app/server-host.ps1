@@ -1743,8 +1743,9 @@ try {
     BackupMB         = $null
     BackupCount     = $null
     DeletedBackups = @()
-    SecondBackup     = $null   # copy to the second backup folder: 'ok', 'unavailable', 'error' ($null: setting off or no backup)
+    SecondBackup     = $null   # copies to the backup folders, the worst result: 'ok', 'unavailable', 'error' ($null: no folder or no backup)
     SecondBackupMessage = $null
+    Folders          = @()     # one entry per backup folder: { Folder, Status, Message }
     Power             = @()
     Errors         = @()
   }
@@ -1784,14 +1785,21 @@ try {
       $summary.Backup = $y.Path; $summary.BackupMB = $y.MB; $summary.BackupCount = $y.Total; $summary.DeletedBackups = @($y.Deleted)
       Write-Log ((Get-LocalizedText 'Yedek alındı: {0} ({1} MB, {2} dosya). Klasörde {3} yedek var (en fazla {4}).' 'Backup saved: {0} ({1} MB, {2} files). The folder holds {3} backups (at most {4}).') -f $y.Path, $y.MB, $y.File, $y.Total, $BackupCount)
       foreach ($s in $y.Deleted) { Write-Log ((Get-LocalizedText 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) }
-      # Second copy (USB drive / OneDrive folder): never fails the stop; a missing drive is only logged and shown in the panel.
-      $c = Copy-BackupToSecondFolder $y.Path
-      if ($c.Status -ne 'off') {
+      # Copies to the backup folders (USB drive, OneDrive / Google Drive / Dropbox / iCloud folder): each folder on its own; never fails
+      # the stop; a missing drive is only logged and shown in the panel.
+      $copies = @(Copy-BackupToFolders $y.Path)
+      foreach ($k in $copies) {
+        $summary.Folders += [pscustomobject]@{ Folder = $k.Folder; Status = $k.Status; Message = $k.Message }
+        if ($k.Status -eq 'ok') {
+          Write-Log ((Get-LocalizedText 'Yedek klasöre de kopyalandı: {0}' 'Backup also copied to the folder: {0}') -f $k.File)
+          foreach ($s in $k.Deleted) { Write-Log ((Get-LocalizedText 'Yedek klasöründen eski yedek silindi: ' 'Old backup deleted from the backup folder: ') + $s) }
+        } else { Write-Log ('WARNING: ' + $k.Message) }
+      }
+      if ($copies.Count -gt 0) {
+        # The worst result (the first one that is not ok, otherwise the last one) for the panel's last-shutdown line.
+        $c = @($copies | Where-Object { $_.Status -ne 'ok' })[0]
+        if (-not $c) { $c = $copies[-1] }
         $summary.SecondBackup = $c.Status; $summary.SecondBackupMessage = $c.Message
-        if ($c.Status -eq 'ok') {
-          Write-Log ((Get-LocalizedText 'Yedek ikinci klasöre de kopyalandı: {0}' 'Backup also copied to the second folder: {0}') -f $c.File)
-          foreach ($s in $c.Deleted) { Write-Log ((Get-LocalizedText 'İkinci klasörden eski yedek silindi: ' 'Old backup deleted from the second folder: ') + $s) }
-        } else { Write-Log ('WARNING: ' + $c.Message) }
       }
     } catch { $errors.Add((Get-LocalizedText 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Write-Log ((Get-LocalizedText 'ERROR: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
   }

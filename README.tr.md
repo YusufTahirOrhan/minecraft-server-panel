@@ -29,7 +29,7 @@ bir panelden yönetilir.
   - konsol ve tüm oyunculara mesaj
   - dünyalar: dünya seçme, yeni dünya oluşturma, **dünya içe/dışa aktarma** (`.mcworld`)
   - **kaynak ve davranış paketleri** (`.mcpack` / `.mcaddon`): kurma, dünya başına açma/kapatma, kaldırma
-  - yedekler ve **yedekten geri yükleme**; istenirse **ikinci yedek klasörü** (USB bellek ya da OneDrive klasörü)
+  - yedekler ve **yedekten geri yükleme**; istenirse **yedek klasörlerine** kopya (USB bellek, OneDrive / Google Drive / Dropbox / iCloud klasörü)
   - Minecraft sunucusunu tek tıkla güncelleme (Microsoft imzası doğrulanır)
 - **Paneli telefondan açma (isteğe bağlı, varsayılan kapalı).** Panel, aynı Wi-Fi'daki telefonun tarayıcısından PIN ile açılabilir; ayrıntılar aşağıda.
 - **İnternetten katılım (isteğe bağlı, varsayılan kapalı).** Evde olmayan arkadaşlar da katılabilir; ayrıntılar aşağıda.
@@ -301,23 +301,25 @@ Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](http
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
 
-### İkinci yedek klasörü (isteğe bağlı)
+### Yedek klasörleri (isteğe bağlı)
 
-Varsayılan olarak kapalıdır. Panelin **Yönetim** bölümünde (yalnızca sunucu bilgisayarında) başka bir sürücüde
-bir klasör girebilirsiniz; örneğin bir USB bellek (`E:\Minecraft yedekleri`) ya da OneDrive klasörünüz. Sunucu
-her kapandığında alınan yedek bu klasöre de kopyalanır, doğrulanır (boyut ve SHA-256 aynı olmalı) ve orada da en
-yeni 10 kopya tutulur; o klasörden yalnızca `backup_<tarih>.zip` adlı dosyalar silinir.
+Varsayılan olarak yoktur. Panelin **Yönetim** bölümünde (yalnızca sunucu bilgisayarında) başka sürücülerde en fazla
+beş klasör ekleyebilirsiniz; örneğin bir USB bellek (`E:\Minecraft yedekleri`) ya da OneDrive, Google Drive,
+Dropbox veya iCloud klasörünüz. Sunucu her kapandığında alınan yedek bu klasörlerin her birine de kopyalanır,
+doğrulanır (boyut ve SHA-256 aynı olmalı) ve her birinde en yeni 10 kopya tutulur; o klasörlerden yalnızca
+`backup_<tarih>.zip` adlı dosyalar silinir.
 
 - Klasör, kurulum klasörünün dışında, sürücü harfli tam bir yol olmalıdır; `E:\` gibi bir sürücü kökü olabilir,
-  ağ yolları (`\\sunucu\paylasim`) olamaz. Kaydederken klasör var olmalıdır.
-- Sunucu kapanırken sürücü takılı değilse ya da klasör yoksa kopya atlanır: sunucu yine normal kapanır, sunucu
-  kaydına bir uyarı yazılır ve panel bunu **Son kapanış** satırında gösterir. Sürücü geri gelince sonraki yedek
-  yine kopyalanır.
-- **Yedekler** kartı ikinci klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
+  ağ yolları (`\sunucu\paylasim`) olamaz. Eklerken klasör var olmalıdır.
+- Her klasöre ayrı kopyalanır: sunucu kapanırken bir sürücü takılı değilse ya da klasör yoksa o kopya atlanır,
+  ötekiler yine kopyalanır; sunucu normal kapanır, sunucu kaydına bir uyarı yazılır ve panel bunu **Son kapanış**
+  satırında gösterir. Sürücü geri gelince sonraki yedek yine kopyalanır.
+- **Yedekler** kartı her klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
   bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
 - Java Edition sunucusunun yedekleri oradaki `java` alt klasörüne kopyalanır (ilk kopyada oluşturulur); orada da ayrıca
   en yeni 10 kopya tutulur.
+- 3.1'deki "ikinci yedek klasörü" listenin ilk klasörü olur.
 
 ## Dünya haritası (isteğe bağlı)
 

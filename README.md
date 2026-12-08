@@ -29,7 +29,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - console and messages to all players
   - worlds: choose a world, create a new world, **import and export worlds** (`.mcworld`)
   - **resource and behavior packs** (`.mcpack` / `.mcaddon`): install, turn on/off per world, remove
-  - backups and **restore from backup**, optionally with a **second backup folder** (USB drive or OneDrive folder)
+  - backups and **restore from backup**, optionally copied to **backup folders** (USB drive, OneDrive / Google Drive / Dropbox / iCloud folder)
   - one-click Minecraft server updates (Microsoft's signature is verified)
 - **Open the panel from a phone (optional, off by default).** The panel can be opened with a PIN from a phone's browser on the same Wi-Fi; details below.
 - **Java Edition server (optional).** Instead of the Bedrock server, the panel can also install and run a Paper server for Minecraft: Java Edition players; details below.
@@ -313,23 +313,25 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
   restored world is selected for the next start. Server settings and the allowlist are not
   restored from backups.
 
-### Second backup folder (optional)
+### Backup folders (optional)
 
-Off by default. In the panel's **Management** section (on the server computer only) you can enter a folder on
-another drive, for example a USB drive (`E:\Minecraft backups`) or your OneDrive folder. After every backup made
-when the server stops, the backup is also copied there, checked (size and SHA-256 must match) and the 10 newest
-copies are kept there as well; only files named `backup_<date>.zip` are ever deleted from that folder.
+None by default. In the panel's **Management** section (on the server computer only) you can add up to five
+folders on other drives, for example a USB drive (`E:\Minecraft backups`) or your OneDrive, Google Drive, Dropbox
+or iCloud folder. After every backup made when the server stops, the backup is also copied to each of them,
+checked (size and SHA-256 must match) and the 10 newest copies are kept in each; only files named
+`backup_<date>.zip` are ever deleted from those folders.
 
-- The folder must be a full path on a drive letter outside the install folder; a drive root such as `E:\` is
-  allowed, network paths (`\\server\share`) are not. It must exist when you save it.
-- If the drive is not connected or the folder is missing when the server stops, the copy is skipped: the server
-  still stops normally, the server log gets a warning and the panel shows it next to **Last shutdown**. The next
-  backup is copied again once the drive is back.
-- The **Backups** card shows the second folder and how many copies it holds (read-only). Restores always use
-  the backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
+- A folder must be a full path on a drive letter outside the install folder; a drive root such as `E:\` is
+  allowed, network paths (`\server\share`) are not. It must exist when you add it.
+- Each folder is copied on its own: if a drive is not connected or a folder is missing when the server stops,
+  that copy is skipped and the others still get theirs; the server still stops normally, the server log gets a
+  warning and the panel shows it next to **Last shutdown**. The next backup is copied again once the drive is back.
+- The **Backups** card shows each folder and how many copies it holds (read-only). Restores always use the
+  backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
 - Backups of the Java Edition server are copied to a `java` subfolder there (created on the first copy), which keeps
   its own 10 newest copies.
+- The 3.1 "second backup folder" becomes the first entry of the list automatically.
 
 ## World map (optional)
 

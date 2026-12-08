@@ -355,7 +355,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 16 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 17 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -372,7 +372,8 @@ function Get-ManagementSettings([switch]$Strict) {
     ChangePowerPlan = $false                 # High performance power plan and lid setting while the server runs (off if missing)
     ScheduledStopEnabled = $false            # scheduled nightly stop (off if missing)
     ScheduledStopTime    = $DefaultScheduledStopTime   # 'HH:mm' (local time, 24-hour clock)
-    SecondBackupFolder   = ''                    # second backup folder (absolute drive path, e.g. D:\Backups); '' = off
+    SecondBackupFolder   = ''                    # first entry of BackupFolders (kept for 3.1 compatibility; the panel writes both)
+    BackupFolders        = @()                   # backup copy folders (0-5 absolute drive paths: USB drive, OneDrive / Google Drive / Dropbox / iCloud folder); missing = [SecondBackupFolder]
     UpdateCheckEnabled   = $true                 # the panel checks GitHub once a day for a newer app release and shows a notice (on if missing)
     MinimapEnabled       = $false                # world map card: the panel renders the world into tiles while it runs (off if missing)
     MinimapIntervalMinutes = 15                  # map refresh interval: 1, 5, 15, 30 or 60 minutes (15 if missing or invalid)
@@ -382,6 +383,7 @@ function Get-ManagementSettings([switch]$Strict) {
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
+    $a.SecondBackupFolder = $(if (@($a.BackupFolders).Count -gt 0) { [string]@($a.BackupFolders)[0] } else { '' })
     $m = [string]$a.WelcomeText
     if (-not $m -or $m -ceq $DefaultWelcome -or $m -ceq $DefaultWelcomeEn) {
       if ($a.Language -ceq 'en') { $a.WelcomeText = $DefaultWelcomeEn } else { $a.WelcomeText = $DefaultWelcome }
@@ -427,7 +429,7 @@ function Test-ScheduledStopTime([string]$s) { return ($s -cmatch '^([01][0-9]|2[
 # letter (D:\Backups, E:\ - a drive root is allowed), at most 200 characters; no network (\\server) or relative paths, no "." / ".." / empty
 # parts, no part ending in a dot or space, no device names (CON, NUL, ...), no characters Windows does not allow; not the install
 # folder or anything inside it (bedrock\backups included). Whether the folder exists is checked when copying (USB drive unplugged = skipped).
-function Test-SecondBackupFolder([string]$s) {
+function Test-BackupFolder([string]$s) {
   if (-not $s -or $s.Length -lt 3 -or $s.Length -gt 200) { return $false }
   if ($s -cnotmatch '^[A-Za-z]:\\' -or $s.Contains('\\')) { return $false }
   $rest = $s.Substring(3)
@@ -444,6 +446,24 @@ function Test-SecondBackupFolder([string]$s) {
   $root = ([string]$RootDir).TrimEnd('\') + '\'
   if ($folder.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $false }
   return $true
+}
+
+# Old name (3.1): the same rule.
+function Test-SecondBackupFolder([string]$s) { return (Test-BackupFolder $s) }
+
+# BackupFolders from the settings file: at most $MaxBackupFolders valid folders; invalid entries are dropped one by one, duplicates
+# (case-insensitive, a trailing \ ignored) removed. The same rule as the panel's NormalizeBackupFolders.
+$MaxBackupFolders = 5
+function Get-ValidBackupFolders($list) {
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  $out = New-Object System.Collections.Generic.List[string]
+  foreach ($x in @($list)) {
+    if ($out.Count -ge $MaxBackupFolders) { break }
+    if ($x -isnot [string] -or -not (Test-BackupFolder ([string]$x))) { continue }
+    $key = ([string]$x).TrimEnd('\')
+    if ($seen.Add($key)) { $out.Add([string]$x) }
+  }
+  return ,$out.ToArray()
 }
 
 function Read-ManagementSettingsFile($a, [bool]$Strict) {
@@ -486,8 +506,14 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [bool]) { $a.ScheduledStopEnabled = [bool]$p.Value }
     $p = $o['ScheduledStopTime']
     if ($p -and $p.Value -is [string] -and (Test-ScheduledStopTime ([string]$p.Value))) { $a.ScheduledStopTime = [string]$p.Value }
-    $p = $o['SecondBackupFolder']
-    if ($p -and $p.Value -is [string] -and (Test-SecondBackupFolder ([string]$p.Value))) { $a.SecondBackupFolder = [string]$p.Value }
+    # BackupFolders (3.3); if the key is missing, the 3.1 SecondBackupFolder is the list (migration on read; setup also writes it).
+    $p = $o['BackupFolders']
+    if ($p) {
+      if ($p.Value -is [array]) { $a.BackupFolders = Get-ValidBackupFolders $p.Value }
+    } else {
+      $p = $o['SecondBackupFolder']
+      if ($p -and $p.Value -is [string] -and (Test-BackupFolder ([string]$p.Value))) { $a.BackupFolders = @([string]$p.Value) }
+    }
     $p = $o['UpdateCheckEnabled']
     if ($p -and $p.Value -is [bool]) { $a.UpdateCheckEnabled = [bool]$p.Value }
     $p = $o['MinimapEnabled']
@@ -732,25 +758,24 @@ function New-Backup([string]$Keep) {
 # Name of a backup made by New-Backup (backup_yyyy-MM-dd_HH-mm-ss.zip): only files with exactly this name are ever deleted from the second folder.
 $BackupFilePattern = '^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.zip$'
 
-# Copies a backup made by New-Backup to the second backup folder (SecondBackupFolder setting) and keeps the newest $BackupCount
-# backups there too. Never throws and never waits for a missing drive: if the setting is off, Status = 'off'; if the drive or folder
-# is not there right now (USB drive unplugged, OneDrive folder removed), Status = 'unavailable' and nothing is written; on any
-# other problem Status = 'error'. The copy is written as <name>.tmp, checked (size and SHA-256 equal to the local backup) and only
-# then renamed; only files whose name matches $BackupFilePattern (and our own leftover .tmp files) are ever deleted there.
-# Backups of the Java server go to a java\ subfolder there (created when needed), so the two servers' copies and their
-# retention stay apart.
-function Copy-BackupToSecondFolder([string]$BackupPath) {
+# Copies a backup made by New-Backup to one backup folder (a BackupFolders entry) and keeps the newest $BackupCount backups there too.
+# Never throws and never waits for a missing drive: if the drive or folder is not there right now (USB drive unplugged, OneDrive
+# folder removed), Status = 'unavailable' and nothing is written; on any other problem Status = 'error'. The copy is written as
+# <name>.tmp, checked (size and SHA-256 equal to the local backup) and only then renamed; only files whose name matches
+# $BackupFilePattern (and our own leftover .tmp files) are ever deleted there. Backups of the Java server go to a java\ subfolder
+# there (created when needed), so the two servers' copies and their retention stay apart.
+function Copy-BackupToFolder([string]$BackupPath, [string]$Folder) {
   $r = [pscustomobject]@{ Status = 'off'; Folder = $null; File = $null; Message = $null; Deleted = @() }
   try {
-    $folder = [string](Get-ManagementSettings).SecondBackupFolder
-    if (-not $folder) { return $r }
+    if (-not $Folder) { return $r }
+    $folder = $Folder
     $r.Folder = $folder
     $name = [IO.Path]::GetFileName($BackupPath)
     if ($name -notmatch $BackupFilePattern -or -not [IO.File]::Exists($BackupPath)) { throw ((Get-LocalizedText 'Yedek dosyası bulunamadı: ' 'Backup file not found: ') + $BackupPath) }
     $drive = New-Object IO.DriveInfo ($folder.Substring(0, 1))
     if (-not $drive.IsReady -or -not [IO.Directory]::Exists($folder)) {
       $r.Status = 'unavailable'
-      $r.Message = (Get-LocalizedText 'İkinci yedek klasörüne ulaşılamadı (sürücü takılı değil ya da klasör yok): {0}' 'The second backup folder is not available (drive not connected or folder missing): {0}') -f $folder
+      $r.Message = (Get-LocalizedText 'Yedek klasörüne ulaşılamadı (sürücü takılı değil ya da klasör yok): {0}' 'The backup folder is not available (drive not connected or folder missing): {0}') -f $folder
       return $r
     }
     if ($Edition -ceq 'java') {
@@ -759,7 +784,7 @@ function Copy-BackupToSecondFolder([string]$BackupPath) {
       $r.Folder = $folder
     }
     $size = (New-Object IO.FileInfo $BackupPath).Length
-    if ($drive.AvailableFreeSpace -lt ($size + 1MB)) { throw ((Get-LocalizedText 'İkinci yedek klasöründe yeterli boş yer yok.' 'Not enough free space in the second backup folder.')) }
+    if ($drive.AvailableFreeSpace -lt ($size + 1MB)) { throw ((Get-LocalizedText 'Yedek klasöründe yeterli boş yer yok.' 'Not enough free space in the backup folder.')) }
     foreach ($old in @([IO.Directory]::GetFiles($folder, 'backup_*.zip.tmp'))) {
       if ([IO.Path]::GetFileName($old) -match ($BackupFilePattern.TrimEnd('$') + '\.tmp$')) { try { [IO.File]::Delete($old) } catch { } }
     }
@@ -786,9 +811,26 @@ function Copy-BackupToSecondFolder([string]$BackupPath) {
     $r.Status = 'ok'
   } catch {
     $r.Status = 'error'
-    $r.Message = (Get-LocalizedText 'İkinci yedek klasörüne kopyalanamadı: ' 'Could not copy to the second backup folder: ') + $_.Exception.Message
+    $r.Message = (Get-LocalizedText 'Yedek klasörüne kopyalanamadı: ' 'Could not copy to the backup folder: ') + $_.Exception.Message
   }
   return $r
+}
+
+# Copies a backup to every folder of the BackupFolders setting, one after the other: an unavailable or failing folder never stops
+# the others. One result per folder (nothing when the setting is empty).
+function Copy-BackupToFolders([string]$BackupPath) {
+  $list = @()
+  try { $list = @((Get-ManagementSettings).BackupFolders) } catch { }
+  $results = @()
+  foreach ($f in $list) { $results += Copy-BackupToFolder $BackupPath ([string]$f) }
+  return $results   # callers wrap it in @()
+}
+
+# 3.1 name: the copy to the first backup folder (Status 'off' when there is none).
+function Copy-BackupToSecondFolder([string]$BackupPath) {
+  $folder = ''
+  try { $folder = [string](Get-ManagementSettings).SecondBackupFolder } catch { }
+  return (Copy-BackupToFolder $BackupPath $folder)
 }
 
 function Remove-OldLogs {

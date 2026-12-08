@@ -56,7 +56,7 @@ static partial class ProbeFeatures
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
         InstallFakeFirewall();   // the firewall is never read or changed from here
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -207,6 +207,73 @@ static partial class ProbeFeatures
         Check(m == "Kaydedildi." || (m ?? "").StartsWith("Kaydedildi. "), "empty saves off", m);
         Check((ReadSettings() ?? "").Contains("\"SecondBackupFolder\":\"\""), "file has SecondBackupFolder \"\"", ReadSettings());
         File.Delete(SettingsFile);
+    }
+
+    // ================================================================ several backup folders (BackupFolders, 3.3)
+    static void BackupFoldersTests()
+    {
+        Console.WriteLine("== backup folders: settings and API");
+        var saved = ReadSettings();
+        try
+        {
+            var a = Path.Combine(Work, "folders-a");
+            var b = Path.Combine(Work, "folders-b");
+            Directory.CreateDirectory(a);
+            Directory.CreateDirectory(b);
+            WriteSettings("{\"Language\":\"en\",\"SecondBackupFolder\":" + JsonString(a) + "}");
+            var y = J(Get("/api/management"));
+            var list = (object[])D(y, "values", "backupFolders");
+            Check(list != null && list.Length == 1 && (string)list[0] == a && (string)D(y, "values", "secondBackupFolder") == a, "a 3.1 SecondBackupFolder becomes the list (migration on read)", y);
+            WriteSettings("{\"Language\":\"en\",\"SecondBackupFolder\":" + JsonString(a) + ",\"BackupFolders\":[]}");
+            Check(((object[])D(J(Get("/api/management")), "values", "backupFolders")).Length == 0 && (string)D(J(Get("/api/management")), "values", "secondBackupFolder") == "", "BackupFolders [] wins over SecondBackupFolder", null);
+            WriteSettings("{\"Language\":\"en\",\"BackupFolders\":[" + JsonString(a) + "," + JsonString(a.ToUpperInvariant() + "\\") + ",5,\"\\\\\\\\nas\\\\x\"," + JsonString(RootDir + "\\bedrock") + "," + JsonString(b) + ",\"D:\\\\a\",\"D:\\\\b\",\"D:\\\\c\",\"D:\\\\d\"]}");
+            list = (object[])D(J(Get("/api/management")), "values", "backupFolders");
+            Check(list.Cast<string>().SequenceEqual(new[] { a, b, @"D:\a", @"D:\b", @"D:\c" }), "file: invalid entries dropped, duplicates removed, at most 5 (the same rule as common.ps1)", list);
+
+            WriteSettings("{\"Language\":\"en\"}");
+            var r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(a) + "," + JsonString(b) + "]}}"));
+            Check((bool)D(r, "done"), "two folders saved", r);
+            var text = ReadSettings() ?? "";
+            Check(text.Contains("\"BackupFolders\":[" + JsonString(a) + "," + JsonString(b) + "]") && text.Contains("\"SecondBackupFolder\":" + JsonString(a)), "file: BackupFolders and the mirrored SecondBackupFolder (first entry, for 3.1)", text);
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(a) + "," + JsonString(a + "\\") + "]}}"));
+            Check((bool)D(r, "done") && ((object[])D(J(Get("/api/management")), "values", "backupFolders")).Length == 1, "a duplicate in the request is ignored", r);
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[\"D:\\\\1\",\"D:\\\\2\",\"D:\\\\3\",\"D:\\\\4\",\"D:\\\\5\",\"D:\\\\6\"]}}"));
+            Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("At most 5"), "six folders refused", r);
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(Path.Combine(Work, "folders-missing")) + "]}}"));
+            Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("Folder not found") && !Directory.Exists(Path.Combine(Work, "folders-missing")), "a missing folder is refused and not created", r);
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(RootDir + "\\app") + "]}}"));
+            Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("outside the install folder"), "a folder inside the install is refused", r);
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":\"" + "D:\\\\x" + "\"}}"));
+            Check(!(bool)D(r, "done"), "a string instead of a list is refused", r);
+            var g = new Dictionary<string, object>();
+            var v = new Dictionary<string, object>();
+            v["backupFolders"] = new object[0];
+            g["values"] = v;
+            var pr = (Dictionary<string, object>)P.GetMethod("SaveManagement", SF).Invoke(null, new object[] { g, false });
+            Check(!(bool)pr["done"] && ((object[])D(J(Get("/api/management")), "values", "backupFolders")).Length == 1, "phone request refused; the list is unchanged", pr);
+            r = J(Post("/api/management", "{\"values\":{\"secondBackupFolder\":" + JsonString(b) + "}}"));
+            list = (object[])D(J(Get("/api/management")), "values", "backupFolders");
+            Check((bool)D(r, "done") && list.Length == 1 && (string)list[0] == b, "secondBackupFolder (3.1 API) replaces the list with that folder", list);
+
+            Console.WriteLine("== backup folders: read-only lists");
+            File.WriteAllText(Path.Combine(a, "backup_2026-01-01_10-00-00.zip"), "x");
+            File.WriteAllText(Path.Combine(b, "backup_2026-01-02_10-00-00.zip"), "x");
+            File.WriteAllText(Path.Combine(b, "notes.txt"), "x");
+            var used = DriveInfo.GetDrives().Select(x => char.ToUpperInvariant(x.Name[0])).ToList();
+            var free = "QRSTUVWXYJKLMNOP".First(c => !used.Contains(c));
+            WriteSettings("{\"Language\":\"en\",\"BackupFolders\":[" + JsonString(a) + "," + JsonString(free + @":\Backups") + "," + JsonString(b) + "]}");
+            var bk = J(Get("/api/backups"));
+            var folders = ((object[])D(bk, "folders")).Cast<Dictionary<string, object>>().ToList();
+            Check(folders.Count == 3 && (bool)folders[0]["available"] && !(bool)folders[1]["available"] && (bool)folders[2]["available"]
+                && ((object[])folders[0]["backups"]).Length == 1 && ((object[])folders[2]["backups"]).Length == 1 && (string)folders[2]["folder"] == b,
+                "backups: one list per folder; an unplugged drive is shown as unavailable", folders);
+            Check((string)D(bk, "second", "folder") == a, "backups: second = the first folder (compatibility)", D(bk, "second"));
+        }
+        finally
+        {
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+        }
     }
 
     // ================================================================ helpers for crafted zips

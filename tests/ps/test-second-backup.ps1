@@ -84,7 +84,7 @@ if ($blocker -ne (Join-Path $second ([IO.Path]::GetFileName($y.Path) + '.tmp')))
   [void][IO.Directory]::CreateDirectory($blocker)
   $err = $null
   try { $c = Copy-BackupToSecondFolder $y2.Path } catch { $err = $_ }
-  Check ($null -eq $err -and $c.Status -ceq 'error' -and ($c.Message -like 'Could not copy to the second backup folder: *' -or $c.Message -like 'İkinci yedek klasörüne kopyalanamadı: *')) ('copy: write error -> error status, never throws (' + $c.Status + ': ' + $c.Message + ')')
+  Check ($null -eq $err -and $c.Status -ceq 'error' -and ($c.Message -like 'Could not copy to the backup folder: *' -or $c.Message -like 'Yedek klasörüne kopyalanamadı: *')) ('copy: write error -> error status, never throws (' + $c.Status + ': ' + $c.Message + ')')
   Check (-not (Test-Path -LiteralPath (Join-Path $second ([IO.Path]::GetFileName($y2.Path))))) 'copy: no final file after a failed copy'
   Remove-Item -LiteralPath $blocker -Force
 }
@@ -115,10 +115,49 @@ Set-Second $missingBase
 $c = Copy-BackupToSecondFolder $yj.Path
 Check ($c.Status -ceq 'unavailable' -and -not (Test-Path -LiteralPath $missingBase)) 'Java: second folder missing -> unavailable; neither it nor java\ is created'
 Use-Edition 'bedrock'
+# ================= several backup folders (BackupFolders) =================
+function Set-Folders($list) { [IO.File]::WriteAllText($ManagementSettingsFile, ('{"BackupFolders":' + (ConvertTo-Json -InputObject @($list)) + '}'), $utf8) }
+$f1 = Join-Path $work 'folders-1'; $f3 = Join-Path $work 'folders-3'
+[void][IO.Directory]::CreateDirectory($f1); [void][IO.Directory]::CreateDirectory($f3)
+$f2 = [string]$free + ':\Backups'
+# migration: the key missing -> the 3.1 SecondBackupFolder is the list; an existing BackupFolders wins (even when empty)
+[IO.File]::WriteAllText($ManagementSettingsFile, ('{"SecondBackupFolder":' + (ConvertTo-Json $f1) + '}'), $utf8)
+$m = Get-ManagementSettings
+Check ((@($m.BackupFolders) -join '|') -ceq $f1 -and $m.SecondBackupFolder -ceq $f1) 'folders: a 3.1 SecondBackupFolder becomes the list (migration on read)'
+[IO.File]::WriteAllText($ManagementSettingsFile, ('{"SecondBackupFolder":' + (ConvertTo-Json $f1) + ',"BackupFolders":[]}'), $utf8)
+$m = Get-ManagementSettings
+Check (@($m.BackupFolders).Count -eq 0 -and $m.SecondBackupFolder -ceq '') 'folders: BackupFolders [] wins over SecondBackupFolder (the panel writes both)'
+$bad = @($f1, ($f1.ToUpperInvariant() + '\'), 5, '\nas\x', ($fakeRoot + '\bedrock'), $f2, $f3, 'D:\a', 'D:\b', 'D:\c', 'D:\d')
+Set-Folders $bad
+$m = Get-ManagementSettings
+Check ((@($m.BackupFolders) -join '|') -ceq (@($f1, $f2, $f3, 'D:\a', 'D:\b') -join '|') -and $m.SecondBackupFolder -ceq $f1) 'folders: invalid entries dropped one by one, duplicates removed (case, trailing \), at most 5; first entry mirrored' (@($m.BackupFolders) -join '|')
+[IO.File]::WriteAllText($ManagementSettingsFile, '{"BackupFolders":"D:\x"}', $utf8)
+Check (@((Get-ManagementSettings).BackupFolders).Count -eq 0) 'folders: a string instead of a list -> no folders'
+Remove-Item -LiteralPath $ManagementSettingsFile -Force
+Check (@((Get-ManagementSettings).BackupFolders).Count -eq 0) 'folders: none by default'
+# Write-ManagementSetting with one folder keeps a JSON list
+[void](Write-ManagementSetting @{ BackupFolders = @($f1) })
+$raw = [IO.File]::ReadAllText($ManagementSettingsFile)
+Check ($raw -match '"BackupFolders":\s*\[' -and (@((Get-ManagementSettings).BackupFolders) -join '|') -ceq $f1) 'folders: a one-element list stays a JSON array' $raw
+# three folders, the middle one unavailable: the others are copied, each keeps its own newest 10
+Set-Folders @($f1, $f2, $f3)
+for ($i = 0; $i -lt 11; $i++) { [IO.File]::WriteAllText((Join-Path $f3 ('backup_2020-01-01_00-00-{0:00}.zip' -f $i)), 'old', $utf8) }
+[IO.File]::WriteAllText((Join-Path $f3 'notes.txt'), 'mine', $utf8)
+$y3 = New-Backup
+$r = @(Copy-BackupToFolders $y3.Path)
+$name3 = [IO.Path]::GetFileName($y3.Path)
+Check ($r.Count -eq 3 -and $r[0].Status -ceq 'ok' -and $r[1].Status -ceq 'unavailable' -and $r[2].Status -ceq 'ok') 'folders: three folders -> ok, unavailable (drive not connected), ok' (($r | ForEach-Object { $_.Status }) -join ',')
+Check ((Test-Path -LiteralPath (Join-Path $f1 $name3)) -and (Test-Path -LiteralPath (Join-Path $f3 $name3))) 'folders: the copy is in the first and the third folder'
+$k3 = @(Get-ChildItem -LiteralPath $f3 -File | Where-Object { $_.Name -match $BackupFilePattern })
+Check ($k3.Count -eq 10 -and (Test-Path -LiteralPath (Join-Path $f3 'notes.txt')) -and $r[2].Deleted.Count -eq 2) 'folders: the third folder keeps its own newest 10; other files untouched' ($k3.Count)
+Check (@(Get-ChildItem -LiteralPath $f1 -File | Where-Object { $_.Name -match $BackupFilePattern }).Count -le 10) 'folders: the first folder keeps at most 10 too'
+Remove-Item -LiteralPath $ManagementSettingsFile -Force
+Check (@(Copy-BackupToFolders $y3.Path).Count -eq 0) 'folders: no folders -> no results'
+
 # ================= stop flow wiring (server-host.ps1) =================
 $hostText = [IO.File]::ReadAllText((Join-Path $fakeApp 'server-host.ps1'), [Text.Encoding]::UTF8)
-$iBackup = $hostText.IndexOf('$y = New-Backup'); $iCopy = $hostText.IndexOf('Copy-BackupToSecondFolder $y.Path'); $iSummary = $hostText.IndexOf('Write-FileAtomic $LastShutdownFile')
-Check ($iBackup -gt 0 -and $iCopy -gt $iBackup -and $iSummary -gt $iCopy) 'host: copy right after the local backup and before last-shutdown.json is written'
-Check ($hostText.Contains('$summary.SecondBackup = $c.Status; $summary.SecondBackupMessage = $c.Message') -and $hostText.Contains("Write-Log ('WARNING: ' + `$c.Message)")) 'host: result recorded in last-shutdown.json and a warning logged'
-Check (@([regex]::Matches($hostText, 'Copy-BackupToSecondFolder')).Count -eq 1) 'host: only the normal stop backup is copied'
+$iBackup = $hostText.IndexOf('$y = New-Backup'); $iCopy = $hostText.IndexOf('Copy-BackupToFolders $y.Path'); $iSummary = $hostText.IndexOf('Write-FileAtomic $LastShutdownFile')
+Check ($iBackup -gt 0 -and $iCopy -gt $iBackup -and $iSummary -gt $iCopy) 'host: copies right after the local backup and before last-shutdown.json is written'
+Check ($hostText.Contains('$summary.SecondBackup = $c.Status; $summary.SecondBackupMessage = $c.Message') -and $hostText.Contains("Write-Log ('WARNING: ' + `$k.Message)") -and $hostText.Contains('$summary.Folders += ')) 'host: each folder recorded in last-shutdown.json (worst result as SecondBackup) and a warning logged per folder'
+Check (@([regex]::Matches($hostText, 'Copy-BackupTo')).Count -eq 1) 'host: only the normal stop backup is copied'
 Write-Outcome

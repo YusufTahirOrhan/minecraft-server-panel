@@ -39,7 +39,7 @@ foreach ($v in @('"false"', '0', 'null', '""', '[]', '{}')) {
 }
 [IO.File]::WriteAllText($ManagementSettingsFile, '{"UpdateCheckEnabled":false,"SecondBackupFolder":5}', $utf8)
 $a = Get-ManagementSettings
-Check ($a.UpdateCheckEnabled -eq $false -and $a.SecondBackupFolder -ceq '' -and $a.Keys.Count -eq 16) 'settings: one invalid key does not affect UpdateCheckEnabled; 16 keys'
+Check ($a.UpdateCheckEnabled -eq $false -and $a.SecondBackupFolder -ceq '' -and $a.Keys.Count -eq 17) 'settings: one invalid key does not affect UpdateCheckEnabled; 17 keys'
 Remove-Item -LiteralPath $ManagementSettingsFile -Force
 
 # ================= wiring (text checks) =================

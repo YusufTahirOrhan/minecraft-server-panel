@@ -420,6 +420,11 @@ body.java .grid > #cardAllowlist { grid-column: span 12; }
 @media (max-width: 760px) { .two-col { grid-template-columns: 1fr; } }
 .line { display: flex; gap: 8px; }
 .line input { flex: 1; min-width: 0; }
+.note-list { color: var(--muted); font-size: 12.5px; margin: 12px 0 0; padding-left: 18px; }
+.backup-folders .field-title { display: block; margin-bottom: 6px; }
+.backup-folders .list { margin-bottom: 8px; }
+.backup-folders .list li { display: flex; gap: 8px; align-items: center; }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 input, select {
   padding: 8px 10px;

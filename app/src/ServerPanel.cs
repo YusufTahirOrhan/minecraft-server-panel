@@ -5056,7 +5056,7 @@ namespace ServerPanel
         const string DefaultWelcomeEn = "Welcome, {ad}! Players online: {sayi}.";
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
-            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
+            "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
             "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled"
         };
         // Java server memory in MB (JavaMemoryMB; the same list as common.ps1 $JavaMemoryOptions); 4096 if missing or invalid.
@@ -5493,7 +5493,29 @@ namespace ServerPanel
         // at most 200 characters; no network (\\server) or relative paths, no "." / ".." / empty parts, no part ending in a dot or space, no
         // device names, no characters Windows does not allow; not the install folder or anything inside it. The same rule as common.ps1
         // Test-SecondBackupFolder. Whether the folder exists is checked when saving from the panel and again on every copy.
-        internal static bool IsValidSecondBackupFolder(string s)
+        internal static bool IsValidSecondBackupFolder(string s) { return IsValidBackupFolder(s); }
+
+        internal const int MaxBackupFolders = 5;
+
+        // BackupFolders: at most 5 valid folders; invalid entries dropped one by one, duplicates (case-insensitive, a trailing \ ignored)
+        // removed. The same rule as common.ps1 Get-ValidBackupFolders.
+        internal static List<string> NormalizeBackupFolders(object[] list)
+        {
+            var r = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (list == null) return r;
+            foreach (var o in list)
+            {
+                if (r.Count >= MaxBackupFolders) break;
+                var f = o as string;
+                if (!IsValidBackupFolder(f)) continue;
+                if (seen.Add(f.TrimEnd('\\'))) r.Add(f);
+            }
+            return r;
+        }
+
+        // A backup folder (BackupFolders entry); also the rule of the 3.1 second backup folder.
+        internal static bool IsValidBackupFolder(string s)
         {
             if (s == null || s.Length < 3 || s.Length > 200) return false;
             char d = s[0];
@@ -5606,8 +5628,18 @@ namespace ServerPanel
             a["ScheduledStopEnabled"] = o is bool && (bool)o;
             var stopTime = ValueOf(raw, "ScheduledStopTime") as string;
             a["ScheduledStopTime"] = IsValidStopTime(stopTime) ? stopTime : DefaultScheduledStopTime;
-            var secondFolder = ValueOf(raw, "SecondBackupFolder") as string;
-            a["SecondBackupFolder"] = IsValidSecondBackupFolder(secondFolder) ? secondFolder : "";
+            // Backup folders (BackupFolders, 3.3): if the key is missing, the 3.1 SecondBackupFolder is the list; SecondBackupFolder is
+            // always the first entry (written too, for 3.1). The same rule as common.ps1.
+            var folderList = ValueOf(raw, "BackupFolders");
+            List<string> folders;
+            if (folderList != null) folders = NormalizeBackupFolders(folderList as object[] ?? (folderList as System.Collections.ArrayList != null ? ((System.Collections.ArrayList)folderList).ToArray() : null));
+            else
+            {
+                var secondFolder = ValueOf(raw, "SecondBackupFolder") as string;
+                folders = IsValidBackupFolder(secondFolder) ? new List<string> { secondFolder } : new List<string>();
+            }
+            a["BackupFolders"] = folders.ToArray();
+            a["SecondBackupFolder"] = folders.Count > 0 ? folders[0] : "";
             // Panel update notice: on if missing or invalid (the same rule as common.ps1).
             o = ValueOf(raw, "UpdateCheckEnabled");
             a["UpdateCheckEnabled"] = o is bool ? (bool)o : true;
@@ -5660,6 +5692,7 @@ namespace ServerPanel
             d["scheduledStopEnabled"] = a["ScheduledStopEnabled"];
             d["scheduledStopTime"] = a["ScheduledStopTime"];
             d["secondBackupFolder"] = a["SecondBackupFolder"];
+            d["backupFolders"] = a["BackupFolders"];
             d["updateCheckEnabled"] = a["UpdateCheckEnabled"];
             d["minimapEnabled"] = a["MinimapEnabled"];
             d["minimapIntervalMinutes"] = a["MinimapIntervalMinutes"];
@@ -5749,7 +5782,36 @@ namespace ServerPanel
                                     if (!Directory.Exists(folder))
                                         return Result(false, T("Klasör bulunamadı. Sürücüyü takın ya da klasörü oluşturup yeniden deneyin.", "Folder not found. Connect the drive or create the folder, then try again."));
                                 }
+                                a["BackupFolders"] = folder.Length > 0 ? new[] { folder } : new string[0];
                                 a["SecondBackupFolder"] = folder;
+                                break;
+                            }
+                        case "backupFolders":
+                            {
+                                if (!local) return Result(false, T("Yedek klasörleri yalnızca sunucu bilgisayarından değiştirilebilir.", "The backup folders can only be changed on the server computer."));
+                                var items = kv.Value as object[] ?? (kv.Value is System.Collections.ArrayList ? ((System.Collections.ArrayList)kv.Value).ToArray() : null);
+                                if (items == null || items.Length > MaxBackupFolders)
+                                    return Result(false, T("En fazla " + MaxBackupFolders + " yedek klasörü seçilebilir.", "At most " + MaxBackupFolders + " backup folders can be chosen."));
+                                var chosen = new List<string>();
+                                var seenFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                foreach (var item in items)
+                                {
+                                    var folder = item as string;
+                                    if (folder == null) return Result(false, InvalidValue);
+                                    folder = folder.Trim();
+                                    if (!IsValidBackupFolder(folder))
+                                        return Result(false, T("Yedek klasörü, kurulum klasörünün dışında tam bir yol olmalı (örn. D:\\Yedekler); ağ yolları kabul edilmez: ", "A backup folder must be a full path outside the install folder (e.g. D:\\Backups); network paths are not accepted: ") + folder);
+                                    if (!seenFolders.Add(folder.TrimEnd('\\'))) continue;
+                                    if (!Directory.Exists(folder) && !(BackupFolderAllowedToCreate != null && BackupFolderAllowedToCreate(folder)))
+                                        return Result(false, T("Klasör bulunamadı. Sürücüyü takın ya da klasörü oluşturup yeniden deneyin: ", "Folder not found. Connect the drive or create the folder, then try again: ") + folder);
+                                    chosen.Add(folder);
+                                }
+                                foreach (var folder in chosen)
+                                    if (!Directory.Exists(folder))
+                                        try { Directory.CreateDirectory(folder); }
+                                        catch (Exception e) { return Result(false, T("Klasör oluşturulamadı: ", "Could not create the folder: ") + folder + " (" + e.Message + ")"); }
+                                a["BackupFolders"] = chosen.ToArray();
+                                a["SecondBackupFolder"] = chosen.Count > 0 ? chosen[0] : "";
                                 break;
                             }
                         case "updateCheckEnabled":
@@ -7162,6 +7224,9 @@ namespace ServerPanel
             s["backups"] = list;
             s["maxCount"] = 10;
             s["second"] = GetSecondBackups();
+            var folderCopies = new List<object>();
+            foreach (var f in (string[])ReadManagementSettings()["BackupFolders"]) folderCopies.Add(GetFolderBackups(f));
+            s["folders"] = folderCopies;
             return s;
         }
 
@@ -7173,6 +7238,15 @@ namespace ServerPanel
         {
             var folder = (string)ReadManagementSettings()["SecondBackupFolder"];
             if (string.IsNullOrEmpty(folder)) return null;
+            return GetFolderBackups(folder);
+        }
+
+        // Hook for detected sync folders (next commit): a missing folder that may be created when it is chosen; null = never.
+        internal static Func<string, bool> BackupFolderAllowedToCreate;
+
+        // The copies in one backup folder (read-only; restore always uses the local backups folder).
+        static Dictionary<string, object> GetFolderBackups(string folder)
+        {
             var r = new Dictionary<string, object>();
             // The Java server's copies are in a java\ subfolder there (common.ps1 Copy-BackupToSecondFolder; created on the first copy).
             var copies = IsJava ? Path.Combine(folder, "java") : folder;

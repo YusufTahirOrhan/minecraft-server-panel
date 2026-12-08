@@ -295,10 +295,18 @@
       'management.scheduledStopTime': 'Kapanış saati',
       'management.scheduledStopNote': 'Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.',
       'management.scheduledStopInvalid': 'Kapanış saatini SS:DD biçiminde girin (örn. 23:00).',
-      'management.secondBackup': 'İkinci yedek klasörü (isteğe bağlı)',
+      'management.backupFolders': 'Yedeklerin kopyalandığı klasörler (isteğe bağlı)',
+      'management.backupFolderInput': 'Eklenecek yedek klasörü',
+      'management.backupFolderAdd': 'Ekle',
+      'management.backupFolderRemove': 'Kaldır',
+      'management.backupFolderRemoveTitle': '{folder} klasörünü listeden çıkar (içindeki yedekler silinmez)',
+      'management.backupFolderNone': 'Klasör yok: yedekler yalnızca bu bilgisayarda tutulur.',
+      'management.backupFolderInvalid': 'Klasör tam bir yol olmalı (örn. D:\\Yedekler).',
+      'management.backupFolderMax': 'En fazla {n} klasör seçilebilir.',
+      'management.backupFolderSame': 'Bu klasör zaten listede.',
       'management.secondBackupExample': 'örn. D:\\Yedekler',
-      'management.secondBackupNote': 'Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_<tarih>.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
-      'management.summarySecondBackup': 'ikinci yedek klasörü açık',
+      'management.secondBackupNote': 'Her kapanışta alınan yedek bu klasörlere de kopyalanır (USB bellek, OneDrive, Google Drive, Dropbox ya da iCloud klasörü gibi; en fazla 5) ve her birinde en yeni 10 yedek tutulur; yalnızca backup_<tarih>.zip adlı dosyalar silinir. Takılı olmayan bir sürücü atlanır, ötekilere yine kopyalanır ve sunucu normal kapanır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
+      'management.summarySecondBackup': 'yedekler {n} klasöre kopyalanıyor',
       'management.summaryMinimap': 'dünya haritası açık',
       'management.minimap': 'Dünya haritası (panelde üstten görünüm)',
       'management.minimapInterval': 'Harita yenileme aralığı',
@@ -554,9 +562,9 @@
       'backup.ok': 'Geri yükleme tamamlandı.',
       'backup.failed': 'Geri yükleme yapılamadı.',
       'backup.responseNone': 'Geri yükleme isteğine yanıt alınamadı. İşlem sürüyorsa bitince listeler yenilenir; ayrıntılar kayıt klasöründeki geri yükleme kaydında.',
-      'backup.second': 'İkinci kopya: {folder} · {n} yedek',
+      'backup.second': 'Kopya: {folder} · {n} yedek',
       'backup.secondLast': ' · en yenisi {when}',
-      'backup.secondUnavailable': 'İkinci yedek klasörüne şu an ulaşılamıyor ({folder}). Sürücü takılınca sonraki yedekler yine kopyalanır.',
+      'backup.secondUnavailable': 'Yedek klasörüne şu an ulaşılamıyor ({folder}). Sürücü takılınca sonraki yedekler yine kopyalanır.',
 
       'phone.title': 'Telefondan erişim',
       'phone.key': 'Bu panel telefonlardan da açılabilsin',
@@ -1000,10 +1008,18 @@
       'management.scheduledStopTime': 'Stop time',
       'management.scheduledStopNote': 'If the server is running at that time, players online are warned 30 seconds in advance; the world is saved and backed up. It never starts the server. If the server is started after that time, it stops at the same time the next day.',
       'management.scheduledStopInvalid': 'Enter the stop time as HH:MM (e.g. 23:00).',
-      'management.secondBackup': 'Second backup folder (optional)',
+      'management.backupFolders': 'Folders that backups are copied to (optional)',
+      'management.backupFolderInput': 'Backup folder to add',
+      'management.backupFolderAdd': 'Add',
+      'management.backupFolderRemove': 'Remove',
+      'management.backupFolderRemoveTitle': 'Remove {folder} from the list (the backups in it are not deleted)',
+      'management.backupFolderNone': 'No folders: backups are kept on this computer only.',
+      'management.backupFolderInvalid': 'The folder must be a full path (e.g. D:\\Backups).',
+      'management.backupFolderMax': 'At most {n} folders can be chosen.',
+      'management.backupFolderSame': 'This folder is already on the list.',
       'management.secondBackupExample': 'e.g. D:\\Backups',
-      'management.secondBackupNote': 'Every backup made when the server stops is also copied to this folder (e.g. a USB drive or your OneDrive folder), and the 10 newest are kept there too; only files named backup_<date>.zip are ever deleted. If the drive is not connected, the copy is skipped and the server still stops normally. Leave empty to turn it off. Restores always use the backups on this computer.',
-      'management.summarySecondBackup': 'second backup folder on',
+      'management.secondBackupNote': 'Every backup made when the server stops is also copied to these folders (e.g. a USB drive or your OneDrive, Google Drive, Dropbox or iCloud folder; at most 5), and the 10 newest are kept in each; only files named backup_<date>.zip are ever deleted. A drive that is not connected is skipped, the other folders still get their copy and the server stops normally. Restores always use the backups on this computer.',
+      'management.summarySecondBackup': 'backups copied to {n} folder(s)',
       'management.summaryMinimap': 'world map on',
       'management.minimap': 'World map (top-down view in the panel)',
       'management.minimapInterval': 'Map refresh interval',
@@ -1259,9 +1275,9 @@
       'backup.ok': 'Restore complete.',
       'backup.failed': 'The restore failed.',
       'backup.responseNone': 'No response to the restore request. If it is still running, the lists refresh when it finishes; details are in the restore log in the log folder.',
-      'backup.second': 'Second copy: {folder} · backups: {n}',
+      'backup.second': 'Copy: {folder} · backups: {n}',
       'backup.secondLast': ' · newest {when}',
-      'backup.secondUnavailable': 'The second backup folder is not available right now ({folder}). Later backups are copied again once the drive is connected.',
+      'backup.secondUnavailable': 'The backup folder is not available right now ({folder}). Later backups are copied again once the drive is connected.',
 
       'phone.title': 'Phone access',
       'phone.key': 'Allow opening this panel from phones',
@@ -1465,6 +1481,7 @@
     ruleLoading: false,
     management: null,         // /api/management (the panel's own settings: auto shutdown, welcome message)
     managementDirty: false,   // the management form has unsaved changes
+    backupFolders: [],        // backup folders being edited in the management form
     loginReason: null,      // reason, if the login screen is open (the description is rewritten when the language changes)
     allowlist: null,         // /api/allowlist (allowlist)
     allowlistError: false,       // the allowlist could not be read
@@ -2646,7 +2663,8 @@
       if (powerExists) f.namedItem('ChangePowerPlan').checked = a.ChangePowerPlan === true;
       f.namedItem('scheduledStopEnabled').checked = a.scheduledStopEnabled === true;
       if (a.scheduledStopTime) f.namedItem('scheduledStopTime').value = String(a.scheduledStopTime);
-      f.namedItem('secondBackupFolder').value = a.secondBackupFolder == null ? '' : String(a.secondBackupFolder);
+      state.backupFolders = backupFoldersOf(a);
+      renderBackupFolders();
       f.namedItem('updateCheckEnabled').checked = a.updateCheckEnabled !== false;
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
@@ -2727,7 +2745,7 @@
         part.push(t('management.summaryAutoOff'));
       }
       if (a.scheduledStopEnabled === true && a.scheduledStopTime) part.push(t('management.summaryScheduledStop', { time: String(a.scheduledStopTime) }));
-      if (a.secondBackupFolder) part.push(t('management.summarySecondBackup'));
+      if (backupFoldersOf(a).length) part.push(t('management.summarySecondBackup', { n: backupFoldersOf(a).length }));
       if (a.minimapEnabled === true) part.push(t('management.summaryMinimap'));
       part.push(t('management.summaryWelcome', { status: a.welcomeEnabled ? t('common.onLower') : t('common.offLower') }));
     }
@@ -3573,7 +3591,7 @@
     const maintenance = maintenanceRunning();
     const off = serverOff() && !update;
     refreshTimes(ul);
-    renderSecondBackup(y.second);
+    renderSecondBackup(y.folders ? y.folders : y.second ? [y.second] : []);
     const signature = JSON.stringify([list, online, off, update, maintenance, state.backLoaded, state.safetyBackup]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
@@ -3619,15 +3637,61 @@
     counter.title = more > 0 ? t('backup.keptTitle') : '';
   }
 
-  // Second backup folder (read-only): where the copies go and whether the drive is reachable right now.
-  function renderSecondBackup(s) {
-    const p = $('secondBackupInfo');
-    p.classList.toggle('hidden', !s);
-    p.classList.toggle('warning-text', !!s && !s.available);
-    if (!s) return;
-    const list = array(s.backups);
-    p.textContent = !s.available ? t('backup.secondUnavailable', { folder: String(s.folder) })
-      : t('backup.second', { folder: String(s.folder), n: list.length }) + (list.length ? t('backup.secondLast', { when: relative(list[0].date) }) : '');
+  // Backup folders (read-only): where the copies go and whether each drive is reachable right now.
+  function renderSecondBackup(folders) {
+    const ul = $('secondBackupInfo');
+    const list = array(folders).filter(Boolean);
+    ul.classList.toggle('hidden', !list.length);
+    ul.textContent = '';
+    for (const s of list) {
+      const copies = array(s.backups);
+      ul.append(el('li', { class: s.available ? null : 'warning-text' }, !s.available ? t('backup.secondUnavailable', { folder: String(s.folder) })
+        : t('backup.second', { folder: String(s.folder), n: copies.length }) + (copies.length ? t('backup.secondLast', { when: relative(copies[0].date) }) : '')));
+    }
+  }
+
+  // Backup folders in the management form (a draft until the form is saved; server computer only).
+  const BACKUP_FOLDER = /^[A-Za-z]:\\/;
+  const MAX_BACKUP_FOLDERS = 5;
+  function backupFoldersOf(a) {
+    if (!a) return [];
+    if (Array.isArray(a.backupFolders)) return a.backupFolders.filter((x) => typeof x === 'string' && x);
+    return a.secondBackupFolder ? [String(a.secondBackupFolder)] : [];
+  }
+
+  function renderBackupFolders() {
+    const ul = $('backupFolderList');
+    ul.textContent = '';
+    for (const folder of state.backupFolders) {
+      ul.append(el('li', null, el('span', { class: 'mono grow' }, folder),
+        el('button', {
+          type: 'button',
+          class: 'button secondary small',
+          title: t('management.backupFolderRemoveTitle', { folder }),
+          onclick: () => changeBackupFolders(state.backupFolders.filter((x) => x !== folder))
+        }, t('management.backupFolderRemove'))));
+    }
+    if (!state.backupFolders.length) ul.append(el('li', { class: 'empty' }, t('management.backupFolderNone')));
+    $('btnAddBackupFolder').disabled = state.backupFolders.length >= MAX_BACKUP_FOLDERS;
+  }
+
+  function changeBackupFolders(list) {
+    state.backupFolders = list;
+    state.managementDirty = true;
+    renderBackupFolders();
+    managementButtons();
+  }
+
+  function addBackupFolder() {
+    const g = $('inputBackupFolder');
+    const folder = g.value.trim();
+    if (!folder) return;
+    if (!BACKUP_FOLDER.test(folder) || folder.length > 200) return report(t('management.backupFolderInvalid'), true);
+    if (state.backupFolders.length >= MAX_BACKUP_FOLDERS) return report(t('management.backupFolderMax', { n: MAX_BACKUP_FOLDERS }), true);
+    const key = (x) => x.replace(/\\+$/, '').toLowerCase();
+    if (state.backupFolders.some((x) => key(x) === key(folder))) return report(t('management.backupFolderSame'), true);
+    g.value = '';
+    changeBackupFolders(state.backupFolders.concat([folder]));
   }
 
   async function restore(x) {
@@ -4546,7 +4610,7 @@
   // Scheduled stop time: HH:MM, 00:00-23:59 (the panel and the scripts use the same rule).
   const STOP_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   const managementChanged = (e) => {
-    if (e.target === $('selectLanguage')) return;   // the language choice is saved separately, right away
+    if (e.target === $('selectLanguage') || e.target === $('inputBackupFolder')) return;   // the language is saved right away; a folder counts once added
     state.managementDirty = true;
     scheduledStopRow();
     minimapRow();
@@ -4554,6 +4618,14 @@
   };
   managementForm.addEventListener('input', managementChanged);
   managementForm.addEventListener('change', managementChanged);
+
+  $('btnAddBackupFolder').addEventListener('click', addBackupFolder);
+  $('inputBackupFolder').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      addBackupFolder();
+    }
+  });
 
   $('btnManagementRevert').addEventListener('click', () => {
     state.managementDirty = false;
@@ -4582,10 +4654,10 @@
       scheduledStopTime: STOP_TIME.test(stopTime) ? stopTime : null,
       welcomeEnabled: f.namedItem('welcomeEnabled').checked,
       welcomeText: text,
-      // Only changed on the server computer (the field is hidden on phones and the panel refuses it from them).
-      secondBackupFolder: state.local ? f.namedItem('secondBackupFolder').value.trim() : null
     };
     const old = (state.management && state.management.values) || {};
+    // Backup folders: only changed on the server computer (the list is hidden on phones and the panel refuses it from them).
+    const foldersChanged = state.local && JSON.stringify(state.backupFolders) !== JSON.stringify(backupFoldersOf(old));
     if (settingExists(old, 'ChangePowerPlan')) newValue.ChangePowerPlan = f.namedItem('ChangePowerPlan').checked;
     // Only changed on the server computer (the checkbox is hidden on phones and the panel refuses it from them).
     if (state.local && settingExists(old, 'updateCheckEnabled')) newValue.updateCheckEnabled = f.namedItem('updateCheckEnabled').checked;
@@ -4601,6 +4673,7 @@
     for (const [k, v] of Object.entries(newValue)) {
       if (v != null && v !== old[k]) values[k] = v;
     }
+    if (foldersChanged) values.backupFolders = state.backupFolders.slice();
     if (!Object.keys(values).length) {
       state.managementDirty = false;
       renderManagement(true);

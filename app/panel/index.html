@@ -272,7 +272,14 @@
           </select>
         </label>
         <p class="note" data-java data-i18n="management.javaMemoryNote">Sunucu bir sonraki açılışında geçerli olur. Bilgisayarın toplam belleğinin yarısını geçemez; 10 oyuncuya kadar 4 GB yeterlidir.</p>
-        <label class="full" data-local><span data-i18n="management.secondBackup">İkinci yedek klasörü (isteğe bağlı)</span><input name="secondBackupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="örn. D:\Yedekler" data-i18n-placeholder="management.secondBackupExample"></label>
+        <div class="full backup-folders" data-local>
+          <span class="field-title" data-i18n="management.backupFolders">Yedeklerin kopyalandığı klasörler (isteğe bağlı)</span>
+          <ul class="list compact" id="backupFolderList"></ul>
+          <div class="line">
+            <input id="inputBackupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="örn. D:\Yedekler" aria-label="Eklenecek yedek klasörü" data-i18n-placeholder="management.secondBackupExample" data-i18n-aria-label="management.backupFolderInput">
+            <button type="button" class="button secondary small" id="btnAddBackupFolder" data-i18n="management.backupFolderAdd">Ekle</button>
+          </div>
+        </div>
         <p class="note" data-local data-i18n="management.secondBackupNote">Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_&lt;tarih&gt;.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.</p>
         <label class="box full" data-local><input type="checkbox" name="updateCheckEnabled" checked> <span data-i18n="management.updateCheck">Panelin yeni sürümü çıkınca haber ver</span></label>
         <p class="note" data-local data-i18n="management.updateCheckNote">Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.</p>
@@ -477,7 +484,7 @@
   <section class="card" id="cardBackup" aria-labelledby="hBackup">
     <h2 id="hBackup"><span data-i18n="backup.title">Yedekler</span> <span class="counter" id="backupCounter"></span> <button class="link" data-folder="backups" data-local data-i18n="common.openFolder">Klasörü aç</button></h2>
     <ul class="list compact" id="backupList"></ul>
-    <p class="note hidden" id="secondBackupInfo"></p>
+    <ul class="note-list hidden" id="secondBackupInfo"></ul>
     <p class="note" data-i18n-rich="backup.note">Her kapanışta otomatik alınır; en yeni 10 yedek tutulur. <b>Geri yükle</b>, yedekteki bir dünyayı geri getirir; o dünyanın şu anki hali önce yedeklenir. Yalnızca sunucu kapalıyken yapılabilir.</p>
   </section>
 
