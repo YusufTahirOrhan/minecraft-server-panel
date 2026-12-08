@@ -305,6 +305,35 @@
       'management.backupFolderInvalid': 'Klasör tam bir yol olmalı (örn. D:\\Yedekler).',
       'management.backupFolderMax': 'En fazla {n} klasör seçilebilir.',
       'management.backupFolderSame': 'Bu klasör zaten listede.',
+      'cloud.title': 'Bulut hesapları',
+      'cloud.note': 'Oturum açınca sunucu her kapandığında en yeni yedek arka planda buluta da yüklenir ve orada en yeni 10 yedek tutulur. Yükleme sunucu açıkken bekler ve bilgisayarı uyanık tutmaz. Panel yalnızca kendi oluşturduğu klasöre erişir. Oturum yalnızca sunucu bilgisayarından açılır; geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
+      'cloud.notConfigured': 'bu sürümde ayarlanmamış',
+      'cloud.signedOut': 'bağlı değil',
+      'cloud.signIn': 'Oturum aç',
+      'cloud.signinPending': 'tarayıcıda oturum açılması bekleniyor',
+      'cloud.openLink': 'Tarayıcı açılmadıysa buraya tıklayın',
+      'cloud.cancel': 'İptal',
+      'cloud.signOut': 'Oturumu kapat',
+      'cloud.signOutQuestion': '{name} oturumu kapatılsın mı?',
+      'cloud.signOutText': 'Bu bilgisayardaki erişim silinir ve yükleme durur. Yüklenmiş yedekler {name} içinde kalır.',
+      'cloud.uploadNow': 'Şimdi yükle',
+      'cloud.pause': 'Duraklat',
+      'cloud.resume': 'Sürdür',
+      'cloud.paused': 'duraklatıldı',
+      'cloud.idle': 'hazır',
+      'cloud.uploading': '{file} yükleniyor (%{percent})',
+      'cloud.waiting': 'sonraki deneme: {when}',
+      'cloud.needsSignIn': 'yeniden oturum açılmalı',
+      'cloud.last': 'son yükleme: {file}, {when}',
+      'cloud.problem': 'sorun: {message}',
+      'cloud.error.network': 'bağlantı kurulamadı',
+      'cloud.error.server': 'sunucu hatası',
+      'cloud.error.quota': 'bulutta yer kalmadı',
+      'cloud.error.signin': 'oturum artık geçerli değil',
+      'cloud.error.consent': 'izin verilmedi',
+      'cloud.error.verify': 'yüklenen dosya doğrulanamadı',
+      'cloud.error.local': 'yedek okunamadı',
+      'cloud.progress': 'Buluta yükleme ilerlemesi',
       'management.syncFolders': 'Bu bilgisayarda bulunan eşitleme klasörleri',
       'management.syncFolderNone': 'Eşitleme klasörü bulunamadı (OneDrive, Google Drive, Dropbox, iCloud Drive).',
       'management.syncFolderUnavailable': 'şu anda erişilemiyor',
@@ -1024,6 +1053,35 @@
       'management.backupFolderInvalid': 'The folder must be a full path (e.g. D:\\Backups).',
       'management.backupFolderMax': 'At most {n} folders can be chosen.',
       'management.backupFolderSame': 'This folder is already on the list.',
+      'cloud.title': 'Cloud accounts',
+      'cloud.note': 'Once you sign in, the newest backup is also uploaded to the cloud in the background every time the server stops, and the 10 newest are kept there. Uploads wait while the server runs and never keep the computer awake. The panel can only reach the folder it creates itself. Sign-in is only possible on the server computer; restores always use the backups on this computer.',
+      'cloud.notConfigured': 'not configured in this build',
+      'cloud.signedOut': 'not connected',
+      'cloud.signIn': 'Sign in',
+      'cloud.signinPending': 'waiting for the sign-in in the browser',
+      'cloud.openLink': 'If the browser did not open, click here',
+      'cloud.cancel': 'Cancel',
+      'cloud.signOut': 'Sign out',
+      'cloud.signOutQuestion': 'Sign out of {name}?',
+      'cloud.signOutText': 'The access on this computer is deleted and uploads stop. Uploaded backups stay in {name}.',
+      'cloud.uploadNow': 'Upload now',
+      'cloud.pause': 'Pause',
+      'cloud.resume': 'Resume',
+      'cloud.paused': 'paused',
+      'cloud.idle': 'ready',
+      'cloud.uploading': 'uploading {file} ({percent}%)',
+      'cloud.waiting': 'next try: {when}',
+      'cloud.needsSignIn': 'sign in again',
+      'cloud.last': 'last upload: {file}, {when}',
+      'cloud.problem': 'problem: {message}',
+      'cloud.error.network': 'could not connect',
+      'cloud.error.server': 'server error',
+      'cloud.error.quota': 'no space left in the cloud',
+      'cloud.error.signin': 'the sign-in is no longer valid',
+      'cloud.error.consent': 'permission not granted',
+      'cloud.error.verify': 'the uploaded file could not be verified',
+      'cloud.error.local': 'the backup could not be read',
+      'cloud.progress': 'Cloud upload progress',
       'management.syncFolders': 'Sync folders found on this computer',
       'management.syncFolderNone': 'No sync folder found (OneDrive, Google Drive, Dropbox, iCloud Drive).',
       'management.syncFolderUnavailable': 'not reachable right now',
@@ -3739,6 +3797,87 @@
     changeBackupFolders(state.backupFolders.concat([folder]));
   }
 
+  const CLOUD_PROVIDERS = [['google', 'Google Drive', 'cloudGoogleEnabled'], ['onedrive', 'OneDrive', 'cloudOneDriveEnabled']];
+  state.cloudAuthUrl = {};
+
+  function cloudStateText(c) {
+    if (!c.enabled) return t('cloud.paused');
+    if (c.state === 'uploading' && c.progress) {
+      const total = Number(c.progress.total) || 0;
+      const percent = total > 0 ? Math.min(100, Math.floor((Number(c.progress.bytes) || 0) * 100 / total)) : 0;
+      return t('cloud.uploading', { file: String(c.progress.file || ''), percent });
+    }
+    if (c.state === 'needsSignIn') return t('cloud.needsSignIn');
+    if (c.state === 'waiting' && c.nextRetryUtc) return t('cloud.waiting', { when: fullDate(c.nextRetryUtc) || String(c.nextRetryUtc) });
+    return t('cloud.idle');
+  }
+
+  function renderCloud() {
+    const ul = $('cloudList');
+    const y = state.cloud;
+    $('cloudAccounts').classList.toggle('hidden', !y || !y.providers);
+    if (!y || !y.providers) return;
+    ul.textContent = '';
+    for (const [key, name, setting] of CLOUD_PROVIDERS) {
+      const c = y.providers[key];
+      if (!c) continue;
+      const busy = state.busy.has('cloud');
+      const parts = [el('b', null, name)];
+      const button = (label, onclick) => el('button', { type: 'button', class: 'button secondary small', disabled: busy, onclick }, label);
+      if (!c.available && !c.signedIn) parts.push(el('span', { class: 'muted' }, t('cloud.notConfigured')));
+      else if (c.signinPending) {
+        parts.push(el('span', null, t('cloud.signinPending')));
+        if (state.local && state.cloudAuthUrl[key]) parts.push(el('a', { href: state.cloudAuthUrl[key], target: '_blank', rel: 'noopener noreferrer' }, t('cloud.openLink')));
+        if (state.local) parts.push(button(t('cloud.cancel'), () => cloudAction('/api/cloud/signin/cancel', { provider: key })));
+      } else if (!c.signedIn) {
+        parts.push(el('span', { class: 'muted' }, t('cloud.signedOut')));
+        if (state.local && c.available) parts.push(button(t('cloud.signIn'), () => cloudSignIn(key)));
+      } else {
+        if (c.account) parts.push(el('span', { class: 'mono' }, String(c.account)));
+        parts.push(el('span', null, cloudStateText(c)));
+        if (c.lastSuccess && c.lastSuccess.file) parts.push(el('span', { class: 'muted' }, t('cloud.last', { file: String(c.lastSuccess.file), when: relative(c.lastSuccess.timeUtc) })));
+        if (c.lastError && c.lastError.code) parts.push(el('span', { class: 'warning-text' }, t('cloud.problem', { message: t('cloud.error.' + c.lastError.code) })));
+        if (state.local) {
+          if (c.enabled) parts.push(button(t('cloud.uploadNow'), () => cloudAction('/api/cloud/upload-now', {})));
+          parts.push(button(t(c.enabled ? 'cloud.pause' : 'cloud.resume'), () => cloudAction('/api/management', { values: { [setting]: !c.enabled } })));
+          parts.push(button(t('cloud.signOut'), () => cloudSignOut(key, name)));
+        }
+      }
+      const li = el('li', null, parts);
+      if (c.state === 'uploading' && c.progress && Number(c.progress.total) > 0) {
+        li.append(el('progress', { max: String(Number(c.progress.total)), value: String(Number(c.progress.bytes) || 0), 'aria-label': t('cloud.progress') }));
+      }
+      ul.append(li);
+    }
+  }
+
+  async function cloudAction(path, body) {
+    if (state.busy.has('cloud')) return null;
+    state.busy.add('cloud');
+    renderCloud();
+    try {
+      return await action(path, body);
+    } finally {
+      state.busy.delete('cloud');
+      cloudTask.now();
+      if (path === '/api/management') managementTask.now();
+    }
+  }
+
+  async function cloudSignIn(key) {
+    const s = await cloudAction('/api/cloud/signin', { provider: key });
+    if (s && s.done && s.authUrl) {
+      state.cloudAuthUrl[key] = String(s.authUrl);
+      renderCloud();
+    }
+  }
+
+  async function cloudSignOut(key, name) {
+    if (!await ask(t('cloud.signOutQuestion', { name }), t('cloud.signOutText', { name }), t('cloud.signOut'), true)) return;
+    delete state.cloudAuthUrl[key];
+    await cloudAction('/api/cloud/signout', { provider: key });
+  }
+
   async function restore(x) {
     const worlds = array(x.worlds).filter(Boolean);
     if (!worlds.length || !serverOff() || updateRunning()) return;
@@ -4271,7 +4410,18 @@
     if (document.hidden && state.backups) return;
     state.backups = await apiGet('/api/backups');
     renderBackup();
+    cloudTask.now();
   }, () => 30000);
+
+  // Cloud accounts (GET /api/cloud): every 2 s while a sign-in waits in the browser or an upload runs, otherwise with the backups.
+  const cloudBusy = () => !!(state.cloud && (state.cloud.signinPending || state.cloud.workerRunning));
+  const cloudTask = task(async () => {
+    if (document.hidden && state.cloud) return;
+    const before = cloudBusy();
+    state.cloud = await apiGet('/api/cloud');
+    renderCloud();
+    if (before && !cloudBusy()) { backupTask.now(); managementTask.now(); }
+  }, () => (cloudBusy() ? 2000 : 30000));
 
   const settingTask = task(async () => {
     if (document.hidden && state.settings) return;
@@ -5494,6 +5644,7 @@
     renderVersion();
     renderSetting(false);
     renderManagement(false);
+    renderCloud();
     renderMap();
   }
 

@@ -2086,6 +2086,7 @@ namespace ServerPanel
                     case "/api/world3d/atlas": return World3DAtlas(i);
                     case "/api/world3d/area": return World3DArea(i);
                     case "/api/cloud": return JsonResponse(GetCloudInfo(i.IsLocal));
+                    case "/oauth/callback": return OAuthCallback(i);
                 }
                 return NotFound();
             }
@@ -2133,6 +2134,9 @@ namespace ServerPanel
                     case "/api/internet/retry": return JsonResponse(RetryInternet());
                     case "/api/minimap/refresh": return RefreshMinimap(DateTime.UtcNow);
                     case "/api/cloud/upload-now": return JsonResponse(CloudUploadNow());
+                    case "/api/cloud/signin": return JsonResponse(CloudSignIn(g));
+                    case "/api/cloud/signin/cancel": return JsonResponse(CloudSignInCancel(g));
+                    case "/api/cloud/signout": return JsonResponse(CloudSignOut(g));
                 }
                 return NotFound();
             }
@@ -5530,12 +5534,207 @@ namespace ServerPanel
                     r["progress"] = progress;
                 }
                 r["nextRetryUtc"] = Str(t, "nextRetryUtc");
+                r["signinPending"] = PendingSignInProviders().Contains(p);
                 providers[p] = r;
             }
             var d = new Dictionary<string, object>();
             d["providers"] = providers;
             d["workerRunning"] = CloudWorkerRunning();
+            d["signinPending"] = PendingSignInProviders().Count > 0;
             return d;
+        }
+
+        // ---------------------------------------------------------------- Cloud sign-in (authorization code + PKCE, loopback redirect)
+        // Started only on the server computer (POST, local only); the browser comes back to GET /oauth/callback (local only). The pending
+        // sign-in (state + verifier) is kept in memory only: one per provider, 10 minutes, used once.
+
+        sealed class PendingSignIn
+        {
+            public string Provider, State, Verifier;
+            public DateTime CreatedUtc;
+        }
+
+        static readonly Dictionary<string, PendingSignIn> pendingSignIns = new Dictionary<string, PendingSignIn>();
+        static readonly TimeSpan SignInLifetime = TimeSpan.FromMinutes(10);
+        // Opens the sign-in page in the default browser (tests replace it).
+        static Func<string, bool> cloudBrowserOpener = OpenInDefaultBrowser;
+
+        static bool OpenInDefaultBrowser(string url)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(url);
+                psi.UseShellExecute = true;
+                using (Process.Start(psi)) { }
+                return true;
+            }
+            catch (Exception e) { LogError(e); return false; }
+        }
+
+        static List<string> PendingSignInProviders()
+        {
+            lock (pendingSignIns)
+            {
+                var now = DateTime.UtcNow;
+                foreach (var k in pendingSignIns.Where(kv => now - kv.Value.CreatedUtc > SignInLifetime).Select(kv => kv.Key).ToList()) pendingSignIns.Remove(k);
+                return pendingSignIns.Keys.ToList();
+            }
+        }
+
+        static string CloudProviderName(string p) { return p == MinecraftServerPanel.Cloud.Providers.Google ? "Google Drive" : "OneDrive"; }
+
+        // Provider parts (app\src\Cloud<Provider>.cs): authorization address, code exchange, revocation.
+        static string CloudAuthorizeUrl(string p, string state, string challenge)
+        {
+            if (p == MinecraftServerPanel.Cloud.Providers.Google) return MinecraftServerPanel.Cloud.GoogleAuth.AuthorizeUrl(state, challenge);
+            return null;
+        }
+
+        static MinecraftServerPanel.Cloud.TokenRecord CloudExchange(string p, string code, string verifier)
+        {
+            if (p == MinecraftServerPanel.Cloud.Providers.Google) return MinecraftServerPanel.Cloud.GoogleAuth.Exchange(code, verifier);
+            throw new MinecraftServerPanel.Cloud.CloudException("local", "provider not available");
+        }
+
+        // true: the provider removed the app's access; false: it could not be reached or has no revocation (OneDrive).
+        static bool CloudRevoke(string p, MinecraftServerPanel.Cloud.TokenRecord t)
+        {
+            if (p == MinecraftServerPanel.Cloud.Providers.Google) return MinecraftServerPanel.Cloud.GoogleAuth.Revoke(t.RefreshToken);
+            return false;
+        }
+
+        static string CloudProviderOf(Dictionary<string, object> g)
+        {
+            var p = Str(g, "provider");
+            return MinecraftServerPanel.Cloud.Providers.IsKnown(p) ? p : null;
+        }
+
+        static void SetCloudSetting(string p, bool on)
+        {
+            lock (managementSettingsLock)
+            {
+                var a = ReadManagementSettingsForUpdate();
+                a[MinecraftServerPanel.Cloud.Providers.SettingKey(p)] = on;
+                WriteManagementSettings(a);
+            }
+        }
+
+        // POST /api/cloud/signin {provider}: a new pending sign-in, and the provider's page opened in the default browser. authUrl is
+        // returned too ("if the browser did not open"); it holds the state and the challenge, never the verifier.
+        static Dictionary<string, object> CloudSignIn(Dictionary<string, object> g)
+        {
+            var p = CloudProviderOf(g);
+            if (p == null) return Result(false, InvalidValue);
+            if (!MinecraftServerPanel.Cloud.Providers.IsConfigured(p))
+                return Result(false, T(CloudProviderName(p) + " bu sürümde ayarlanmamış.", CloudProviderName(p) + " is not configured in this build."));
+            var pending = new PendingSignIn();
+            pending.Provider = p;
+            pending.State = MinecraftServerPanel.Cloud.Pkce.RandomString(32);
+            pending.Verifier = MinecraftServerPanel.Cloud.Pkce.RandomString(32);
+            pending.CreatedUtc = DateTime.UtcNow;
+            var url = CloudAuthorizeUrl(p, pending.State, MinecraftServerPanel.Cloud.Pkce.Challenge(pending.Verifier));
+            if (url == null) return Result(false, T(CloudProviderName(p) + " bu sürümde ayarlanmamış.", CloudProviderName(p) + " is not configured in this build."));
+            lock (pendingSignIns) pendingSignIns[p] = pending;
+            bool opened = cloudBrowserOpener(url);
+            var r = Result(true, opened
+                ? T("Tarayıcıda " + CloudProviderName(p) + " oturum açma sayfası açıldı. Orada oturum açın, sonra panele dönün.", "The " + CloudProviderName(p) + " sign-in page opened in your browser. Sign in there, then come back to the panel.")
+                : T("Tarayıcı açılamadı; aşağıdaki bağlantıyı açın.", "The browser could not be opened; open the link below."));
+            r["authUrl"] = url;
+            return r;
+        }
+
+        // POST /api/cloud/signin/cancel {provider}
+        static Dictionary<string, object> CloudSignInCancel(Dictionary<string, object> g)
+        {
+            var p = CloudProviderOf(g);
+            if (p == null) return Result(false, InvalidValue);
+            lock (pendingSignIns) pendingSignIns.Remove(p);
+            return Result(true, T("Oturum açma iptal edildi.", "Sign-in cancelled."));
+        }
+
+        // GET /oauth/callback?code&state (or ?error&state): the browser's return from the provider. A small page without script.
+        static Response OAuthCallback(Request i)
+        {
+            var state = i.Param("state") ?? "";
+            PendingSignIn pending = null;
+            PendingSignInProviders();   // drops expired ones
+            lock (pendingSignIns)
+            {
+                foreach (var kv in pendingSignIns)
+                    if (MinecraftServerPanel.Cloud.Pkce.SameText(kv.Value.State, state)) pending = kv.Value;
+                if (pending != null) pendingSignIns.Remove(pending.Provider);   // used once
+            }
+            if (pending == null || state.Length == 0)
+                return CallbackPage(false, T("Bu oturum açma bağlantısı artık geçerli değil. Panelden yeniden oturum açmayı başlatın.", "This sign-in link is no longer valid. Start the sign-in again in the panel."));
+            var name = CloudProviderName(pending.Provider);
+            if (!string.IsNullOrEmpty(i.Param("error")))
+                return CallbackPage(false, T(name + " oturum açma işlemi iptal edildi ya da reddedildi.", "The " + name + " sign-in was cancelled or refused."));
+            var code = i.Param("code");
+            if (string.IsNullOrEmpty(code)) return CallbackPage(false, T("Oturum açma yanıtı eksik.", "The sign-in answer is incomplete."));
+            MinecraftServerPanel.Cloud.TokenRecord token;
+            try { token = CloudExchange(pending.Provider, code, pending.Verifier); }
+            catch (MinecraftServerPanel.Cloud.CloudException e)
+            {
+                LogError("cloud sign-in " + pending.Provider + ": " + e.Code);
+                return CallbackPage(false, e.Code == "network"
+                    ? T(name + " ile bağlantı kurulamadı. İnternet bağlantısını denetleyip yeniden deneyin.", "Could not reach " + name + ". Check the internet connection and try again.")
+                    : T(name + " oturum açmayı kabul etmedi. Yeniden deneyin.", name + " did not accept the sign-in. Try again."));
+            }
+            token.Generation = DateTime.UtcNow.Ticks;
+            MinecraftServerPanel.Cloud.TokenStore.Save(cloudDataDir, pending.Provider, token);
+            SetCloudSetting(pending.Provider, true);
+            MinecraftServerPanel.Cloud.StatusFile.Update(cloudDataDir, d =>
+            {
+                var t = MinecraftServerPanel.Cloud.StatusFile.Target(d, pending.Provider);
+                t.Clear();
+                t["state"] = "idle";
+            });
+            // Upload the newest backup right away when the server is stopped.
+            if (!IsHostRunning() && !CloudWorkerRunning() && MinecraftServerPanel.Cloud.Uploader.NewestBackups(RootDir).Count > 0)
+            {
+                cloudTickStarted = DateTime.UtcNow;
+                cloudWorkerStarter();
+            }
+            var who = string.IsNullOrEmpty(token.Account) ? "" : " (" + token.Account + ")";
+            return CallbackPage(true, T(name + " hesabına bağlanıldı" + who + ". Bu sekmeyi kapatıp panele dönebilirsiniz.", "Signed in to " + name + who + ". You can close this tab and go back to the panel."));
+        }
+
+        static Response CallbackPage(bool ok, string text)
+        {
+            var title = ok ? T("Oturum açıldı", "Signed in") : T("Oturum açılamadı", "Sign-in failed");
+            var html = "<!DOCTYPE html><html lang=\"" + T("tr", "en") + "\"><head><meta charset=\"utf-8\"><title>" + WebUtility.HtmlEncode(title)
+                + " - Minecraft Server Panel</title></head><body><h1>" + WebUtility.HtmlEncode(title) + "</h1><p>" + WebUtility.HtmlEncode(text) + "</p></body></html>";
+            var y = new Response();
+            y.Code = ok ? 200 : 400;
+            y.ContentType = "text/html; charset=utf-8";
+            y.Data = Encoding.UTF8.GetBytes(html);
+            return y;
+        }
+
+        // POST /api/cloud/signout {provider}: revoke where the provider allows it (Google), then delete the token on this computer.
+        // Files already uploaded stay in the account.
+        static Dictionary<string, object> CloudSignOut(Dictionary<string, object> g)
+        {
+            var p = CloudProviderOf(g);
+            if (p == null) return Result(false, InvalidValue);
+            lock (pendingSignIns) pendingSignIns.Remove(p);
+            var token = MinecraftServerPanel.Cloud.TokenStore.Load(cloudDataDir, p);
+            bool revoked = token != null && !string.IsNullOrEmpty(token.RefreshToken) && CloudRevoke(p, token);
+            MinecraftServerPanel.Cloud.TokenStore.Delete(cloudDataDir, p);
+            SetCloudSetting(p, false);
+            MinecraftServerPanel.Cloud.StatusFile.Update(cloudDataDir, d =>
+            {
+                var t = MinecraftServerPanel.Cloud.StatusFile.Target(d, p);
+                t.Clear();
+                t["state"] = "signedOut";
+            });
+            var name = CloudProviderName(p);
+            var r = Result(true, p == MinecraftServerPanel.Cloud.Providers.Google && !revoked && token != null
+                ? T("Bu bilgisayarda oturum kapatıldı, ancak Google'a ulaşılamadı. Erişimi tamamen kaldırmak için Google hesabınızın \"Üçüncü taraf uygulamalar\" sayfasından Minecraft Server Panel'i kaldırın. Yüklenmiş yedekler " + name + " içinde kalır.",
+                    "Signed out on this computer, but Google could not be reached. To remove the access completely, remove Minecraft Server Panel on your Google Account's \"Third-party apps\" page. Uploaded backups stay in " + name + ".")
+                : T("Oturum kapatıldı. Yüklenmiş yedekler " + name + " içinde kalır.", "Signed out. Uploaded backups stay in " + name + "."));
+            r["revoked"] = revoked;
+            return r;
         }
 
         // GET /api/version for the Java server: paper.json and the last java-update.ps1 -Check result (versions-java.json). A check is

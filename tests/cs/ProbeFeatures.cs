@@ -60,7 +60,7 @@ static partial class ProbeFeatures
         P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
         P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -378,6 +378,110 @@ static partial class ProbeFeatures
             if (File.Exists(Path.Combine(dir, "status.json"))) File.Delete(Path.Combine(dir, "status.json"));
             if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
             else WriteSettings(saved);
+        }
+    }
+
+    static string GetPage(string path, out int status)
+    {
+        var text = Get(path);
+        var line = text.Substring(0, Math.Max(0, text.IndexOf("\r\n")));
+        status = int.Parse(line.Split(' ')[1]);
+        return text;
+    }
+
+    static void CloudSignInTests()
+    {
+        Console.WriteLine("== cloud backup: Google sign-in through the panel (fake Google on 127.0.0.1)");
+        var saved = ReadSettings();
+        var dir = (string)P.GetField("cloudDataDir", SF).GetValue(null);
+        var ep = P.Assembly.GetType("MinecraftServerPanel.Cloud.Endpoints", true);
+        var ts = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenStore", true);
+        var names = new[] { "GoogleToken", "GoogleRevoke", "GoogleClientId" };
+        var old = names.Select(n => ep.GetField(n).GetValue(null)).ToArray();
+        var allow = ep.GetField("AllowLoopbackHttpForTests", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        var opened = new List<string>();
+        var opener = P.GetField("cloudBrowserOpener", SF);
+        var oldOpener = opener.GetValue(null);
+        opener.SetValue(null, (Func<string, bool>)(u => { opened.Add(u); return true; }));
+        using (var fake = new FakeHttp())
+        {
+            try
+            {
+                WriteSettings("{\"Language\":\"en\"}");
+                var r = J(Post("/api/cloud/signin", "{\"provider\":\"google\"}"));
+                Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("not configured in this build") && opened.Count == 0, "no client ID: sign-in refused (not configured in this build)", r);
+                allow.SetValue(null, true);
+                ep.GetField("GoogleToken").SetValue(null, fake.Base + "/token");
+                ep.GetField("GoogleRevoke").SetValue(null, fake.Base + "/revoke");
+                ep.GetField("GoogleClientId").SetValue(null, "test-client.apps.googleusercontent.com");
+                fake.Handler = q =>
+                {
+                    var f = q.Form();
+                    if (q.Path == "/token" && f["code"] == "GOODCODE")
+                        return FakeResponse.Json(200, "{\"access_token\":\"ACCESSSECRET-9\",\"refresh_token\":\"REFRESHSECRET-9\",\"scope\":\"drive.file\",\"id_token\":\"e30." + Convert.ToBase64String(Encoding.UTF8.GetBytes("{\"email\":\"player@example.com\"}")).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".x\"}");
+                    if (q.Path == "/revoke") return FakeResponse.Json(200, "{}");
+                    return FakeResponse.Json(400, "{\"error\":\"invalid_grant\"}");
+                };
+                Check(!(bool)D(J(Post("/api/cloud/signin", "{\"provider\":\"onedrive\"}")), "done"), "OneDrive without a client ID: refused", null);
+                Check(!(bool)D(J(Post("/api/cloud/signin", "{\"provider\":\"dropbox\"}")), "done"), "unknown provider: refused", null);
+
+                r = J(Post("/api/cloud/signin", "{\"provider\":\"google\"}"));
+                var url = (string)D(r, "authUrl");
+                Check((bool)D(r, "done") && opened.Count == 1 && opened[0] == url && url.StartsWith("https://accounts.google.com/"), "sign-in: the Google page is opened in the default browser", r);
+                var query = FakeRequest.ParseForm(url.Substring(url.IndexOf('?') + 1));
+                var state = query["state"];
+                Check(state.Length >= 43 && query["code_challenge"].Length == 43 && !url.Contains("verifier"), "sign-in: random state and an S256 challenge; the verifier stays in the panel", url);
+                Check((bool)D(J(Get("/api/cloud")), "signinPending") && (bool)D(J(Get("/api/cloud")), "providers", "google", "signinPending"), "/api/cloud: sign-in pending", null);
+
+                int status;
+                var page = GetPage("/oauth/callback?code=GOODCODE&state=wrong" + state.Substring(5), out status);
+                Check(status == 400 && page.Contains("no longer valid") && !ts.GetMethod("Exists").Invoke(null, new object[] { dir, "google" }).Equals(true) && fake.Snapshot().Count == 0,
+                    "callback with a wrong state: refused, no code exchange", status);
+                // the wrong state did not use up the pending sign-in
+                page = GetPage("/oauth/callback?code=GOODCODE&state=" + Uri.EscapeDataString(state), out status);
+                var exchange = fake.Snapshot().FirstOrDefault(q => q.Path == "/token");
+                var verifier = exchange == null ? null : exchange.Form()["code_verifier"];
+                string challenge;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    challenge = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier ?? ""))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                Check(status == 200 && page.Contains("Signed in to Google Drive (player@example.com)") && !page.Contains("<script") && page.Contains("text/html"),
+                    "callback: signed in, a page without script", page.Length > 400 ? page.Substring(0, 400) : page);
+                Check(verifier != null && challenge == query["code_challenge"] && exchange.Form()["redirect_uri"] == "http://127.0.0.1:19150/oauth/callback", "callback: the code is exchanged with the verifier that matches the challenge", null);
+                Check((bool)ts.GetMethod("Exists").Invoke(null, new object[] { dir, "google" }) && (ReadSettings() ?? "").Contains("\"CloudGoogleEnabled\":true"), "callback: token stored (DPAPI) and the account turned on", ReadSettings());
+                var info = J(Get("/api/cloud"));
+                Check((bool)D(info, "providers", "google", "signedIn") && (string)D(info, "providers", "google", "account") == "player@example.com" && !(bool)D(info, "signinPending"), "/api/cloud: signed in with the account", info);
+                page = GetPage("/oauth/callback?code=GOODCODE&state=" + Uri.EscapeDataString(state), out status);
+                Check(status == 400 && fake.Snapshot().Count(q => q.Path == "/token") == 1, "callback replay: refused (the state is used once)", status);
+
+                r = J(Post("/api/cloud/signin", "{\"provider\":\"google\"}"));
+                state = FakeRequest.ParseForm(((string)D(r, "authUrl")).Split('?')[1])["state"];
+                page = GetPage("/oauth/callback?error=access_denied&state=" + Uri.EscapeDataString(state), out status);
+                Check(status == 400 && page.Contains("cancelled or refused"), "callback with error=access_denied: a clear page", status);
+                r = J(Post("/api/cloud/signin", "{\"provider\":\"google\"}"));
+                state = FakeRequest.ParseForm(((string)D(r, "authUrl")).Split('?')[1])["state"];
+                page = GetPage("/oauth/callback?code=BADCODE&state=" + Uri.EscapeDataString(state), out status);
+                Check(status == 400 && page.Contains("did not accept") && (bool)ts.GetMethod("Exists").Invoke(null, new object[] { dir, "google" }), "a refused code: error page, the earlier sign-in is kept", status);
+                r = J(Post("/api/cloud/signin", "{\"provider\":\"google\"}"));
+                Check((bool)D(J(Post("/api/cloud/signin/cancel", "{\"provider\":\"google\"}")), "done") && !(bool)D(J(Get("/api/cloud")), "signinPending"), "cancel: no sign-in pending", null);
+
+                fake.Clear();
+                r = J(Post("/api/cloud/signout", "{\"provider\":\"google\"}"));
+                var revoke = fake.Snapshot().FirstOrDefault(q => q.Path == "/revoke");
+                Check((bool)D(r, "done") && (bool)D(r, "revoked") && revoke != null && revoke.Form()["token"] == "REFRESHSECRET-9", "sign-out: the refresh token is revoked at Google", r);
+                Check(!(bool)ts.GetMethod("Exists").Invoke(null, new object[] { dir, "google" }) && (ReadSettings() ?? "").Contains("\"CloudGoogleEnabled\":false")
+                    && (string)D(J(Get("/api/cloud")), "providers", "google", "state") == "signedOut", "sign-out: token deleted, account off, status signedOut", null);
+                Check(!Get("/api/cloud").Contains("SECRET") && !File.ReadAllText(Path.Combine(dir, "status.json")).Contains("SECRET"), "no token in the API or status.json", null);
+            }
+            finally
+            {
+                for (int k = 0; k < names.Length; k++) ep.GetField(names[k]).SetValue(null, old[k]);
+                allow.SetValue(null, false);
+                opener.SetValue(null, oldOpener);
+                try { ts.GetMethod("Delete").Invoke(null, new object[] { dir, "google" }); } catch { }
+                if (File.Exists(Path.Combine(dir, "status.json"))) File.Delete(Path.Combine(dir, "status.json"));
+                if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+                else WriteSettings(saved);
+            }
         }
     }
 

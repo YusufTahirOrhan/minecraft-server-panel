@@ -85,6 +85,10 @@ if (!/action\('\/api\/java\/geyser', \{ on \}\)/.test(js)) fail('Geyser switch d
 if (!/<div[^>]*class="full backup-folders"[^>]*\sdata-local[\s>][\s\S]*?id="syncFolderList"/.test(html)) fail('sync folder checklist not inside the local-only editor');
 if (!/if \(state\.local && !state\.syncFolders\) await loadSyncFolders\(\);/.test(js)) fail('sync folders not loaded only on the server computer');
 if (!/apiGet\('\/api\/backup-folders\/detect'\)/.test(js)) fail('sync folders not fetched from /api/backup-folders/detect');
+// Cloud accounts: buttons only on the server computer; the sign-in link opens without an opener; phones never get the account.
+if (!/if \(state\.local && c\.available\) parts\.push\(button\(t\('cloud\.signIn'\)/.test(js)) fail('cloud sign-in button not local-only');
+if (!/if \(state\.local\) \{\s*if \(c\.enabled\) parts\.push\(button\(t\('cloud\.uploadNow'\)/.test(js)) fail('cloud account buttons not local-only');
+if (!/target: '_blank', rel: 'noopener noreferrer'/.test(js)) fail('sign-in link without noopener');
 if (!/const commandNameOk = \(name\) => safeName\(name\) && \(!isJava\(\) \|\| javaNameOk\(name\)\)/.test(js) || !/isJava\(\) \? !javaNameOk\(name\)/.test(js)) fail('Floodgate names not handled in commands / allow-list');
 if (!/s\.bedrock\.classList\.toggle\('hidden', !\(isJava\(\) && o\.bedrock\)\)/.test(js)) fail('Bedrock badge for online players missing');
 console.log('server type parts checked');

@@ -35,7 +35,7 @@ foreach ($d in (Join-Path $w 'k2'), (Join-Path $w 'k2-work')) { if (Test-Path -L
 [void](New-Item -ItemType Directory -Path $k2)
 Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
 Copy-Item -LiteralPath (Join-Path $b 'app\panel') -Destination $k2 -Recurse   # the page (index.html: map card)
-& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'LevelDbFixture.cs')
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'LevelDbFixture.cs')
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
