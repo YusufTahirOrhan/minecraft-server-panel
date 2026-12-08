@@ -311,6 +311,12 @@ doğrulanır (boyut ve SHA-256 aynı olmalı) ve her birinde en yeni 10 kopya tu
 
 - Klasör, kurulum klasörünün dışında, sürücü harfli tam bir yol olmalıdır; `E:\` gibi bir sürücü kökü olabilir,
   ağ yolları (`\sunucu\paylasim`) olamaz. Eklerken klasör var olmalıdır.
+- **Bu bilgisayarda bulunan eşitleme klasörleri**: panel OneDrive (kişisel ve iş), Dropbox, masaüstü için Google
+  Drive ve iCloud Drive klasörlerini arar ve onay kutusuyla listeler. Birini işaretlemek içindeki
+  `Minecraft Server Panel` klasörünü ekler; klasör kaydedince oluşturulur. Kopyaları eşitleme uygulaması kendisi
+  buluta yükler. Klasörler bilinen adlarından ve ayarlarından bulunur (Google Drive'ın sürücü adı ve "Drive'ım"
+  klasörü bir tahmindir), bu yüzden işaretlemeden önce yolu kontrol edin; başka bir klasör yine elle yazılabilir.
+  iCloud Drive için Windows için iCloud uygulamasını kurun; Apple, iCloud Drive için doğrudan oturum açma sunmaz.
 - Her klasöre ayrı kopyalanır: sunucu kapanırken bir sürücü takılı değilse ya da klasör yoksa o kopya atlanır,
   ötekiler yine kopyalanır; sunucu normal kapanır, sunucu kaydına bir uyarı yazılır ve panel bunu **Son kapanış**
   satırında gösterir. Sürücü geri gelince sonraki yedek yine kopyalanır.

@@ -55,8 +55,9 @@ static partial class ProbeFeatures
         P.GetField("internetDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-playit"));
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
         InstallFakeFirewall();   // the firewall is never read or changed from here
+        SetSyncFolders();   // sync folder detection never reads this computer's registry, drives or profile
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, WorldTransferTests, PackTests, AppUpdateTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -271,6 +272,71 @@ static partial class ProbeFeatures
         }
         finally
         {
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+        }
+    }
+
+    // Replaces the panel's sync folder detection with a fixed list: each entry { kind, label, root, available }.
+    static void SetSyncFolders(params object[][] entries)
+    {
+        var sf = P.Assembly.GetType("MinecraftServerPanel.Backup.SyncFolder", true);
+        var arr = Array.CreateInstance(sf, entries.Length);
+        for (int i = 0; i < entries.Length; i++)
+        {
+            var x = Activator.CreateInstance(sf);
+            sf.GetField("Kind").SetValue(x, entries[i][0]);
+            sf.GetField("Label").SetValue(x, entries[i][1]);
+            sf.GetField("Root").SetValue(x, entries[i][2]);
+            sf.GetField("Suggested").SetValue(x, Path.Combine((string)entries[i][2], "Minecraft Server Panel"));
+            sf.GetField("Available").SetValue(x, entries[i][3]);
+            arr.SetValue(x, i);
+        }
+        var field = P.GetField("syncFolderDetector", SF);
+        var body = System.Linq.Expressions.Expression.Constant(arr, typeof(IEnumerable<>).MakeGenericType(sf));
+        field.SetValue(null, System.Linq.Expressions.Expression.Lambda(field.FieldType, body).Compile());
+    }
+
+    static void SyncFolderTests()
+    {
+        Console.WriteLine("== backup folders: detected sync folders");
+        var saved = ReadSettings();
+        try
+        {
+            var one = Path.Combine(Work, "sync-onedrive");
+            var drive = Path.Combine(Work, "sync-gdrive");
+            var gone = Path.Combine(Work, "sync-dropbox");
+            Directory.CreateDirectory(one);
+            Directory.CreateDirectory(drive);
+            var used = DriveInfo.GetDrives().Select(x => char.ToUpperInvariant(x.Name[0])).ToList();
+            var free = "QRSTUVWXYJKLMNOP".First(c => !used.Contains(c));
+            SetSyncFolders(new object[] { "oneDrive", "OneDrive", one, true }, new object[] { "googleDrive", "Google Drive", drive, true },
+                new object[] { "dropbox", "Dropbox", gone, false }, new object[] { "iCloud", "iCloud Drive", free + @":\iCloudDrive", false });
+            Check((bool)P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { "/api/backup-folders/detect" }), "detect is for the server computer only", null);
+            WriteSettings("{\"Language\":\"en\",\"BackupFolders\":[" + JsonString(Path.Combine(drive, "Minecraft Server Panel")) + "]}");
+            var y = J(Get("/api/backup-folders/detect"));
+            var list = ((object[])D(y, "folders")).Cast<Dictionary<string, object>>().ToList();
+            Check((bool)D(y, "done") && list.Count == 4 && (string)list[0]["kind"] == "oneDrive" && (string)list[0]["suggested"] == Path.Combine(one, "Minecraft Server Panel")
+                && (bool)list[0]["available"] && !(bool)list[0]["chosen"] && (bool)list[1]["chosen"] && !(bool)list[2]["available"] && (string)list[3]["label"] == "iCloud Drive",
+                "detect: kind, label, suggested subfolder, available and chosen", y);
+
+            var target = Path.Combine(one, "Minecraft Server Panel");
+            var r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(target) + "]}}"));
+            Check((bool)D(r, "done") && Directory.Exists(target), "ticking a detected folder creates its Minecraft Server Panel subfolder", r);
+            var missing = Path.Combine(gone, "Minecraft Server Panel");
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(missing) + "]}}"));
+            Check(!(bool)D(r, "done") && !Directory.Exists(gone), "a detected folder whose sync root is missing is refused and not created", r);
+            var other = Path.Combine(one, "Other");
+            r = J(Post("/api/management", "{\"values\":{\"backupFolders\":[" + JsonString(other) + "]}}"));
+            Check(!(bool)D(r, "done") && !Directory.Exists(other), "only the suggested subfolder may be created; any other missing folder is refused", r);
+
+            P.GetField("syncFolderDetector", SF).SetValue(null, null);
+            y = J(Get("/api/backup-folders/detect"));
+            Check((bool)D(y, "done") && ((object[])D(y, "folders")).Length == 0, "a failing detection gives an empty list", y);
+        }
+        finally
+        {
+            SetSyncFolders();
             if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
             else WriteSettings(saved);
         }

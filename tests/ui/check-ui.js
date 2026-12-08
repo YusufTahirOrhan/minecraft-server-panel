@@ -81,6 +81,10 @@ for (const id of ['cardGeyser', 'allowlistGeyser']) if (!/\sdata-java[\s>]/.test
 if (!/role="switch"/.test(tagOf('geyserEnabled'))) fail('Geyser switch missing');
 if (!/<div[^>]*id="geyserButtons"[^>]*\sdata-local[\s>]/.test(html)) fail('Geyser update button not local-only');
 if (!/action\('\/api\/java\/geyser', \{ on \}\)/.test(js)) fail('Geyser switch does not post /api/java/geyser');
+// Backup folders: the detected sync folders are fetched only on the server computer, inside the local-only backup folder editor.
+if (!/<div[^>]*class="full backup-folders"[^>]*\sdata-local[\s>][\s\S]*?id="syncFolderList"/.test(html)) fail('sync folder checklist not inside the local-only editor');
+if (!/if \(state\.local && !state\.syncFolders\) await loadSyncFolders\(\);/.test(js)) fail('sync folders not loaded only on the server computer');
+if (!/apiGet\('\/api\/backup-folders\/detect'\)/.test(js)) fail('sync folders not fetched from /api/backup-folders/detect');
 if (!/const commandNameOk = \(name\) => safeName\(name\) && \(!isJava\(\) \|\| javaNameOk\(name\)\)/.test(js) || !/isJava\(\) \? !javaNameOk\(name\)/.test(js)) fail('Floodgate names not handled in commands / allow-list');
 if (!/s\.bedrock\.classList\.toggle\('hidden', !\(isJava\(\) && o\.bedrock\)\)/.test(js)) fail('Bedrock badge for online players missing');
 console.log('server type parts checked');

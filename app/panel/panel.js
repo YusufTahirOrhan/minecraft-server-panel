@@ -304,6 +304,11 @@
       'management.backupFolderInvalid': 'Klasör tam bir yol olmalı (örn. D:\\Yedekler).',
       'management.backupFolderMax': 'En fazla {n} klasör seçilebilir.',
       'management.backupFolderSame': 'Bu klasör zaten listede.',
+      'management.syncFolders': 'Bu bilgisayarda bulunan eşitleme klasörleri',
+      'management.syncFolderNone': 'Eşitleme klasörü bulunamadı (OneDrive, Google Drive, Dropbox, iCloud Drive).',
+      'management.syncFolderUnavailable': 'şu anda erişilemiyor',
+      'management.syncFolderTitle': 'Yedekler {folder} klasörüne kopyalanır (yoksa oluşturulur).',
+      'management.syncFolderNote': 'Bir klasörü işaretleyince yedekler içindeki "Minecraft Server Panel" klasörüne kopyalanır (yoksa oluşturulur); OneDrive, Google Drive ya da Dropbox uygulaması onları buluta yükler. iCloud Drive için Windows için iCloud uygulamasını kurun, klasörü burada görünür (Apple, iCloud Drive için doğrudan oturum açma sunmaz). Klasörler bilinen adlarından bulunur; işaretlemeden önce yolu kontrol edin.',
       'management.secondBackupExample': 'örn. D:\\Yedekler',
       'management.secondBackupNote': 'Her kapanışta alınan yedek bu klasörlere de kopyalanır (USB bellek, OneDrive, Google Drive, Dropbox ya da iCloud klasörü gibi; en fazla 5) ve her birinde en yeni 10 yedek tutulur; yalnızca backup_<tarih>.zip adlı dosyalar silinir. Takılı olmayan bir sürücü atlanır, ötekilere yine kopyalanır ve sunucu normal kapanır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.',
       'management.summarySecondBackup': 'yedekler {n} klasöre kopyalanıyor',
@@ -1017,6 +1022,11 @@
       'management.backupFolderInvalid': 'The folder must be a full path (e.g. D:\\Backups).',
       'management.backupFolderMax': 'At most {n} folders can be chosen.',
       'management.backupFolderSame': 'This folder is already on the list.',
+      'management.syncFolders': 'Sync folders found on this computer',
+      'management.syncFolderNone': 'No sync folder found (OneDrive, Google Drive, Dropbox, iCloud Drive).',
+      'management.syncFolderUnavailable': 'not reachable right now',
+      'management.syncFolderTitle': 'Backups are copied to {folder} (created if missing).',
+      'management.syncFolderNote': 'When you tick a folder, backups are copied to the "Minecraft Server Panel" folder inside it (created if missing); the OneDrive, Google Drive or Dropbox app then uploads them to the cloud. For iCloud Drive, install iCloud for Windows and its folder shows up here (Apple offers no direct sign-in for iCloud Drive). Folders are found by their usual names; check the path before ticking one.',
       'management.secondBackupExample': 'e.g. D:\\Backups',
       'management.secondBackupNote': 'Every backup made when the server stops is also copied to these folders (e.g. a USB drive or your OneDrive, Google Drive, Dropbox or iCloud folder; at most 5), and the 10 newest are kept in each; only files named backup_<date>.zip are ever deleted. A drive that is not connected is skipped, the other folders still get their copy and the server stops normally. Restores always use the backups on this computer.',
       'management.summarySecondBackup': 'backups copied to {n} folder(s)',
@@ -3673,6 +3683,38 @@
     }
     if (!state.backupFolders.length) ul.append(el('li', { class: 'empty' }, t('management.backupFolderNone')));
     $('btnAddBackupFolder').disabled = state.backupFolders.length >= MAX_BACKUP_FOLDERS;
+    renderSyncFolders();
+  }
+
+  // Detected sync folders (GET /api/backup-folders/detect, server computer only): ticking one adds its
+  // "Minecraft Server Panel" subfolder to the draft list; the panel creates it when the form is saved.
+  const folderKey = (x) => String(x).replace(/\\+$/, '').toLowerCase();
+  function renderSyncFolders() {
+    const ul = $('syncFolderList');
+    ul.textContent = '';
+    const list = array(state.syncFolders && state.syncFolders.folders).filter((x) => x && x.suggested);
+    for (const x of list) {
+      const on = state.backupFolders.some((f) => folderKey(f) === folderKey(x.suggested));
+      const box = el('input', {
+        type: 'checkbox',
+        checked: on,
+        disabled: !on && (!x.available || state.backupFolders.length >= MAX_BACKUP_FOLDERS)
+      });
+      box.addEventListener('change', () => {
+        changeBackupFolders(box.checked
+          ? state.backupFolders.concat([String(x.suggested)])
+          : state.backupFolders.filter((f) => folderKey(f) !== folderKey(x.suggested)));
+      });
+      ul.append(el('li', null, el('label', { class: 'box grow', title: t('management.syncFolderTitle', { folder: String(x.suggested) }) },
+        box, ' ', el('span', null, String(x.label || x.kind || '')), ' ', el('span', { class: 'mono' }, String(x.suggested)),
+        x.available ? null : el('span', { class: 'warning-text' }, ' (' + t('management.syncFolderUnavailable') + ')'))));
+    }
+    if (!list.length) ul.append(el('li', { class: 'empty' }, t('management.syncFolderNone')));
+  }
+
+  async function loadSyncFolders() {
+    try { state.syncFolders = await apiGet('/api/backup-folders/detect'); } catch (e) { state.syncFolders = { folders: [] }; }
+    renderSyncFolders();
   }
 
   function changeBackupFolders(list) {
@@ -4241,6 +4283,7 @@
     const a = state.management && state.management.values;
     if (settingExists(a, 'Language') && !state.busy.has('language')) languageChanged(a.Language);
     renderManagement(false);
+    if (state.local && !state.syncFolders) await loadSyncFolders();
     if (state.local && settingExists(a, 'world3dPackPath')) await world3dAtlasNote();
   }, () => 60000);
 

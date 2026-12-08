@@ -275,6 +275,9 @@
         <div class="full backup-folders" data-local>
           <span class="field-title" data-i18n="management.backupFolders">Yedeklerin kopyalandığı klasörler (isteğe bağlı)</span>
           <ul class="list compact" id="backupFolderList"></ul>
+          <span class="field-title" data-i18n="management.syncFolders">Bu bilgisayarda bulunan eşitleme klasörleri</span>
+          <ul class="list compact" id="syncFolderList"></ul>
+          <p class="note" data-i18n="management.syncFolderNote">Bir klasörü işaretleyince yedekler içindeki "Minecraft Server Panel" klasörüne kopyalanır (yoksa oluşturulur); OneDrive, Google Drive ya da Dropbox uygulaması onları buluta yükler. iCloud Drive için Windows için iCloud uygulamasını kurun, klasörü burada görünür (Apple, iCloud Drive için doğrudan oturum açma sunmaz). Klasörler bilinen adlarından bulunur; işaretlemeden önce yolu kontrol edin.</p>
           <div class="line">
             <input id="inputBackupFolder" maxlength="200" autocomplete="off" spellcheck="false" placeholder="örn. D:\Yedekler" aria-label="Eklenecek yedek klasörü" data-i18n-placeholder="management.secondBackupExample" data-i18n-aria-label="management.backupFolderInput">
             <button type="button" class="button secondary small" id="btnAddBackupFolder" data-i18n="management.backupFolderAdd">Ekle</button>

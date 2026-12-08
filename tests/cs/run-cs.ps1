@@ -49,8 +49,14 @@ $third = $LASTEXITCODE
 if ($LASTEXITCODE -ne 0) { throw 'world3d probe compile failed' }
 & (Join-Path $w 'ProbeWorld3D.exe') (Join-Path $w 'world3d-work')
 $fourth = $LASTEXITCODE
-Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth)
+# Sync folder detection (app\src\BackupFolders.cs) with a fake environment: no registry, drive or file of this computer is read.
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeBackupFolders.exe')) /r:System.Web.Extensions.dll (Join-Path $src 'src\BackupFolders.cs') (Join-Path $t 'ProbeBackupFolders.cs')
+if ($LASTEXITCODE -ne 0) { throw 'backup folders probe compile failed' }
+& (Join-Path $w 'ProbeBackupFolders.exe')
+$fifth = $LASTEXITCODE
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth)
 if ($first -ne 0) { exit $first }
 if ($second -ne 0) { exit $second }
 if ($third -ne 0) { exit $third }
-exit $fourth
+if ($fourth -ne 0) { exit $fourth }
+exit $fifth

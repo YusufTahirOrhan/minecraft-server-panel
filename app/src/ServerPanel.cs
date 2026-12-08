@@ -2002,7 +2002,8 @@ namespace ServerPanel
         // Operations that can only be done from the server computer (including their sub-paths).
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
-            "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset"
+            "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
+            "/api/backup-folders"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2064,6 +2065,7 @@ namespace ServerPanel
                     case "/api/worlds": return JsonResponse(GetWorlds());
                     case "/api/version": return JsonResponse(GetVersionStatus(i.Param("refresh") == "1"));
                     case "/api/backups": return JsonResponse(GetBackups());
+                    case "/api/backup-folders/detect": return JsonResponse(DetectBackupFolders());
                     case "/api/settings": return JsonResponse(GetProperties());
                     case "/api/management": return JsonResponse(GetManagementInfo());
                     case "/api/allowlist": return JsonResponse(GetAllowlist());
@@ -7241,8 +7243,50 @@ namespace ServerPanel
             return GetFolderBackups(folder);
         }
 
-        // Hook for detected sync folders (next commit): a missing folder that may be created when it is chosen; null = never.
-        internal static Func<string, bool> BackupFolderAllowedToCreate;
+        // A missing folder that may be created when it is chosen: only the suggested subfolder of a detected sync folder whose
+        // root exists right now (a hand-typed folder must already exist). null = never (tests).
+        internal static Func<string, bool> BackupFolderAllowedToCreate = IsDetectedSuggestedFolder;
+
+        // Sync folder detection (OneDrive, Dropbox, Google Drive, iCloud Drive; app\src\BackupFolders.cs). Tests replace it with a fake list.
+        internal static Func<IEnumerable<MinecraftServerPanel.Backup.SyncFolder>> syncFolderDetector =
+            () => MinecraftServerPanel.Backup.SyncFolders.Detect(new MinecraftServerPanel.Backup.RealEnv());
+
+        static List<MinecraftServerPanel.Backup.SyncFolder> DetectedSyncFolders()
+        {
+            try { return (syncFolderDetector() ?? new MinecraftServerPanel.Backup.SyncFolder[0]).Where(y => y != null && !string.IsNullOrEmpty(y.Root)).ToList(); }
+            catch (Exception e) { LogError("sync folder detection: " + e.Message); return new List<MinecraftServerPanel.Backup.SyncFolder>(); }
+        }
+
+        static bool SameFolderPath(string a, string b)
+        {
+            return a != null && b != null && string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool IsDetectedSuggestedFolder(string folder)
+        {
+            return DetectedSyncFolders().Any(y => y.Available && IsValidBackupFolder(y.Suggested) && SameFolderPath(y.Suggested, folder));
+        }
+
+        // GET /api/backup-folders/detect (server computer only): the sync folders found on this computer, with the folder that
+        // would be used (Root\Minecraft Server Panel) and whether it is already one of the backup folders.
+        static Dictionary<string, object> DetectBackupFolders()
+        {
+            var chosen = (string[])ReadManagementSettings()["BackupFolders"];
+            var list = new List<object>();
+            foreach (var y in DetectedSyncFolders())
+            {
+                var usable = IsValidBackupFolder(y.Suggested);
+                list.Add(new Dictionary<string, object> {
+                    { "kind", y.Kind ?? "" }, { "label", y.Label ?? "" }, { "root", y.Root }, { "suggested", y.Suggested ?? "" },
+                    { "available", y.Available && usable },
+                    { "chosen", chosen.Any(f => SameFolderPath(f, y.Suggested) || SameFolderPath(f, y.Root)) }
+                });
+            }
+            var r = Result(true, "");
+            r["folders"] = list;
+            r["max"] = MaxBackupFolders;
+            return r;
+        }
 
         // The copies in one backup folder (read-only; restore always uses the local backups folder).
         static Dictionary<string, object> GetFolderBackups(string folder)

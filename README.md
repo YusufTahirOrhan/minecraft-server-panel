@@ -323,6 +323,12 @@ checked (size and SHA-256 must match) and the 10 newest copies are kept in each;
 
 - A folder must be a full path on a drive letter outside the install folder; a drive root such as `E:\` is
   allowed, network paths (`\server\share`) are not. It must exist when you add it.
+- **Sync folders found on this computer**: the panel looks for the OneDrive (personal and work), Dropbox,
+  Google Drive for desktop and iCloud Drive folders and lists them with a tick box. Ticking one adds its
+  `Minecraft Server Panel` subfolder, which is created when you save. The sync app then uploads the copies to the
+  cloud on its own. Folders are found by their usual names and settings (Google Drive's drive name and its
+  "My Drive" folder are a best guess), so check the path before ticking it; any other folder can still be typed in.
+  For iCloud Drive install iCloud for Windows; Apple offers no direct sign-in for iCloud Drive.
 - Each folder is copied on its own: if a drive is not connected or a folder is missing when the server stops,
   that copy is skipped and the others still get theirs; the server still stops normally, the server log gets a
   warning and the panel shows it next to **Last shutdown**. The next backup is copied again once the drive is back.
