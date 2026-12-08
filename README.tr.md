@@ -378,6 +378,13 @@ bölümüne bakın).
   silinir.
 - Kimse oynamadıysa ve dünya dosyaları değişmediyse yenileme yapılmaz. Yalnızca son yenilemeden beri yazılan
   bölümler okunur; çizimi uzun süren bir dünyada aralık, son çizim süresinin beş katına uzatılır.
+- **Renkler:** haritanın kendi renk tablosu vardır. 3B görünüm için bir doku paketi seçildiğinde (aşağıya bakın)
+  harita blok renklerini bunun yerine o paketten alır ve böylece 3B görünümle uyuşur: her blok, üst yüzündeki
+  dokunun ortalama rengini, 3B görünümdekiyle aynı çimen, yaprak ve su tonuyla alır. Pakette olmayan bloklar
+  haritanın kendi renklerinde kalır. Renkler değişince (paket seçilince, değiştirilince ya da kaldırılınca) önceden
+  çizilmiş harita arka planda, her yenilemede birkaç bölge olmak üzere yeniden çizilir; o zamana kadar eski resimler
+  görünmeye devam eder. Renkler app\world3d klasöründe doku atlasının yanında tutulur; hiçbir sürüme, yedeğe ya da
+  panelin başka bir yere gönderdiği hiçbir şeye girmez.
 - Harita dünyayı yalnızca okur, hiçbir zaman değiştirmez.
 
 ### 3B görünüm (isteğe bağlı)

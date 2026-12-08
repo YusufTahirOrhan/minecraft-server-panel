@@ -150,6 +150,22 @@ static partial class ProbeFeatures
             Check(Tick(now) == null && starts.Count == 1 && starts[0] == "Alpha", "tick: first round starts the worker for the selected world", string.Join("|", starts));
             Equal(Tick(now.AddMinutes(14)), "not due", "tick: 14 minutes later -> not due", null);
             Equal(Tick(now.AddMinutes(15)), "idle", "tick: 15 minutes later but nothing changed and nobody played -> not started", null);
+            // New map colours (World3D.cs MapColours): regions left to redraw, or tiles drawn with other colours than the current ones
+            // (cache.txt "colours") -> started although nothing else changed; tiles in the current colours -> idle as before.
+            var lastStart = P.GetField("minimapLastStart", SF).GetValue(null);
+            File.WriteAllText(Path.Combine(dir, "recolour.txt"), "0 0\r\n");
+            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 2, "tick: regions left to redraw with new map colours -> started although idle", null);
+            File.Delete(Path.Combine(dir, "recolour.txt"));
+            P.GetField("minimapLastStart", SF).SetValue(null, lastStart);
+            File.WriteAllText(Path.Combine(dir, "cache.txt"), "format=2\r\ncolours=atlas-0123456789ab-v1\r\n");
+            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 3, "tick: tiles drawn with a pack's colours, no pack chosen now -> started", null);
+            P.GetField("minimapLastStart", SF).SetValue(null, lastStart);
+            File.WriteAllText(Path.Combine(dir, "cache.txt"), "format=2\r\ncolours=builtin\r\n");
+            Equal(Tick(now.AddMinutes(15)), "idle", "tick: tiles in the current (built-in) colours -> idle", null);
+            File.WriteAllText(Path.Combine(dir, "cache.txt"), "format=2\r\n");
+            Equal(Tick(now.AddMinutes(15)), "idle", "tick: tiles of a version without the colours key count as built-in -> idle", null);
+            File.Delete(Path.Combine(dir, "cache.txt"));
+            starts.RemoveRange(1, 2);
             int change = 0;
             Action touch = () => File.WriteAllText(Path.Combine(db, "000001.log"), new string('x', ++change));
             touch();

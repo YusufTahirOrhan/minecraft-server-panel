@@ -2,7 +2,8 @@
 // Textures are never shipped with the panel. The user points it at their own copy of the vanilla Bedrock resource pack (a folder
 // or a .zip, e.g. the official bedrock-samples download or an installed game's resource_packs\vanilla); from it this file builds a
 // texture atlas on the user's own disk (app\world3d\atlas\<pack key>\atlas.png + atlas.json). The panel serves it only to the
-// user's own signed-in devices. The pack is only read.
+// user's own signed-in devices. The pack is only read. The 2D map takes its block colours from the same atlas (MapColours, cached in
+// the atlas folder as map-colours.txt).
 //   ServerPanel.exe --world3d-atlas --pack <folder or zip> --out <app\world3d folder>   builds (or reuses) the atlas of a pack.
 // This file depends only on Minimap.cs (not on the panel); the tests compile both on their own.
 
@@ -920,6 +921,102 @@ namespace MinecraftServerPanel.World3D
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ 2D map colours
+    // Colours of the 2D map (Minimap.cs) taken from the atlas, so that the map looks like the 3D view. The colour of an atlas slot is
+    // the average of its opaque pixels (alpha >= 128); the atlas already carries the biome tint the 3D view bakes in (TintRules:
+    // grass, leaves, vines, water). A block takes the colour of its top-face slot as BlockResolver picks it for the 3D view (variants,
+    // aliases, pillar axis); blocks the atlas does not know, and slots without an opaque pixel, keep the built-in map colour.
+    // The slot colours are cached next to the atlas in atlas\<pack key>\map-colours.txt. Like the atlas they are derived from the
+    // user's own pack: never part of the repository, the tests (they use generated solid-colour pictures) or a release.
+    static class MapColours
+    {
+        internal const int Version = 1;                    // in the palette key: a new rule here redraws the map once
+        internal const string FileName = "map-colours.txt";
+        internal const int MinAlpha = 128;
+
+        // Palette key (cache.txt "colours" of the map): the atlas key and this version.
+        internal static string KeyOf(string atlasKey) { return "atlas-" + atlasKey + "-v" + Version.ToString(CultureInfo.InvariantCulture); }
+
+        // Average colour (ARGB, alpha 255) of each slot of an atlas picture; 0 for a slot without an opaque pixel.
+        internal static uint[] SlotColours(Img atlas, int count)
+        {
+            var c = new uint[count];
+            for (int s = 0; s < count; s++)
+            {
+                int ox = (s % AtlasBuilder.PerRow) * AtlasBuilder.Tile, oy = (s / AtlasBuilder.PerRow) * AtlasBuilder.Tile;
+                long r = 0, g = 0, b = 0, n = 0;
+                for (int y = oy; y < oy + AtlasBuilder.Tile && y < atlas.H; y++)
+                    for (int x = ox; x < ox + AtlasBuilder.Tile && x < atlas.W; x++)
+                    {
+                        uint p = atlas.P[y * atlas.W + x];
+                        if ((p >> 24) < MinAlpha) continue;
+                        r += (p >> 16) & 0xFF; g += (p >> 8) & 0xFF; b += p & 0xFF; n++;
+                    }
+                if (n > 0) c[s] = 0xFF000000u | ((uint)((r + n / 2) / n) << 16) | ((uint)((g + n / 2) / n) << 8) | (uint)((b + n / 2) / n);
+            }
+            return c;
+        }
+
+        // Slot colours of the atlas in <dir>: from map-colours.txt when it belongs to this atlas (same palette key and slot count),
+        // else computed from atlas.png and written there (written to a temporary file first; a failed write is tried again next time).
+        internal static uint[] Load(AtlasInfo a)
+        {
+            var path = Path.Combine(a.Dir, FileName);
+            Dictionary<string, string> d = null;
+            try { d = MinimapWorker.ReadKeyValues(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            string key, count, list;
+            if (d != null && d.TryGetValue("key", out key) && key == KeyOf(a.Key) && d.TryGetValue("count", out count)
+                && count == a.Count.ToString(CultureInfo.InvariantCulture) && d.TryGetValue("colours", out list))
+            {
+                var parts = list.Length == 0 ? new string[0] : list.Split(',');
+                var c = new uint[parts.Length];
+                bool ok = parts.Length == a.Count;
+                for (int i = 0; ok && i < parts.Length; i++)
+                {
+                    uint v;
+                    if (parts[i] == "-") c[i] = 0;
+                    else if (parts[i].Length == 6 && uint.TryParse(parts[i], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out v)) c[i] = 0xFF000000u | v;
+                    else ok = false;
+                }
+                if (ok) return c;
+            }
+            var colours = SlotColours(Images.Decode(Bin.ReadAllShared(Path.Combine(a.Dir, "atlas.png")), false), a.Count);
+            var o = new Dictionary<string, string>(StringComparer.Ordinal);
+            o["key"] = KeyOf(a.Key);
+            o["count"] = a.Count.ToString(CultureInfo.InvariantCulture);
+            o["colours"] = string.Join(",", colours.Select(x => x == 0 ? "-" : (x & 0xFFFFFF).ToString("x6", CultureInfo.InvariantCulture)));
+            try { MinimapWorker.WriteKeyValues(path, o); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return colours;
+        }
+
+        // The map palette of the atlas in <dir> (app\world3d\atlas\<atlasKey>). Never null: when the atlas cannot be read, the palette
+        // has the atlas's key but no colours (the built-in ones are used), so the map is not redrawn again and again.
+        internal static MapPalette Palette(string dir, string atlasKey)
+        {
+            var p = new MapPalette { Key = KeyOf(atlasKey) };
+            try
+            {
+                var a = AtlasInfo.Load(dir);
+                if (a.Key != atlasKey) return p;
+                var slots = Load(a);
+                var resolver = new BlockResolver(a);
+                Func<BlockState, uint> colourOf = b =>
+                {
+                    var m = resolver.Resolve(b);
+                    if (!m.Known || m.Shape == Shape.Invisible) return 0;
+                    int t = m.Tex[0];
+                    return t < slots.Length ? slots[t] : 0;   // NoTexture (0xFFFF) is never a slot
+                };
+                p.ColourOf = colourOf;
+                p.Water = colourOf(new BlockState { Name = "water", FullName = "minecraft:water", States = new SortedDictionary<string, string>(StringComparer.Ordinal) });
+            }
+            catch (PackException) { }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return p;
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ block models
     // What the browser draws for one palette entry. All Bedrock knowledge lives here (tested); the browser's mesher is generic.
     static class Shape
@@ -1180,7 +1277,7 @@ namespace MinecraftServerPanel.World3D
             if (m.Shape == Shape.Box && height == 16) m.SetHeight(box.ContainsKey(n) ? box[n] : 16);
             uint colour;
             bool known;
-            int kind = MinimapColors.Classify(b, out colour, out known);
+            int kind = MinimapColors.Builtin(b, out colour, out known);   // the flat colours never use a map palette (that would ask this resolver)
             if (colour == 0) colour = m.Shape == Shape.Cross ? 0xFF5E9D34u : MinimapColors.HashColour(n);
             m.Colour = colour;
             if (m.Shape == Shape.Invisible) { m.Layer = Layer.Invisible; m.Known = true; return m; }
@@ -1709,6 +1806,7 @@ namespace MinecraftServerPanel.World3D
                     try
                     {
                         var r = AtlasBuilder.Build(pack, outDir, o);
+                        MapColours.Palette(r.Dir, r.Key);   // the 2D map's colours of this atlas (map-colours.txt), ready for the map worker
                         run["result"] = "ok";
                         run["key"] = r.Key;
                         run["name"] = (r.Name ?? "").Replace('\r', ' ').Replace('\n', ' ');

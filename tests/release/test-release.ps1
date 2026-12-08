@@ -115,13 +115,15 @@ Check ($diff.Count -eq 0) 'B every entry is byte-identical to the file (BOM and 
 Check (@($entries | ForEach-Object { $_.Time.UtcDateTime.ToString('s') } | Sort-Object -Unique).Count -eq 1) 'B every entry has the same time (the last commit)'
 $required = & { param($p) . $p; $RequiredFiles } (Join-Path $Clone 'setup.ps1')
 Check (@($required | Where-Object { $names -cnotcontains ('app/' + $_.Replace('\', '/')) }).Count -eq 0) 'B every file in setup.ps1 $RequiredFiles is in the ZIP'
-# Licence guard (3D view): Mojang's pack files and anything built from them (textures, the atlas) must never be in the repository
+# Licence guard (3D view): Mojang's pack files and anything built from them (textures, the atlas, the 2D map colours derived from
+# the atlas: map-colours.txt) must never be in the repository
 # (tracked or untracked-but-not-ignored files) or in the release. The 3D view only reads the user's own copy of the pack.
-$mojang = '(^|/)(terrain_texture\.json|blocks\.json|flipbook_textures\.json|biomes_client\.json|atlas\.png|atlas\.json)$|(^|/)textures/blocks/|\.tga$'
+$mojang = '(^|/)(terrain_texture\.json|blocks\.json|flipbook_textures\.json|biomes_client\.json|atlas\.png|atlas\.json|map-colours\.txt)$|(^|/)textures/blocks/|\.tga$'
 $repoFiles = @(Invoke-Git $Repo @('-c', 'core.quotepath=off', 'ls-files', '--cached', '--others', '--exclude-standard') | Where-Object { $_ })
 $packFiles = @(@($repoFiles) + @($names) | Where-Object { $_ -imatch $mojang })
-Check ($packFiles.Count -eq 0) 'B licence guard: no terrain_texture.json, blocks.json, flipbook/biome files, textures/blocks/*, .tga or atlas in the repository or the ZIP' ($packFiles -join ', ')
-Check (@(@('textures/blocks/stone.png', 'x/resource_pack/blocks.json', 'textures/terrain_texture.json', 'world3d/atlas/0123456789ab/atlas.png') | Where-Object { $_ -inotmatch $mojang }).Count -eq 0) 'B licence guard pattern catches pack files (self-check)'
+Check ($packFiles.Count -eq 0) 'B licence guard: no terrain_texture.json, blocks.json, flipbook/biome files, textures/blocks/*, .tga, atlas or map-colours.txt in the repository or the ZIP' ($packFiles -join ', ')
+Check (@(@('textures/blocks/stone.png', 'x/resource_pack/blocks.json', 'textures/terrain_texture.json', 'world3d/atlas/0123456789ab/atlas.png', 'app/world3d/atlas/0123456789ab/map-colours.txt', 'map-colours.txt') | Where-Object { $_ -inotmatch $mojang }).Count -eq 0) 'B licence guard pattern catches pack files and the derived map colours (self-check)'
+Check (@(@('app/src/Minimap.cs', 'docs/map-colours.md', 'tests/cs/ProbeWorld3D.cs', 'app/panel/world3d.js') | Where-Object { $_ -imatch $mojang }).Count -eq 0) 'B licence guard pattern does not catch the app''s own files (self-check)'
 
 # ------------------------------------------------------------------ C. reproducible
 Start-Sleep -Seconds 2

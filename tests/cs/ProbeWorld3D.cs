@@ -45,7 +45,7 @@ static partial class ProbeWorld3D
         if (!InsideTestWork(Work)) { Console.WriteLine("safety: " + Work); return 2; }
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
-        Tests.InsertRange(0, new Action[] { JsonTests, TgaTests, AtlasTests, ZipTests, ToolTests });
+        Tests.InsertRange(0, new Action[] { JsonTests, TgaTests, AtlasTests, MapColourTests, ZipTests, ToolTests });
         AddLaterTests();
         foreach (var t in Tests)
         {
@@ -286,6 +286,93 @@ static partial class ProbeWorld3D
         MakePack(PackDir);
     }
 
+    // ---------------------------------------------------------------- 2D map colours from the atlas (MapColours)
+    // Only the synthetic pack of MakePack (generated solid-colour pictures), never real game files.
+    static BlockState Blk(string name, params string[] states)
+    {
+        var b = new BlockState { Name = name, FullName = "minecraft:" + name, States = new SortedDictionary<string, string>(StringComparer.Ordinal) };
+        for (int i = 0; i + 1 < states.Length; i += 2) b.States[states[i]] = states[i + 1];
+        return b;
+    }
+
+    static void MapColourTests()
+    {
+        // Slot averages: opaque pixels only (alpha >= 128), rounded; a slot without one -> 0.
+        var img = new Img { W = 32, H = 16, P = new uint[32 * 16] };
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+            {
+                img.P[y * 32 + x] = 0x7FFFFFFFu;                                                    // slot 0: alpha 127 everywhere
+                img.P[y * 32 + 16 + x] = x < 8 ? 0xFF102030u : (y < 8 ? 0x80305070u : 0x00FFFFFFu);  // slot 1: half opaque, a quarter alpha 128, a quarter clear
+            }
+        var sc = MapColours.SlotColours(img, 2);
+        Check(sc[0] == 0 && sc[1] == 0xFF000000u + ((uint)((0x10 * 128 + 0x30 * 64 + 96) / 192) << 16) + ((uint)((0x20 * 128 + 0x50 * 64 + 96) / 192) << 8) + (uint)((0x30 * 128 + 0x70 * 64 + 96) / 192),
+            "map colours: slot average over the pixels with alpha >= 128; none -> 0 (" + sc[1].ToString("X8") + ")");
+
+        MakePack(PackDir);
+        var outDir = Path.Combine(Work, "world3d-colours");
+        var r = AtlasBuilder.Build(PackDir, outDir, null);
+        var file = Path.Combine(r.Dir, MapColours.FileName);
+        Check(!File.Exists(file), "map colours: not part of the atlas itself");
+        var p = MapColours.Palette(r.Dir, r.Key);
+        Check(p.Key == "atlas-" + r.Key + "-v1" && p.ColourOf != null && File.Exists(file), "map colours: palette key from the atlas key; " + MapColours.FileName + " written next to the atlas");
+        Func<BlockState, uint> of = p.ColourOf;
+        Check(of(Blk("stone")) == Stone, "map colours: stone = its solid texture");
+        Check(of(Blk("grass")) == GrassTint && of(Blk("grass_block")) == GrassTint, "map colours: grass top (and grass_block, alias as in the 3D view) carries the grass colormap tint");
+        Check(of(Blk("leaves")) == (0xFF000000u | TintRules.FoliageDefault) && of(Blk("leaves", "old_leaf_type", "spruce")) == 0xFFE5ADC2u,
+            "map colours: leaves tinted with the foliage colour; the state picks the texture variant like the 3D view");
+        Check(p.Water == 0xFF44AFF5u && of(Blk("water")) == 0xFF44AFF5u, "map colours: water = grey water texture tinted with the 3D view's water colour");
+        Check(of(Blk("glass")) == 0xFFC0DBE0u && of(Blk("ice")) == 0xFF91B7FDu, "map colours: cutout and translucent textures -> average of their opaque pixels");
+        Check(of(Blk("log")) == Stone && of(Blk("log", "pillar_axis", "x")) == 0xFF808040u, "map colours: top face like the 3D view (a log on its side shows its bark on top)");
+        Check(of(Blk("diamond_block")) == 0 && of(Blk("nothing")) == 0, "map colours: blocks without an atlas entry or texture -> 0");
+        uint c;
+        bool known;
+        MinimapColors.Palette = p;
+        try
+        {
+            Check(MinimapColors.Classify(Blk("stone"), out c, out known) == MinimapColors.KindOpaque && c == Stone, "map colours in the map: stone from the atlas");
+            Check(MinimapColors.Classify(Blk("diamond_block"), out c, out known) == MinimapColors.KindOpaque && c == 0xFF62EDE4u, "map colours in the map: a block missing in the atlas keeps the built-in colour");
+            Check(MinimapColors.Classify(Blk("tallgrass"), out c, out known) == MinimapColors.KindTransparent, "map colours in the map: plants stay transparent");
+            // The 3D view's flat colours never ask the palette (no recursion through the resolver).
+            var m = new BlockResolver(null).Resolve(Blk("stone"));
+            Check(m.Colour == 0xFF7D7D7Du, "map colours: the 3D view's flat colour stays the built-in one");
+        }
+        finally { MinimapColors.Palette = null; }
+
+        // Cache: read back when it belongs to the atlas (a changed entry shows), recomputed when key, count or an entry is wrong.
+        var stoneSlot = AtlasInfo.Load(r.Dir).Keys["stone_key"][0];
+        var d = MinimapWorker.ReadKeyValues(file);
+        var list = d["colours"].Split(',');
+        Check(d["key"] == p.Key && list.Length == r.Count && list[stoneSlot] == "808080", "map colours: cache file holds the key, the slot count and one colour per slot");
+        Action<string, string, string> write = (key, count, colours) =>
+        {
+            var o = new Dictionary<string, string> { { "key", key }, { "count", count }, { "colours", colours } };
+            MinimapWorker.WriteKeyValues(file, o);
+        };
+        list[stoneSlot] = "123456";
+        write(p.Key, d["count"], string.Join(",", list));
+        Check(MapColours.Palette(r.Dir, r.Key).ColourOf(Blk("stone")) == 0xFF123456u, "map colours: a cache file of this atlas is used (not recomputed)");
+        write("atlas-" + r.Key + "-v0", d["count"], string.Join(",", list));
+        Check(MapColours.Palette(r.Dir, r.Key).ColourOf(Blk("stone")) == Stone && MinimapWorker.ReadKeyValues(file)["key"] == p.Key, "map colours: cache of another version -> recomputed and rewritten");
+        write(p.Key, (r.Count + 1).ToString(), string.Join(",", list) + ",-");
+        Check(MapColours.Palette(r.Dir, r.Key).ColourOf(Blk("stone")) == Stone, "map colours: cache with another slot count -> recomputed");
+        list[0] = "zz";
+        write(p.Key, d["count"], string.Join(",", list));
+        Check(MapColours.Palette(r.Dir, r.Key).ColourOf(Blk("stone")) == Stone && MinimapWorker.ReadKeyValues(file)["colours"].Split(',')[stoneSlot] == "808080",
+            "map colours: damaged cache entry -> recomputed");
+
+        // No usable atlas: a palette with the key but no colours (the map keeps the built-in table and is not redrawn again and again).
+        var none = MapColours.Palette(Path.Combine(Work, "no-atlas"), "0123456789ab");
+        Check(none.Key == "atlas-0123456789ab-v1" && none.ColourOf == null && none.Water == 0, "map colours: atlas folder missing -> key only, built-in colours");
+        var other = MapColours.Palette(r.Dir, "0123456789ab");
+        Check(other.ColourOf == null, "map colours: atlas of another key -> not used");
+        File.WriteAllBytes(Path.Combine(r.Dir, "atlas.png"), new byte[] { 1, 2, 3 });
+        File.Delete(file);
+        var broken = MapColours.Palette(r.Dir, r.Key);
+        Check(broken.Key == p.Key && broken.ColourOf == null && !File.Exists(file), "map colours: unreadable atlas.png -> key only, nothing cached");
+
+    }
+
     static byte[] Zip(params KeyValuePair<string, byte[]>[] entries)
     {
         var ms = new MemoryStream();
@@ -336,6 +423,7 @@ static partial class ProbeWorld3D
         var run = MinimapWorker.ReadKeyValues(Path.Combine(outDir, "atlas-run.txt"));
         Check(run["result"] == "ok" && run["pack"] == PackDir && run["key"].Length == 12 && int.Parse(run["count"]) > 5 && run["reused"] == "0" && run.ContainsKey("ms"),
             "--world3d-atlas: atlas-run.txt result ok, pack, key, count");
+        Check(File.Exists(Path.Combine(Path.Combine(Path.Combine(outDir, "atlas"), run["key"]), MapColours.FileName)), "--world3d-atlas: the 2D map colours (" + MapColours.FileName + ") prepared next to the atlas");
         Check(World3DTool.Run(new[] { "--world3d-atlas", "--pack", Path.Combine(Work, "nope"), "--out", outDir }, o) == 1, "--world3d-atlas missing pack: exit 1");
         run = MinimapWorker.ReadKeyValues(Path.Combine(outDir, "atlas-run.txt"));
         Check(run["result"] == "error" && run["error"].StartsWith("not found"), "--world3d-atlas missing pack: result error with the reason");

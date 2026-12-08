@@ -1068,7 +1068,7 @@ namespace ServerPanel
             if (args.Length > 0 && args[0] == "--minimap-worker")
             {
                 MinecraftServerPanel.Minimap.NativeMethods.UseParentConsole();
-                return MinecraftServerPanel.Minimap.MinimapWorker.Run(args, Console.Out);
+                return MinecraftServerPanel.Minimap.MinimapWorker.Run(args, Console.Out, MinimapPalette);
             }
             // Cloud backup uploads (app\src\Cloud.cs): a background process without a window or a port.
             if (args.Length > 0 && args[0] == "--cloud-worker")
@@ -1211,6 +1211,36 @@ namespace ServerPanel
 
         static string MinimapWorldDir(string world) { return Path.Combine(MinimapDir, MinimapWorldKey(world)); }
 
+        // Colours of the map: from the 3D view's texture atlas of the chosen pack when there is one (World3D.cs MapColours: the same
+        // textures and biome tint as the 3D view), else the built-in table. Called by the worker process just before it draws; a
+        // settings file that cannot be read fails the run (it is not taken as "no pack", which would redraw the map twice).
+        static MinecraftServerPanel.Minimap.MapPalette MinimapPalette()
+        {
+            var key = World3DAtlasKey((string)ReadManagementSettingsForUpdate()["World3DPackPath"], World3DAtlasRun());
+            if (key == null) return null;
+            return MinecraftServerPanel.World3D.MapColours.Palette(Path.Combine(Path.Combine(World3DDir, "atlas"), key), key);
+        }
+
+        // Key of the colours the map should have now (same rule as MinimapPalette, without reading the atlas).
+        static string MinimapColoursKey()
+        {
+            var key = World3DAtlasKey((string)ReadManagementSettings()["World3DPackPath"], World3DAtlasRun());
+            return key == null ? MinecraftServerPanel.Minimap.MapPalette.BuiltinKey : MinecraftServerPanel.World3D.MapColours.KeyOf(key);
+        }
+
+        // Does the world's map still need runs for new colours: regions left on recolour.txt, or tiles drawn with other colours than
+        // the current ones (cache.txt "colours"; none = built in)? A map that was never drawn does not count (its first run draws it).
+        static bool MinimapRecolourDue(string world)
+        {
+            var dir = MinimapWorldDir(world);
+            if (File.Exists(Path.Combine(dir, "recolour.txt"))) return true;
+            var cache = MinecraftServerPanel.Minimap.MinimapWorker.ReadKeyValues(Path.Combine(dir, "cache.txt"));
+            if (!cache.ContainsKey("format")) return false;
+            string colours;
+            if (!cache.TryGetValue("colours", out colours)) colours = MinecraftServerPanel.Minimap.MapPalette.BuiltinKey;
+            return colours != MinimapColoursKey();
+        }
+
         // The world the map shows: the selected world (level-name), if it is a plain folder name.
         static string MinimapWorld()
         {
@@ -1288,7 +1318,7 @@ namespace ServerPanel
                 if (IsMaintenanceRunning() || IsUpdateRunning()) return "busy";
                 if (world == null || !Directory.Exists(Path.Combine(Path.Combine(WorldsDir, world), "db"))) return "no world";
                 var stamp = MinimapDbStamp(world);
-                if (!minimapRunNow && minimapLastStart.HasValue && !minimapPlayersSeen && world == minimapStampWorld && stamp == minimapDbStamp) return "idle";
+                if (!minimapRunNow && minimapLastStart.HasValue && !minimapPlayersSeen && world == minimapStampWorld && stamp == minimapDbStamp && !MinimapRecolourDue(world)) return "idle";
                 if (IsHostRunning())
                 {
                     var d = ReadStatus();

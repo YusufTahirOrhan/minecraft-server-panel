@@ -42,7 +42,7 @@ static class ProbeMinimap
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
         var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests,
-            DecoderTests, RenderTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke };
+            DecoderTests, RenderTests, PaletteTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke };
         foreach (var t in tests)
         {
             try { t(); }
@@ -688,6 +688,83 @@ static class ProbeMinimap
         Check(rs.SpooledChunks == 21 && same && !Directory.Exists(Path.Combine(outSpool, "spool")), "forced spool: " + a1.Count + " identical PNGs, spool folder removed");
     }
 
+    // Map colours from a palette (MapPalette; World3D.cs MapColours makes one from the 3D view's atlas, here it is hand-made): only
+    // the colours of opaque blocks and water that the palette knows change, the kinds stay; a new palette key redraws the existing
+    // regions a few per run (recolour.txt), and the map without a palette goes back to the built-in colours the same way.
+    static BlockState Block(string name) { return new BlockState { Name = name, FullName = "minecraft:" + name, States = new SortedDictionary<string, string>(StringComparer.Ordinal) }; }
+
+    static void PaletteTests()
+    {
+        var pal = new MapPalette { Key = "test-1", Water = 0xFF0000AAu };
+        pal.ColourOf = b => b.Name == "stone" ? 0xFF102030u : b.Name == "short_grass" ? 0xFF00FF00u : b.Name == "mystery_block" ? 0xFF405060u : b.Name == "gold_block" ? 0x00FFFFFFu : 0u;
+        uint c, builtinGold;
+        bool known;
+        MinimapColors.Classify(Block("gold_block"), out builtinGold, out known);
+        MinimapColors.Palette = pal;
+        try
+        {
+            Check(MinimapColors.Classify(Block("stone"), out c, out known) == MinimapColors.KindOpaque && c == 0xFF102030u && known, "palette: its colour replaces the built-in one (" + H(c) + ")");
+            Check(MinimapColors.Classify(Block("diamond_block"), out c, out known) == MinimapColors.KindOpaque && c == 0xFF62EDE4u && known, "palette: a block it does not know keeps the built-in colour");
+            Check(MinimapColors.Classify(Block("gold_block"), out c, out known) == MinimapColors.KindOpaque && c == builtinGold, "palette: a colour that is not opaque is ignored (built-in colour)");
+            Check(MinimapColors.Classify(Block("short_grass"), out c, out known) == MinimapColors.KindTransparent, "palette: a transparent block stays transparent");
+            Check(MinimapColors.Classify(Block("water"), out c, out known) == MinimapColors.KindWater && c == 0xFF0000AAu && MinimapColors.Water == 0xFF0000AAu, "palette: water colour from the palette");
+            Check(MinimapColors.Classify(Block("mystery_block"), out c, out known) == MinimapColors.KindOpaque && c == 0xFF405060u && known, "palette: a name the built-in table does not know gets the palette colour (known)");
+        }
+        finally { MinimapColors.Palette = null; }
+        Check(MinimapColors.Classify(Block("stone"), out c, out known) == MinimapColors.KindOpaque && c == 0xFF7D7D7Du && MinimapColors.Water == MinimapColors.WaterColour, "no palette: built-in colours again");
+
+        // Regions 0,0 (stone + a water-only chunk), 1,0 and 0,1 (stone).
+        var w = new World();
+        w.Sub(0, 0, 4, Layer("minecraft:stone", 0));
+        w.Sub(1, 0, 4, Layer("minecraft:water", 0));
+        w.Sub(40, 0, 4, Layer("minecraft:stone", 0));
+        w.Sub(0, 40, 4, Layer("minecraft:stone", 0));
+        var db = w.Write(Path.Combine(Work, "pal-db"), 10);
+        var outDir = Path.Combine(Work, "pal-out");
+        var recolour = Path.Combine(outDir, "recolour.txt");
+        Func<string> cacheColours = () => MinimapWorker.ReadKeyValues(Path.Combine(outDir, "cache.txt"))["colours"];
+        var r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir });
+        uint oldStone = 0xFF777777u, newStone = MinimapColors.Scale(0xFF102030u, 0.95);
+        uint oldWater = Px(Tile(outDir, 0, 0, 0), 16 + 4, 4);
+        Check(r.Colours == "builtin" && cacheColours() == "builtin" && !File.Exists(recolour) && Px(Tile(outDir, 0, 0, 0), 4, 4) == oldStone
+            && File.ReadAllText(Path.Combine(outDir, "state.json")).Contains("\"colours\": \"builtin\", \"recolourPending\": 0,"), "recolour: first render with the built-in colours (cache.txt and state.json say so)");
+
+        // The same world with a palette: one region per run, row by row (0,0 then 1,0 then 0,1); the others keep their old tiles.
+        r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir, Palette = pal, RecolourRegions = 1 });
+        uint water1 = Px(Tile(outDir, 0, 0, 0), 16 + 4, 4);
+        Check(!r.Unchanged && !r.FullRebuild && r.Filtered && r.Recoloured == 1 && r.RecolourPending == 2 && r.ChunksDecoded == 2 && cacheColours() == "test-1"
+            && File.ReadAllText(recolour) == "1 0\r\n0 1\r\n", "recolour run 1: region 0,0 redrawn (2 chunks decoded although unchanged), 2 regions left in recolour.txt");
+        Check(Px(Tile(outDir, 0, 0, 0), 4, 4) == newStone && Px(Tile(outDir, 0, 1, 0), 8 * 16 + 4, 4) == oldStone && Px(Tile(outDir, 0, 0, 1), 4, 8 * 16 + 4) == oldStone,
+            "recolour run 1: new colour in region 0,0, regions 1,0 and 0,1 still old (" + H(Px(Tile(outDir, 0, 0, 0), 4, 4)) + ")");
+        Check(water1 != oldWater && Bl(water1) > 3 * R(water1) && Bl(water1) > 3 * G(water1), "recolour run 1: water drawn with the palette's water colour (" + H(oldWater) + " -> " + H(water1) + ")");
+        Check(r.Written.Contains(Tile(outDir, 1, 0, 0)) && File.ReadAllText(Path.Combine(outDir, "state.json")).Contains("\"colours\": \"test-1\", \"recolourPending\": 2,"),
+            "recolour run 1: overview tile rewritten; state.json shows the key and the regions left");
+        r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir, Palette = pal, RecolourRegions = 1 });
+        Check(!r.Unchanged && r.Recoloured == 1 && r.RecolourPending == 1 && r.ChunksDecoded == 1 && Px(Tile(outDir, 0, 1, 0), 8 * 16 + 4, 4) == newStone
+            && Px(Tile(outDir, 0, 0, 1), 4, 8 * 16 + 4) == oldStone, "recolour run 2 (database unchanged, no fast path): region 1,0 redrawn, 0,1 left");
+        r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir, Palette = pal, RecolourRegions = 1 });
+        Check(r.Recoloured == 1 && r.RecolourPending == 0 && !File.Exists(recolour) && Px(Tile(outDir, 0, 0, 1), 4, 8 * 16 + 4) == newStone, "recolour run 3: last region redrawn, recolour.txt removed");
+        r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outDir, Palette = pal, RecolourRegions = 1 });
+        Check(r.Unchanged, "after the recolour: unchanged database and colours -> fast path again");
+
+        // A changed chunk during a recolour gets the current colours at once.
+        var w2 = w.Without(40, 0);
+        w2.Sub(40, 0, 4, Layer("minecraft:stone", 0)).Sub(41, 0, 4, Layer("minecraft:stone", 0));
+        var db2 = w2.Write(Path.Combine(Work, "pal-db2"), 20);
+        r = MinimapWorker.Render(new WorkerOptions { Source = db2, Out = outDir, FullScan = true, RecolourRegions = 2 });
+        Check(!r.Filtered && r.Recoloured == 2 && r.RecolourPending == 1 && r.Colours == "builtin" && cacheColours() == "builtin" && Px(Tile(outDir, 0, 1, 0), 9 * 16 + 4, 4) == oldStone
+            && Px(Tile(outDir, 0, 0, 0), 4, 4) == oldStone && Px(Tile(outDir, 0, 0, 1), 4, 8 * 16 + 4) == newStone,
+            "palette removed (full scan, 2 regions per run): back to built-in colours for 0,0 and 1,0 (new chunk 41,0 too), 0,1 left");
+        r = MinimapWorker.Render(new WorkerOptions { Source = db2, Out = outDir });
+        Check(r.Recoloured == 1 && r.RecolourPending == 0 && Px(Tile(outDir, 0, 0, 1), 4, 8 * 16 + 4) == oldStone && !File.Exists(recolour), "palette removed: the last region back to built-in colours");
+
+        // A full rebuild (e.g. a restored world) draws everything with the new colours: nothing left to recolour.
+        var db3 = w.Write(Path.Combine(Work, "pal-db3"), 5);
+        r = MinimapWorker.Render(new WorkerOptions { Source = db3, Out = outDir, Palette = pal, RecolourRegions = 1 });
+        Check(r.FullRebuild && r.RecolourPending == 0 && !File.Exists(recolour) && Px(Tile(outDir, 0, 0, 1), 4, 8 * 16 + 4) == newStone && Px(Tile(outDir, 0, 1, 0), 8 * 16 + 4, 4) == newStone,
+            "full rebuild with a new palette: every region in the new colours, nothing left");
+    }
+
     static void WorkerCommandTests()
     {
         var w = new World();
@@ -998,6 +1075,19 @@ static class ProbeMinimap
         Check(inst.OutDir.EndsWith(@"\app\minimap\" + PanelWorker.WorldKey("Alpha")), "output in app\\minimap\\<world key>");
         PanelWorker.Run(inst.Worker(), new StringWriter());
         Check(inst.Run()["result"] == "unchanged", "second run: unchanged");
+        // Map colours: the palette is asked once, just before drawing; its key redraws the map (run.txt shows the key and what is left).
+        var po = inst.Worker();
+        int asked = 0;
+        po.Palette = () => { asked++; return new MapPalette { Key = "test-pw", ColourOf = b => 0 }; };
+        PanelWorker.Run(po, new StringWriter());
+        run = inst.Run();
+        Check(asked == 1 && run["result"] == "rendered" && run["colours"] == "test-pw" && run["recolourPending"] == "0", "palette asked once; a new colours key -> redrawn although the world is unchanged");
+        po.Palette = () => { throw new IOException("settings unreadable"); };
+        PanelWorker.Run(po, new StringWriter());
+        run = inst.Run();
+        Check(run["result"] == "error" && run["error"].Contains("settings unreadable") && File.Exists(Tile(inst.OutDir, 0, 0, 0)), "palette that cannot be made -> run error, tiles kept");
+        PanelWorker.Run(inst.Worker(), new StringWriter());
+        Check(inst.Run()["colours"] == "builtin", "without a palette: back to the built-in colours");
 
         inst.Settings(false);
         PanelWorker.Run(inst.Worker(), new StringWriter());

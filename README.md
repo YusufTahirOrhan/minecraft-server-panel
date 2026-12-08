@@ -390,6 +390,12 @@ Zoomed in close, the map turns 3D (see **3D view** below).
 - A refresh is skipped while nobody has played and the world files are unchanged. Only the parts of the world
   written since the last refresh are read, and on a world that takes long to draw the interval is stretched to five
   times the last drawing time.
+- **Colours:** the map has its own colour table. Once a texture pack is set for the 3D view (see below), the map
+  takes its block colours from that pack instead, so that it matches the 3D view: each block gets the average colour
+  of its top texture, with the same grass, leaf and water tint. Blocks the pack does not have keep the map's own
+  colours. When the colours change (a pack is set, changed or removed), the map already drawn is redrawn in the
+  background a few areas per refresh; until then the old pictures stay on screen. The colours are kept next to the
+  texture atlas in app\world3d, never in a release, a backup or anything the panel sends elsewhere.
 - The map only reads the world; it never changes it.
 
 ### 3D view (optional)

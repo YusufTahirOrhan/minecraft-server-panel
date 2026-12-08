@@ -1354,14 +1354,32 @@ namespace MinecraftServerPanel.Minimap
     }
 
     // ------------------------------------------------------------------------------------------------ colours
+    // Colours of the map taken from somewhere else than the built-in table: the 3D view's texture atlas of the user's own pack
+    // (World3D.cs MapColours builds one; this file does not depend on it). Key: part of the tile cache (cache.txt "colours"); when it
+    // changes, the existing tiles are redrawn once, a few regions per run (WorkerOptions.RecolourRegions).
+    sealed class MapPalette
+    {
+        internal const string BuiltinKey = "builtin";   // the built-in table (no palette)
+        public string Key = BuiltinKey;
+        public Func<BlockState, uint> ColourOf;         // ARGB of the block seen from above; 0 = not known (the built-in colour is used)
+        public uint Water;                              // ARGB of water; 0 = built-in
+    }
+
     // Map colours of common blocks (top view), modern names and legacy name|state forms. Unknown blocks get a stable colour from a
     // hash of their name (counted). Kinds: transparent (scan goes on below), water (blended with the floor), opaque.
+    // A palette (MapPalette, set by MinimapWorker.Render for the run) replaces the colour of the opaque blocks and of water that it
+    // knows; the kinds always come from this table.
     static class MinimapColors
     {
         internal const int KindTransparent = 0, KindOpaque = 1, KindWater = 2;
         internal const uint LegacyGrey = 0xFF8A8A8A;     // pre-palette subchunks (not decoded)
         internal const uint RuntimeColour = 0xFF8E6E8E;  // runtime-id palettes (not decoded)
         internal const uint WaterColour = 0xFF3F76E4;
+
+        [ThreadStatic] internal static MapPalette Palette;
+
+        // Water colour of the current palette (else the built-in one).
+        internal static uint Water { get { var p = Palette; return p != null && p.Water != 0 ? p.Water : WaterColour; } }
 
         static readonly Dictionary<string, uint> colours = new Dictionary<string, uint>(StringComparer.Ordinal);
         static readonly HashSet<string> transparent = new HashSet<string>(StringComparer.Ordinal);
@@ -1471,8 +1489,20 @@ namespace MinecraftServerPanel.Minimap
 
         internal static int Count { get { return colours.Count; } }
 
-        // Kind and colour of a palette entry; known = false when the colour came from the name hash.
+        // Kind and colour of a palette entry with the current palette (if any); known = false when the colour came from the name hash.
         internal static int Classify(BlockState b, out uint colour, out bool known)
+        {
+            int kind = Builtin(b, out colour, out known);
+            var p = Palette;
+            if (p == null || kind == KindTransparent) return kind;
+            if (kind == KindWater) { colour = Water; return kind; }
+            uint c = p.ColourOf != null ? p.ColourOf(b) : 0;
+            if ((c >> 24) == 0xFF) { colour = c; known = true; }
+            return kind;
+        }
+
+        // Kind and colour of a palette entry from the built-in table only (the 3D view's flat colours use this too).
+        internal static int Builtin(BlockState b, out uint colour, out bool known)
         {
             known = true;
             colour = 0;
@@ -1653,11 +1683,11 @@ namespace MinecraftServerPanel.Minimap
                             {
                                 if (kind == MinimapColors.KindOpaque)
                                 {
-                                    Finish(r, c, waterTop[c], MinimapColors.Lerp(MinimapColors.WaterColour, MinimapColors.Scale(colour, 0.6), 1 - (waterTop[c] - h) / WaterClearDepth));
+                                    Finish(r, c, waterTop[c], MinimapColors.Lerp(MinimapColors.Water, MinimapColors.Scale(colour, 0.6), 1 - (waterTop[c] - h) / WaterClearDepth));
                                     resolved[c] = true; left--;
                                     break;
                                 }
-                                if (waterTop[c] - h >= MaxWaterScan) { Finish(r, c, waterTop[c], MinimapColors.WaterColour); resolved[c] = true; left--; break; }
+                                if (waterTop[c] - h >= MaxWaterScan) { Finish(r, c, waterTop[c], MinimapColors.Water); resolved[c] = true; left--; break; }
                                 continue;
                             }
                             if (kind == MinimapColors.KindTransparent) continue;
@@ -1671,7 +1701,7 @@ namespace MinecraftServerPanel.Minimap
             }
             // Water without a floor in reach (or above missing subchunks down to the bottom): plain water.
             for (int c = 0; c < 256; c++)
-                if (!resolved[c] && inWater[c]) Finish(r, c, waterTop[c], MinimapColors.WaterColour);
+                if (!resolved[c] && inWater[c]) Finish(r, c, waterTop[c], MinimapColors.Water);
             return r;
         }
 
@@ -1680,7 +1710,7 @@ namespace MinecraftServerPanel.Minimap
             for (int c = 0; c < 256; c++)
                 if (!resolved[c] && inWater[c] && waterDepth[c] >= MaxWaterScan)
                 {
-                    Finish(r, c, waterTop[c], MinimapColors.WaterColour);
+                    Finish(r, c, waterTop[c], MinimapColors.Water);
                     resolved[c] = true;
                     left--;
                 }
@@ -2085,6 +2115,8 @@ namespace MinecraftServerPanel.Minimap
         public bool FullScan;          // read every chunk (no dirty-block filter); tests compare both ways
         public string Mode = "directory";   // how the source was made (hold, stopped, locked-fallback; directory = manual); kept in state.json
         public TextWriter Log;
+        public MapPalette Palette;     // colours from the 3D view's atlas; null = the built-in table
+        public int RecolourRegions = 16;   // after a colour change: existing regions redrawn per run (the others in later runs)
     }
 
     class WorkerResult
@@ -2092,6 +2124,8 @@ namespace MinecraftServerPanel.Minimap
         public bool Unchanged, FullRebuild, Filtered;
         public long DirtyChunks, NewTables, GoneTables, ChunksChecked, BlocksRead, BlocksSkipped;
         public long Chunks, ChunksDecoded, ChunksDeleted, RegionsWritten, RegionsDeleted, RegionsReshaded, OverviewsWritten, OverviewsDeleted, SpooledChunks;
+        public long Recoloured, RecolourPending;   // regions redrawn for new map colours in this run / still to do
+        public string Colours;                    // key of the map colours (MapPalette.Key)
         public long Milliseconds;
         public int Generation;
         public string Mode;
@@ -2221,7 +2255,42 @@ namespace MinecraftServerPanel.Minimap
             return ChunkKey.TryParse(key, out c) && c.Dimension == Dimension && c.Tag == ChunkKey.TagSubChunkPrefix;
         }
 
+        // recolour.txt: regions ("x z" per line) still drawn with the previous map colours.
+        static List<long> ReadRegionList(string path)
+        {
+            var l = new List<long>();
+            if (!File.Exists(path)) return l;
+            foreach (var line in File.ReadAllLines(path))
+            {
+                var p = line.Split(' ');
+                int x, z;
+                if (p.Length == 2 && int.TryParse(p[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out x)
+                    && int.TryParse(p[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out z)) l.Add(RegionKey.Of(x, z));
+            }
+            return l;
+        }
+
+        static void WriteRegionList(string path, IEnumerable<long> regions)
+        {
+            var sb = new StringBuilder();
+            foreach (var k in regions) sb.Append(RegionKey.X(k).ToString(CultureInfo.InvariantCulture)).Append(' ').Append(RegionKey.Z(k).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            if (sb.Length == 0) { if (File.Exists(path)) File.Delete(path); }
+            else TileFiles.WriteAtomic(path, Encoding.ASCII.GetBytes(sb.ToString()));
+        }
+
         internal static WorkerResult Render(WorkerOptions o)
+        {
+            var previous = MinimapColors.Palette;
+            MinimapColors.Palette = o.Palette;
+            try { return RenderWithPalette(o); }
+            finally { MinimapColors.Palette = previous; }
+        }
+
+        // Map colours (o.Palette): their key is kept in cache.txt ("colours"; none = built in). When it differs from the last run, every
+        // existing region is put on recolour.txt; each run then decodes all chunks of the first RecolourRegions regions of that list
+        // again (row by row) and redraws them, until the list is empty. The old tiles stay visible until they are replaced; nothing is
+        // drawn at once and the duty cycle (Throttle) applies as usual. The panel keeps starting runs while the list is not empty.
+        static WorkerResult RenderWithPalette(WorkerOptions o)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var result = new WorkerResult();
@@ -2239,7 +2308,12 @@ namespace MinecraftServerPanel.Minimap
             int generation = cache.TryGetValue("generation", out s) ? int.Parse(s, CultureInfo.InvariantCulture) : 0;
             bool formatOk = cache.TryGetValue("format", out s) && s == CacheFormat.ToString(CultureInfo.InvariantCulture);
             ulong lastMax = cache.TryGetValue("maxFile", out s) ? ulong.Parse(s, CultureInfo.InvariantCulture) : 0;
-            if (!o.Force && formatOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(TileDir(outDir, 0)))
+            var colours = o.Palette != null && !string.IsNullOrEmpty(o.Palette.Key) ? o.Palette.Key : MapPalette.BuiltinKey;
+            var oldColours = cache.TryGetValue("colours", out s) ? s : MapPalette.BuiltinKey;
+            var recolourPath = Path.Combine(outDir, "recolour.txt");
+            bool recolour = colours != oldColours || File.Exists(recolourPath);
+            result.Colours = colours;
+            if (!o.Force && !recolour && formatOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(TileDir(outDir, 0)))
             {
                 result.Unchanged = true;
                 result.Generation = generation;
@@ -2266,6 +2340,23 @@ namespace MinecraftServerPanel.Minimap
                 result.Generation = generation;
                 var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : ReadVersions(Path.Combine(outDir, "tiles.txt"));
                 var oldIndex = result.FullRebuild ? null : ReadChunkIndex(indexPath);
+                var tile0 = TileDir(outDir, 0);
+                var existing = new HashSet<long>();
+                if (Directory.Exists(tile0))
+                    foreach (var f in Directory.GetFiles(tile0, "*.dat"))
+                    {
+                        int rx, rz;
+                        if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
+                    }
+
+                // New map colours: the regions still drawn with the old ones, and those redrawn in this run (forced: every chunk decoded).
+                var stale = new SortedSet<long>(Comparer<long>.Create(RegionKey.CompareRowMajor));
+                if (!result.FullRebuild)
+                {
+                    if (colours != oldColours) stale.UnionWith(existing);
+                    else foreach (var k in ReadRegionList(recolourPath)) if (existing.Contains(k)) stale.Add(k);
+                }
+                var forced = new HashSet<long>(stale.Take(Math.Max(1, o.RecolourRegions)));
 
                 // Dirty-block filter: only chunks written since the last run are read. They are the keys of the logs, the keys of the
                 // tables that are new since then, and the cached chunks inside the key range of tables that are gone (a compaction may
@@ -2290,6 +2381,13 @@ namespace MinecraftServerPanel.Minimap
                         result.GoneTables++;
                         for (int i = KeyFilter.LowerBound(oldIndex, kv.Value.Low); i < oldIndex.Length && oldIndex[i] <= kv.Value.High; i++) dirtySet.Add(oldIndex[i]);
                     }
+                    if (forced.Count > 0)
+                        foreach (var p in oldIndex)
+                        {
+                            int x, z;
+                            KeyFilter.Chunk(p, out x, out z);
+                            if (forced.Contains(RegionKey.Of(x >> 5, z >> 5))) dirtySet.Add(p);
+                        }
                     filter = new KeyFilter(dirtySet);
                     result.Filtered = true;
                     result.DirtyChunks = filter.Count;
@@ -2300,14 +2398,6 @@ namespace MinecraftServerPanel.Minimap
                 var seenChunks = new HashSet<ulong>();
                 var pending = new Dictionary<long, List<ChunkResult>>();
                 long pendingBytes = 0;
-                var tile0 = TileDir(outDir, 0);
-                var existing = new HashSet<long>();
-                if (Directory.Exists(tile0))
-                    foreach (var f in Directory.GetFiles(tile0, "*.dat"))
-                    {
-                        int rx, rz;
-                        if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
-                    }
 
                 int gx = 0, gz = 0;
                 bool inGroup = false;
@@ -2330,7 +2420,7 @@ namespace MinecraftServerPanel.Minimap
                         if (hr == null) hr = new RegionData();
                         hashes[key] = hr;
                     }
-                    if (hr.IsPresent(ci) && hr.Hash[ci] == hash) return;
+                    if (hr.IsPresent(ci) && hr.Hash[ci] == hash && !forced.Contains(key)) return;
                     Throttle.Tick();
                     var cr = ColumnScanner.Scan(gx, gz, group, stats);
                     cr.Hash = hash;
@@ -2493,6 +2583,11 @@ namespace MinecraftServerPanel.Minimap
                     changedTiles = parents;
                 }
 
+                result.Recoloured = forced.Count;
+                stale.ExceptWith(forced);
+                stale.RemoveWhere(k => !existing.Contains(k));
+                result.RecolourPending = stale.Count;
+                WriteRegionList(recolourPath, stale);
                 WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
                 WriteChunkIndex(indexPath, index);
                 cache["tables"] = TableList(db);
@@ -2503,6 +2598,7 @@ namespace MinecraftServerPanel.Minimap
                 WriteState(Path.Combine(outDir, "state.json"), result, versions);
             }
             cache["format"] = CacheFormat.ToString(CultureInfo.InvariantCulture);
+            cache["colours"] = colours;
             cache["generation"] = generation.ToString(CultureInfo.InvariantCulture);
             cache["maxFile"] = maxFile.ToString(CultureInfo.InvariantCulture);
             cache["signature"] = signature;
@@ -2591,6 +2687,7 @@ namespace MinecraftServerPanel.Minimap
             sb.Append("  \"generation\": ").Append(r.Generation).Append(",\r\n");
             sb.Append("  \"time\": ").Append(Json(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))).Append(",\r\n");
             sb.Append("  \"mode\": ").Append(Json(r.Mode ?? "directory")).Append(",\r\n");
+            sb.Append("  \"colours\": ").Append(Json(r.Colours ?? MapPalette.BuiltinKey)).Append(", \"recolourPending\": ").Append(r.RecolourPending).Append(",\r\n");
             sb.Append("  \"bounds\": ").Append(any ? "{ \"minRx\": " + minX + ", \"maxRx\": " + maxX + ", \"minRz\": " + minZ + ", \"maxRz\": " + maxZ + " }" : "null").Append(",\r\n");
             sb.Append("  \"tiles\": ").Append(versions.Count).Append(",\r\n");
             sb.Append("  \"lastRun\": { \"ms\": ").Append(r.Milliseconds).Append(", \"fullRebuild\": ").Append(r.FullRebuild ? "true" : "false")
@@ -2617,7 +2714,10 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // ServerPanel.exe --minimap-worker --source <db dir> --out <dir> [--force]: renders a database folder into tiles (manual mode).
-        internal static int Run(string[] args, TextWriter o)
+        internal static int Run(string[] args, TextWriter o) { return Run(args, o, null); }
+
+        // palette: map colours for the panel mode (--app); the manual mode always uses the built-in table.
+        internal static int Run(string[] args, TextWriter o, Func<MapPalette> palette)
         {
             string source = null, outDir = null, app = null, world = null;
             bool force = false, fullScan = false;
@@ -2638,7 +2738,7 @@ namespace MinecraftServerPanel.Minimap
                 { o.WriteLine("usage: ServerPanel.exe --minimap-worker --app <app folder> --world <world folder name> [--force]"); return 2; }
                 app = Path.GetFullPath(app).TrimEnd('\\');
                 if (!Directory.Exists(app)) { o.WriteLine("not found: " + app); return 2; }
-                try { return PanelWorker.Run(new PanelWorkerOptions { AppDir = app, World = world, Force = force }, o); }
+                try { return PanelWorker.Run(new PanelWorkerOptions { AppDir = app, World = world, Force = force, Palette = palette }, o); }
                 catch (Exception e) { o.WriteLine("ERROR " + e.GetType().Name + ": " + e.Message); return 1; }
             }
             if (source == null || outDir == null) { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db --out <folder> [--force] [--full-scan]"); return 2; }
@@ -3031,6 +3131,7 @@ namespace MinecraftServerPanel.Minimap
         public bool Background = true;     // background process mode + lowest thread priority + duty cycle
         public Action BeforeRecheck;
         public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
+        public Func<MapPalette> Palette;   // map colours (ServerPanel.cs: from the 3D view's atlas); asked just before drawing; null = built in
     }
 
     // ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--force]: one refresh started by the panel
@@ -3150,11 +3251,14 @@ namespace MinecraftServerPanel.Minimap
             WorkerResult r;
             try
             {
-                r = MinimapWorker.Render(new WorkerOptions { Source = SnapshotManager.SnapshotDir(outDir), Out = outDir, Force = o.Force, Mode = mode, Log = log });
+                r = MinimapWorker.Render(new WorkerOptions { Source = SnapshotManager.SnapshotDir(outDir), Out = outDir, Force = o.Force, Mode = mode, Log = log,
+                    Palette = o.Palette != null ? o.Palette() : null });
             }
             catch (Exception e) { return finish("error", e.GetType().Name + ": " + e.Message); }
             run["generation"] = r.Generation.ToString(CultureInfo.InvariantCulture);
             run["renderMs"] = r.Milliseconds.ToString(CultureInfo.InvariantCulture);
+            run["colours"] = r.Colours ?? MapPalette.BuiltinKey;
+            run["recolourPending"] = r.RecolourPending.ToString(CultureInfo.InvariantCulture);
             return finish(r.Unchanged ? "unchanged" : "rendered", null);
         }
     }
