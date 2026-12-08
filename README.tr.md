@@ -277,7 +277,8 @@ Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](http
    olan bir `config.yml` hiç değiştirilmez).
 2. Sunucuyu başlatın. Telefonda: *Oyna > Sunucular > Sunucu Ekle*, adres: **bu bilgisayarın IP adresi** (panelde
    görünür), bağlantı noktası **19132**. Telefon aynı ağda olmalıdır. Bedrock oyuncuları Xbox hesaplarıyla girer;
-   Java hesabı gerekmez.
+   Java hesabı gerekmez. Java sunucusu, Bedrock sunucusu gibi **LAN Oyunları** listesinde görünmez: her oyuncu
+   sunucuyu bir kez bu şekilde ekler, sonra Sunucular sekmesinden girer.
 3. Windows güvenlik duvarı: **Kuralları ekle** (panel bildirimi) ve kurulum, Java sunucusunun `java.exe` dosyası
    için aynı tek izinde iki kural daha ekler: UDP ve TCP 19132 yalnızca özel ağlarda ve yalnızca yerel ağdan
    (Geyser bağlantı noktasını ikisiyle de kullanır). Java sunucusunun engelleme kuralı ortak ve etki alanı ağlarını

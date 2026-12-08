@@ -289,7 +289,8 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
    existing `config.yml` is never overwritten).
 2. Start the server. On the phone: *Play > Servers > Add Server*, address: **this computer's IP address** (shown in
    the panel), port **19132**. The phone must be on the same network. Bedrock players sign in with their Xbox
-   account; no Java account is needed.
+   account; no Java account is needed. Unlike the Bedrock server, the Java server does not appear under **LAN
+   Games**: each player adds it once this way and then joins from the Servers tab.
 3. Windows firewall: **Add the rules** (the panel notice) and setup add two more rules for the Java server's
    `java.exe` in the same single prompt: UDP and TCP 19132 allowed only on private networks and only from the local
    network (Geyser uses the port over both). The Java server's block rule keeps public and domain networks closed.
