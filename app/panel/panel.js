@@ -98,6 +98,9 @@
       'status.toStart': 'açmak için Başlat düğmesine basın',
       'status.noNetwork': 'Ağ bağlantısı yok',
       'status.port': 'bağlantı noktası {port}',
+      'status.addressJava': 'Bağlanma adresi',
+      'status.portJava': 'bilgisayarlar (Java): bağlantı noktası {port}',
+      'status.portGeyser': 'telefon ve tabletler (Geyser): bağlantı noktası {port}',
       'status.lanName': ' · LAN listesinde "{name}"',
       'status.otherAddress': 'Bilgisayarın birden fazla ağ adresi var; telefonların bağlı olduğu Wi-Fi ağındaki adresi kullanın. Diğerleri: {ips}',
       'status.onNextStart': 'sonraki açılışta: {name}',
@@ -709,8 +712,8 @@
       'geyser.turnOffQuestion': 'Bedrock oyuncuları kapatılsın mı?',
       'geyser.turnOffText': 'Geyser ve Floodgate java\\plugins-disabled klasörüne taşınır (silinmez); yeniden açınca oradan geri alınır.',
       'geyser.turnOff': 'Kapat',
-      'geyser.join': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Cihaz bu bilgisayarla aynı ağda olmalı.',
-      'geyser.joinNoNetwork': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}.',
+      'geyser.join': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez. Cihaz bu bilgisayarla aynı ağda olmalı ve oyunun sürümünü Geyser desteklemeli (çok yeni bir sürüm Geyser güncellenene kadar giremeyebilir).',
+      'geyser.joinNoNetwork': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez.',
       'javaSetup.eulaRequired': "Kurmak için önce Minecraft EULA'yı kabul edin.",
       'javaSetup.stopFirst': 'Kurmak için önce sunucuyu kapatın.',
       'javaSetup.failed': 'Kurulum tamamlanamadı: {message}',
@@ -846,6 +849,9 @@
       'status.toStart': 'press Start to launch it',
       'status.noNetwork': 'No network connection',
       'status.port': 'port {port}',
+      'status.addressJava': 'Address to join',
+      'status.portJava': 'computers (Java): port {port}',
+      'status.portGeyser': 'phones and tablets (Geyser): port {port}',
       'status.lanName': ' · "{name}" in the LAN list',
       'status.otherAddress': 'This computer has more than one network address; use the one on the Wi-Fi network the phones are connected to. Others: {ips}',
       'status.onNextStart': 'next start: {name}',
@@ -1460,8 +1466,8 @@
       'geyser.turnOffQuestion': 'Turn off Bedrock players?',
       'geyser.turnOffText': 'Geyser and Floodgate are moved to the java\\plugins-disabled folder (not deleted); turning it on again takes them back from there.',
       'geyser.turnOff': 'Turn off',
-      'geyser.join': 'From a phone, tablet or console: Play > Servers > Add Server; address {ip}, port {port}. The device must be on the same network as this computer.',
-      'geyser.joinNoNetwork': 'From a phone, tablet or console: Play > Servers > Add Server; address: this computer\'s local network address, port {port}.',
+      'geyser.join': 'From a phone, tablet or console: Play > Servers > Add Server; address {ip}, port {port}. The server does not appear under "LAN Games". The device must be on the same network as this computer and Geyser must support its game version (a very new version may not get in until Geyser is updated).',
+      'geyser.joinNoNetwork': 'From a phone, tablet or console: Play > Servers > Add Server; address: this computer\'s local network address, port {port}. The server does not appear under "LAN Games".',
       'javaSetup.eulaRequired': 'Accept the Minecraft EULA first to install.',
       'javaSetup.stopFirst': 'Stop the server first to install.',
       'javaSetup.failed': 'The installation could not be completed: {message}',
@@ -2006,7 +2012,15 @@
     const ip = ips[0];
     $('dAddress').textContent = ip || t('status.noNetwork');
     $('btnCopy').classList.toggle('hidden', !ip);
-    $('dPort').textContent = t('status.port', { port: d.port }) + (d.serverName ? t('status.lanName', { name: d.serverName }) : '');
+    // Java server: computers join on its own port, phones and tablets only through Geyser (its port, 19132 by default).
+    const java = isJava();
+    const geyser = java ? geyserInfo() : null;
+    const label = $('dAddressLabel');
+    label.dataset.i18n = java ? 'status.addressJava' : 'status.address';
+    label.textContent = t(label.dataset.i18n);
+    $('dPort').textContent = java
+      ? t('status.portJava', { port: d.port }) + (geyser && geyser.enabled ? ' · ' + t('status.portGeyser', { port: geyser.port || 19132 }) : '')
+      : t('status.port', { port: d.port }) + (d.serverName ? t('status.lanName', { name: d.serverName }) : '');
     // With several network connections (e.g. VPN, wired and wireless) the first address may not be on the phones' network.
     writeResult($('dOtherAddress'), ips.length > 1
       ? t('status.otherAddress', { ips: ips.slice(1).join(', ') })
