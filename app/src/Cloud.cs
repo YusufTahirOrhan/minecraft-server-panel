@@ -627,6 +627,37 @@ namespace MinecraftServerPanel.Cloud
             return n == null || !DateTime.TryParse(n, null, System.Globalization.DateTimeStyles.RoundtripKind, out next) || next.ToUniversalTime() <= now;
         }
 
+        // Nothing to upload, but the list of what is in the cloud is wanted: "Upload now" was pressed (listNow), or none was read
+        // yet (a new sign-in, an update from before 3.5.1) and no listing failed in the last hour (no worker start every minute
+        // while offline).
+        public static bool NeedsList(Dictionary<string, object> t, DateTime now)
+        {
+            if (Json.Str(t, "state") == "needsSignIn") return false;
+            object o;
+            if (t.TryGetValue("listNow", out o) && o is bool && (bool)o) return true;
+            if (t.ContainsKey("remote")) return false;
+            DateTime failed;
+            var f = Json.Str(t, "listFailedUtc");
+            return f == null || !DateTime.TryParse(f, null, System.Globalization.DateTimeStyles.RoundtripKind, out failed) || now - failed.ToUniversalTime() >= TimeSpan.FromHours(1);
+        }
+
+        // Only reads the list (no upload); an error is only logged and leaves the state as it is.
+        public static void ListOnly(ICloudTarget target, string provider, string dataDir, Dictionary<string, string> newest)
+        {
+            try
+            {
+                target.Prepare();
+                RecordRemote(target, provider, dataDir, newest);
+            }
+            catch (CloudException x) { CloudLog.Write(provider + ": could not list the backups there (" + x.Code + ")"); }
+            catch (Exception x) { CloudLog.Write(provider + ": could not list the backups there (" + x.GetType().Name + ")"); }
+            Set(dataDir, provider, t =>
+            {
+                t.Remove("listNow");
+                if (!t.ContainsKey("remote")) t["listFailedUtc"] = Iso(Now());
+            });
+        }
+
         static void Set(string dir, string provider, Action<Dictionary<string, object>> change)
         {
             StatusFile.Update(dir, d => change(StatusFile.Target(d, provider)));
@@ -706,7 +737,7 @@ namespace MinecraftServerPanel.Cloud
                     remote[e] = items.ToArray();
                 }
                 remote["checkedUtc"] = Iso(Now());
-                Set(dataDir, provider, t => { t["remote"] = remote; });
+                Set(dataDir, provider, t => { t["remote"] = remote; t.Remove("listNow"); t.Remove("listFailedUtc"); });
             }
             catch (CloudException x) { CloudLog.Write(provider + ": could not list the backups there (" + x.Code + ")"); }
         }
@@ -1026,6 +1057,12 @@ namespace MinecraftServerPanel.Cloud
                             var target = TargetFactory(p, dataDir);
                             if (target == null) continue;
                             if (Uploader.Run(target, p, dataDir, newest) == "paused") return 0;
+                            t = StatusFile.Target(StatusFile.Read(dataDir), p);
+                        }
+                        else if (Uploader.NeedsList(t, Uploader.Now()))
+                        {
+                            var target = TargetFactory(p, dataDir);
+                            if (target != null) Uploader.ListOnly(target, p, dataDir, newest);
                             t = StatusFile.Target(StatusFile.Read(dataDir), p);
                         }
                         DateTime next;

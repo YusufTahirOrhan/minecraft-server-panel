@@ -345,6 +345,30 @@ static partial class ProbeCloud
         var before = f.Sessions;
         s = Uploader.Run(f, "google", Data, Uploader.NewestBackups(Root));
         Check(s == "idle" && f.Sessions == before && !Uploader.IsDue(Target("google"), Uploader.NewestBackups(Root), DateTime.UtcNow), "nothing new: no upload, not due", null);
+        var rem = Json.Obj(Target("google"), "remote");
+        var rj = rem == null ? null : rem["java"] as object[];
+        Check(rj != null && rj.Length == 1 && Json.Str(rj[0] as Dictionary<string, object>, "name") == "backup_2026-12-03_10-00-00.zip" && ((object[])rem["bedrock"]).Length == 10
+            && !Uploader.NeedsList(Target("google"), DateTime.UtcNow), "remote: listed after the run (our 10 Bedrock, 1 Java; other files not listed); no extra listing wanted", rem);
+
+        // The list without an upload: none read yet (an update from before 3.5.1) or "Upload now" (listNow); a failed listing waits an hour.
+        StatusFile.Update(Data, d => Json.Obj(Json.Obj(d, "targets"), "google").Remove("remote"));
+        var t0 = DateTime.UtcNow;
+        Check(Uploader.NeedsList(Target("google"), t0) && !Uploader.IsDue(Target("google"), Uploader.NewestBackups(Root), t0), "no list yet: wanted, though nothing is due", null);
+        before = f.Sessions;
+        f.FailPrepare = "network";
+        Uploader.ListOnly(f, "google", Data, Uploader.NewestBackups(Root));
+        Check(Json.Obj(Target("google"), "remote") == null && Json.Str(Target("google"), "state") == "idle" && Json.Str(Target("google"), "listFailedUtc") != null
+            && !Uploader.NeedsList(Target("google"), t0.AddMinutes(30)) && Uploader.NeedsList(Target("google"), t0.AddMinutes(61)), "a failed listing: state kept, tried again only after an hour", Target("google"));
+        f.FailPrepare = null;
+        Uploader.ListOnly(f, "google", Data, Uploader.NewestBackups(Root));
+        Check(Json.Obj(Target("google"), "remote") != null && f.Sessions == before && Json.Str(Target("google"), "listFailedUtc") == null && !Uploader.NeedsList(Target("google"), t0),
+            "list only: the list is stored, nothing uploaded", Target("google"));
+        StatusFile.Update(Data, d => Json.Obj(Json.Obj(d, "targets"), "google")["listNow"] = true);
+        Check(Uploader.NeedsList(Target("google"), t0), "\"Upload now\" (listNow): the list is read again", null);
+        Uploader.ListOnly(f, "google", Data, Uploader.NewestBackups(Root));
+        Check(!Uploader.NeedsList(Target("google"), t0) && !Target("google").ContainsKey("listNow"), "after reading: listNow cleared", Target("google"));
+        StatusFile.Update(Data, d => { var g = Json.Obj(Json.Obj(d, "targets"), "google"); g.Remove("remote"); g["state"] = "needsSignIn"; });
+        Check(!Uploader.NeedsList(Target("google"), t0), "needs a sign-in: no listing", null);
 
         Reset();
         MakeBackup("bedrock", "backup_2026-12-01_10-00-00.zip", 11 * 1024 * 1024, 9);

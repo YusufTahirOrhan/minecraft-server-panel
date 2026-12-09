@@ -5973,8 +5973,8 @@ namespace ServerPanel
             return (bool)a[MinecraftServerPanel.Cloud.Providers.SettingKey(provider)] && MinecraftServerPanel.Cloud.TokenStore.Exists(cloudDataDir, provider);
         }
 
-        // Watchdog (every 15 s while the panel runs): starts the upload worker when an account has a retry due or a backup not yet
-        // uploaded, the server is stopped and no worker runs. Reads only status.json and the backup folder names.
+        // Watchdog (every 15 s while the panel runs): starts the upload worker when an account has a retry due, a backup not yet
+        // uploaded or no list of what is in the cloud yet (Uploader.NeedsList), the server is stopped and no worker runs. Reads only status.json and the backup folder names.
         static DateTime cloudTickStarted = DateTime.MinValue;
         static DateTime cloudTickChecked = DateTime.MinValue;
         static void CloudTick(DateTime now)
@@ -5990,7 +5990,8 @@ namespace ServerPanel
             var newest = MinecraftServerPanel.Cloud.Uploader.NewestBackups(RootDir);
             foreach (var p in MinecraftServerPanel.Cloud.Providers.All)
             {
-                if (!CloudEnabled(a, p) || !MinecraftServerPanel.Cloud.Uploader.IsDue(MinecraftServerPanel.Cloud.StatusFile.Target(status, p), newest, now)) continue;
+                var st = MinecraftServerPanel.Cloud.StatusFile.Target(status, p);
+                if (!CloudEnabled(a, p) || !(MinecraftServerPanel.Cloud.Uploader.IsDue(st, newest, now) || MinecraftServerPanel.Cloud.Uploader.NeedsList(st, now))) continue;
                 cloudTickStarted = now;
                 cloudWorkerStarter();
                 return;
@@ -6011,6 +6012,7 @@ namespace ServerPanel
                     t.Remove("nextRetryUtc");
                     t.Remove("blocked");
                     t["attempt"] = 0;
+                    t["listNow"] = true;   // the worker reads the list of what is in the cloud again, even with nothing to upload
                     if (Str(t, "state") == "waiting" || Str(t, "state") == "error") t["state"] = "idle";
                 }
             });
