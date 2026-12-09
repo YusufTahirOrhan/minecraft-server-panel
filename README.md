@@ -18,6 +18,8 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 - **Two languages.** Setup and the panel are available in English and Turkish; you pick the language during setup and can change it later in the panel.
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
   - status, the address phones use to connect, CPU and memory usage
+  - **connection check** ("Can't join?"): a read-only check of what can stop players from joining, and a warning
+    when the disk is nearly full
   - connected players and players who joined before, player positions
   - **player statistics** (on by default): hours played per day or week and by hour of the day, per player and world
   - **world map** (optional, off by default): a top-down view of the world with the players online that turns
@@ -137,6 +139,32 @@ The phone and the computer must be on the **same home network**.
    - Port: `19132`
 
 The IP address can change when the router restarts; the panel always shows the current address.
+
+**Add to Minecraft.** The Status card can add the server to Minecraft on a phone in one step: on the computer it
+shows a QR code to scan with the phone's camera, and on a phone that opened the panel it shows **Add to Minecraft
+(on this phone)**. Both use the `minecraft://?addExternalServer=<name>|<address>:<port>` link of Bedrock Edition:
+Minecraft opens and the server is added to the Servers list without joining. The link is documented by the
+community, not by Mojang; on some devices it only opens the game, and it does not work on consoles. The address
+is always shown as text next to it, so it can also be entered by hand.
+
+If a phone cannot join, press **Can't join? Run a check** in the panel's Status card. The check only reads and
+changes nothing; it looks at:
+
+- whether the server is running and listening on its port, and whether another program (for example Minecraft
+  open on the same computer) holds that port;
+- the firewall: the panel's allow rules, block rules made for the server (usually when Cancel was chosen in the
+  Windows "allow access" prompt), and "Block all incoming connections" on private networks;
+- whether the network is set to Public, the computer's local addresses, the server version against the newest
+  one, LAN visibility, the allowlist, a full server, and the free disk space.
+
+Every item says what to do. Things on the phone or the router (a guest network, client isolation, the Local
+Network permission on iPhone and iPad) cannot be seen from the computer; the card lists them as notes.
+
+When the network is set to Public or the server's firewall rules are missing, the panel on the computer offers
+**Fix it**: after one Windows permission prompt, networks with a default gateway that are set to Public become
+Private and the server's allow rules are created again (the same rules setup creates). Do this only on your home
+network, not on public networks such as cafes, schools or hotels. Block rules made by Windows and other security
+programs are never changed; the check explains how to turn them off.
 
 ### Opening the panel from a phone (optional)
 
@@ -307,18 +335,21 @@ What is different for the Java server:
 
 ### Bedrock players on the Java server (Geyser, optional)
 
-Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java server through
-[Geyser](https://geysermc.org) and [Floodgate](https://geysermc.org/wiki/floodgate/):
+Phones and tablets (Minecraft: Bedrock Edition) can also join the Java server through
+[Geyser](https://geysermc.org) and [Floodgate](https://geysermc.org/wiki/floodgate/). Consoles (Xbox,
+PlayStation, Switch) cannot, because they cannot add their own servers to the Servers list.
 
-1. Stop the server. In the **Bedrock players (Geyser)** card turn on *Allow joining from phones, tablets and
-   consoles* (on this computer). The panel downloads `Geyser-Spigot.jar` and `floodgate-spigot.jar` from GeyserMC's
+1. Stop the server. In the **Bedrock players (Geyser)** card turn on *Allow joining from phones and tablets*
+   (on this computer). The panel downloads `Geyser-Spigot.jar` and `floodgate-spigot.jar` from GeyserMC's
    official download API (`download.geysermc.org`), checks their SHA-256 checksums and puts them into
    `java\plugins`. Geyser's settings are written with Bedrock port **19132** and `auth-type: floodgate` (an
    existing `config.yml` is never overwritten).
 2. Start the server. On the phone: *Play > Servers > Add Server*, address: **this computer's IP address** (shown in
    the panel), port **19132**. The phone must be on the same network. Bedrock players sign in with their Xbox
    account; no Java account is needed. Unlike the Bedrock server, the Java server does not appear under **LAN
-   Games**: each player adds it once this way and then joins from the Servers tab.
+   Games**: each player adds it once this way (or with **Add to Minecraft**, see *Connecting from phones*) and
+   then joins from the Servers tab. On the first join the game asks once whether to trust the server
+   ("Trust"); answer Yes.
 3. Windows firewall: **Add the rules** (the panel notice) and setup add two more rules for the Java server's
    `java.exe` in the same single prompt: UDP and TCP 19132 allowed only on private networks and only from the local
    network (Geyser uses the port over both). The Java server's block rule keeps public and domain networks closed.
@@ -331,6 +362,10 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
   takes them back (and updates them if a newer build exists).
 - The Bedrock server also uses port 19132, but only one of the two servers can run at a time; the panel and
   **Start Server** refuse to start one while the other is running.
+- The panel reads Geyser's settings file `java\plugins\Geyser-Spigot\config.yml` but never changes it. The card
+  shows the Bedrock port written there and warns about settings that can stop phones on the local network from
+  joining: `bedrock.address` set to `127.0.0.1`, a `bedrock.port` other than 19132 (the firewall rules allow only
+  19132), a `bedrock.transport` other than `nethernet`, and the `nxs` signaling mode.
 
 ## Backups and restore
 
@@ -342,6 +377,9 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
   backup (while the server is stopped). The current state of the world is backed up separately first; the
   restored world is selected for the next start. Server settings and the allowlist are not
   restored from backups.
+- The Backups card shows the free space on the install drive. When it gets low compared with the size of
+  the newest backup (less than about three backups plus 1 GB, and at least 5 GB), the panel shows a warning;
+  when the next backup may not fit (at least 1 GB), the warning turns red. Free up space on that drive.
 
 ### Backup folders (optional)
 
@@ -549,9 +587,12 @@ Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 
 **The server does not appear on the phone, or the phone cannot connect**
 
+Start with **Can't join? Run a check** in the panel's Status card; it finds most of the causes below.
+
 - The computer's network profile may be **Public**. Change it to **Private** under *Settings > Network &
-  internet > Wi-Fi (or Ethernet) > your network > Network profile type*. Setup offers to do this for you; if
-  you skipped that step, you can run setup again with the same folder.
+  internet > Wi-Fi (or Ethernet) > your network > Network profile type*, or use **Fix it** in the panel's
+  connection check. Setup offers to do this for you too; if you skipped that step, you can run setup again
+  with the same folder.
 - The phone and the computer may be on different networks: a guest network, the phone being on mobile data,
   or "client isolation / AP isolation" turned on in the router. Connect the phone to the Wi-Fi network the
   computer uses.

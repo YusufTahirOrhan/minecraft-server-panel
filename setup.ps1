@@ -92,7 +92,7 @@ $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPow
 $Csc                  = [IO.Path]::Combine($env:WINDIR, 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 $RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'auto-update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1', 'uninstall.ps1', 'java.ps1', 'java-update.ps1',
                           'panel\index.html', 'panel\panel.js', 'panel\panel.css', 'panel\world3d.js', 'panel\world3d-mesh.js', 'panel\world3d-worker.js', 'panel\manifest.webmanifest',
-                          'src\Minimap.cs', 'src\World3D.cs', 'src\BackupFolders.cs', 'src\Cloud.cs', 'src\CloudGoogle.cs', 'src\CloudMicrosoft.cs', 'src\MutexNames.cs', 'src\Stats.cs', 'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')
+                          'src\Minimap.cs', 'src\World3D.cs', 'src\BackupFolders.cs', 'src\Cloud.cs', 'src\CloudGoogle.cs', 'src\CloudMicrosoft.cs', 'src\Diagnostics.cs', 'src\MutexNames.cs', 'src\Stats.cs', 'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')
 
 # Inbound rules wanted for bedrock_server.exe (all in the $FirewallGroup group). The rule names are fixed English names,
 # the same in both languages.

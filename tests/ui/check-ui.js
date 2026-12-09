@@ -44,13 +44,34 @@ for (const m of js.slice(end).matchAll(/'([a-z]+\.[A-Za-z0-9.]+)'/g)) {
 const prefixes = { 'status.name.': ['off', 'starting', 'running', 'stopping', 'orphaned', 'disconnected'], 'mode.': ['survival', 'creative', 'adventure'],
   'difficulty.': ['peaceful', 'easy', 'normal', 'hard'], 'dimension.': ['0', '1', '2'], 'releaseType.': ['stable', 'preview'],
   'internet.status.': ['off', 'starting', 'on', 'error'],   // tunnel state "connecting" is shown with internet.status.starting
+  'geyser.problem.': ['transport', 'address', 'port', 'nxs'],   // Diagnostics.cs GeyserConfig.Warnings
   'rule.': ['showCoordinates', 'keepInventory', 'playersSleepingPercentage', 'doDayLightCycle', 'doWeatherCycle', 'doMobSpawning',
     'mobGriefing', 'pvp', 'doFireTick', 'tntExplodes', 'naturalRegeneration', 'doImmediateRespawn',
     // Java server rules (JAVA_RULES; doDaylightCycle uses the doDayLightCycle text)
     'doInsomnia', 'showDeathMessages', 'announceAdvancements', 'fallDamage', 'fireDamage', 'drowningDamage'] };
 for (const [o, l] of Object.entries(prefixes)) for (const x of l) if (!((o + x) in TEXTS.tr)) fail('prefixed key missing: ' + o + x);
+// Connection check (app\src\Diagnostics.cs Report): every item the panel can send has a title (diag.<id>), a text per status
+// (diag.<id>.<status>) and a status label (diag.status.<status>); the summary has a text per overall result.
+const diagFile = path.join(K, '..', 'src', 'Diagnostics.cs');
+const diagKeys = [];
+if (!fs.existsSync(diagFile)) fail('missing: ' + diagFile);
+else {
+  const items = [...fs.readFileSync(diagFile, 'utf8').matchAll(/Add\(items, "(\w+)", "(\w+)"/g)];
+  if (items.length < 20) fail('connection check items not found in Diagnostics.cs');
+  for (const m of items) diagKeys.push('diag.' + m[1], 'diag.' + m[1] + '.' + m[2], 'diag.status.' + m[2]);
+  for (const o of ['ok', 'warn', 'fail']) diagKeys.push('diag.overall.' + o);
+  for (const k of new Set(diagKeys)) if (!(k in TEXTS.tr)) fail('connection check key missing: ' + k);
+  if (!/t\('diag\.fix\.' \+ x\.fix\)/.test(js)) fail('connection check fix buttons not found');
+  // Fixes: every fix the panel can offer has a text (diag.fix.<fix>); network and firewall are posted only from the computer
+  // (the fix line is data-local and the request is local-only on the panel side).
+  const fixes = new Set([...fs.readFileSync(diagFile, 'utf8').matchAll(/Add\(items, "\w+", "\w+",[^\n]*, "(\w+)"\);/g)].map((m) => m[1]));
+  if (!fixes.has('network') || !fixes.has('firewall')) fail('connection check fixes network / firewall not found');
+  for (const x of fixes) { diagKeys.push('diag.fix.' + x); if (!(('diag.fix.' + x) in TEXTS.tr)) fail('connection check fix text missing: diag.fix.' + x); }
+  if (!/<div[^>]*id="diagFix"[^>]*\sdata-local[\s>]/.test(html)) fail('connection fix button not local-only');
+  if (!/action\('\/api\/diagnostics\/fix', \{ network: !!network, firewall \}\)/.test(js) || !/if \(!state\.local \|\| \(!network && !firewall\)/.test(js)) fail('connection fix not posted from the computer only');
+}
 // Unused keys (info)
-const used = new Set([...htmlKeys, ...jsKeys]);
+const used = new Set([...htmlKeys, ...jsKeys, ...diagKeys]);
 for (const [o, l] of Object.entries(prefixes)) for (const x of l) used.add(o + x);
 const unused = tr.filter((k) => !used.has(k));
 console.log('unused keys:', unused.join(', ') || '-');
@@ -91,6 +112,12 @@ if (!/if \(state\.local\) \{\s*if \(c\.enabled\) parts\.push\(button\(t\('cloud\
 if (!/target: '_blank', rel: 'noopener noreferrer'/.test(js)) fail('sign-in link without noopener');
 if (!/const commandNameOk = \(name\) => safeName\(name\) && \(!isJava\(\) \|\| javaNameOk\(name\)\)/.test(js) || !/isJava\(\) \? !javaNameOk\(name\)/.test(js)) fail('Floodgate names not handled in commands / allow-list');
 if (!/s\.bedrock\.classList\.toggle\('hidden', !\(isJava\(\) && o\.bedrock\)\)/.test(js)) fail('Bedrock badge for online players missing');
+// "Add to Minecraft": the minecraft:// link is built only by joinLink, the Geyser warnings come from the panel's list.
+if (!/'minecraft:\/\/\?addExternalServer=' \+ encodeURIComponent\(clean\) \+ '\|' \+ ip \+ ':' \+ port/.test(js)) fail('join link not built by joinLink');
+if ((js.match(/'minecraft:\/\//g) || []).length !== 1) fail('minecraft:// link built outside joinLink');
+if (!/const GEYSER_PROBLEMS = \['transport', 'address', 'port', 'nxs'\];/.test(js)) fail('Geyser problem codes missing');
+for (const m of fs.readFileSync(diagFile, 'utf8').matchAll(/g\.Warnings\.Add\("(\w+)"\)/g)) if (!(('geyser.problem.' + m[1]) in TEXTS.tr)) fail('Geyser problem text missing: ' + m[1]);
+if (!/<a[^>]*id="joinLink"/.test(html)) fail('join link missing');
 console.log('server type parts checked');
 // Inline styles and events
 if (/\sstyle\s*=/.test(html)) fail('style= present');

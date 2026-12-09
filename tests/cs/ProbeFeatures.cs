@@ -55,12 +55,13 @@ static partial class ProbeFeatures
         P.GetField("internetDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-playit"));
         P.GetField("startupShortcut", SF).SetValue(null, Path.Combine(AppDir, "fake.lnk"));
         InstallFakeFirewall();   // the firewall is never read or changed from here
+        InstallFakeDiagnostics();   // the connection check never reads this computer's ports, network, firewall or drives
         SetSyncFolders();   // sync folder detection never reads this computer's registry, drives or profile
         // Cloud backup: tokens and status only below the test folder; the upload worker is never started from here.
         P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
         P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, CrashRestartTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, CrashRestartTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }

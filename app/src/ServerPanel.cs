@@ -30,6 +30,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Diag = MinecraftServerPanel.Diagnostics;
 
 namespace ServerPanel
 {
@@ -1008,6 +1009,13 @@ namespace ServerPanel
         // return an error text or null. Tests replace them; the real ones start PowerShell.
         internal static Func<string, string> ruleCheckRunner = RunRuleCheck;
         internal static Func<string, string, string> elevatedRunner = RunElevated;
+        // Connection check (GET /api/diagnostics) test hooks: the read-only network check script (firewall rules, network profiles),
+        // the listening ports, the free space of a drive (null: unknown), the interfaces with a default gateway and the LAN addresses.
+        internal static Func<string, string> netCheckRunner = RunRuleCheck;
+        internal static Func<List<Diag.PortOwner>> portReader = Diag.PortTable.Read;
+        internal static Func<string, long?> diskFree = DriveFreeSpace;
+        internal static Func<HashSet<int>> gatewayReader = GatewayInterfaceIndexes;
+        internal static Func<List<string>> lanAddressReader = LocalIPs;
         static string startupShortcut = StartupShortcutPath();
 
         // Online play: per-user data folder (%LOCALAPPDATA%\MinecraftServerPanel\playit). The panel only reads
@@ -2050,7 +2058,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/stats/reset"
+            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/stats/reset", "/api/diagnostics/fix"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2107,6 +2115,8 @@ namespace ServerPanel
                     case "/api/phone": return JsonResponse(GetPhoneInfo());
                     case "/api/ping": return JsonResponse(Result(true, "panel " + PanelVersion));
                     case "/api/status": return JsonResponse(GetStatus());
+                    // Phones may read the connection check too; only the computer can ask for a fresh run (refresh=1).
+                    case "/api/diagnostics": return JsonResponse(GetDiagnostics(i.IsLocal && i.Param("refresh") == "1", i.IsLocal));
                     case "/api/players": return JsonResponse(GetPlayerHistory());
                 case "/api/stats": return JsonResponse(GetStats(i.Param("world"), i.Param("days")));
                     case "/api/log": return JsonResponse(ReadLogChunk(i.Param("file"), i.Param("position")));
@@ -2153,6 +2163,7 @@ namespace ServerPanel
                     case "/api/edition": return JsonResponse(SwitchEdition(g));
                     case "/api/java/setup": return JsonResponse(SetupJava(g));
                     case "/api/java/firewall": return JsonResponse(SetupJavaFirewall());
+                    case "/api/diagnostics/fix": return JsonResponse(FixConnection(g));
                     case "/api/java/geyser": return JsonResponse(SetGeyser(g));
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
@@ -2815,6 +2826,7 @@ namespace ServerPanel
             s["source"] = host ? ProcessResources(Str(d, "ServerPid")) : null;
             s["lastShutdown"] = ReadJson(LastShutdownFile);
             s["autoUpdate"] = GetAutoUpdateStatus();
+            s["disk"] = GetDiskInfo(false);
             return s;
         }
 
@@ -5506,9 +5518,17 @@ namespace ServerPanel
             var info = ReadJson(Path.Combine(JavaRoot, "geyser.json")) as Dictionary<string, object>;
             var parts = new[] { GeyserVersionText(info, "Geyser"), GeyserVersionText(info, "Floodgate") }.Where(x => x != null).ToArray();
             r["version"] = parts.Length > 0 ? string.Join(", ", parts) : null;
-            r["port"] = GeyserPort;
+            // The real Bedrock port and the settings that can stop phones from joining, from Geyser's config.yml (read only).
+            var config = ReadGeyserConfig();
+            r["port"] = config.EffectivePort;
+            r["warnings"] = config.Warnings;
             return r;
         }
+
+        static string GeyserConfigFile { get { return Path.Combine(Path.Combine(JavaPluginsDir, "Geyser-Spigot"), "config.yml"); } }
+
+        // Geyser's config.yml, only read (java.ps1 writes it only when it is missing; the panel never changes it).
+        internal static Diag.GeyserConfig ReadGeyserConfig() { return Diag.GeyserConfig.Parse(ReadText(GeyserConfigFile)); }
 
         // POST /api/java/geyser { on } (local only; the Java server must be installed and stopped).
         static Dictionary<string, object> SetGeyser(Dictionary<string, object> g)
@@ -7341,14 +7361,103 @@ namespace ServerPanel
         // java.exe stays blocked on Domain and Public networks by the block rule.
         static string JavaFirewallScript()
         {
-            const string end = "} catch { $code = 1 }\n";
-            var script = JavaRuleCreateScript();
             var extra = "";
             foreach (var protocol in new[] { "UDP", "TCP" })
                 extra += "  New-NetFirewallRule -DisplayName " + PsQuote("Java Server - Bedrock players via Geyser (" + protocol + " " + GeyserPort + ")") + " -Group $group -Description $description"
                     + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol " + protocol + " -LocalPort " + GeyserPort + " -RemoteAddress LocalSubnet | Out-Null\n";
+            return ElevatedScriptWith(JavaRuleCreateScript(), extra);
+        }
+
+        // Adds lines at the end of the try block of an elevated script in the RuleCreateScript form; without a script, an empty one.
+        static string ElevatedScriptWith(string script, string lines)
+        {
+            const string end = "} catch { $code = 1 }\n";
+            if (script == null) script = "$ErrorActionPreference = 'Stop'\n$code = 0\ntry {\n" + end + "exit $code\n";
             int at = script.IndexOf(end, StringComparison.Ordinal);
-            return script.Substring(0, at) + extra + script.Substring(at);
+            return script.Substring(0, at) + lines + script.Substring(at);
+        }
+
+        // ---- The Bedrock server's firewall rules, as setup.ps1 $ServerRules (the same names and values; the setup tests check that they
+        // agree): UDP 19132, 19133 and 7551 and TCP 19132 allowed only on Private networks from the local subnet, everything blocked on
+        // Domain and Public networks. Created again by the connection check's fix (POST /api/diagnostics/fix).
+
+        static string BedrockExe { get { return Path.Combine(BedrockRoot, "bedrock_server.exe"); } }
+
+        static string BedrockRuleCreateScript()
+        {
+            var udp = "  New-NetFirewallRule -DisplayName " + PsQuote("Bedrock Server - local network (UDP 19132, 19133, 7551)") + " -Group $group -Description $description"
+                + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol UDP -LocalPort 19132,19133,7551 -RemoteAddress LocalSubnet | Out-Null\n";
+            return ElevatedScriptWith(RuleCreateScript(BedrockExe, "Minecraft Server Panel, Bedrock server: " + BedrockExe, PsQuote("Bedrock Server - local network (TCP 19132)"),
+                PsQuote("Bedrock Server - blocked on public and domain networks"), 19132), udp);
+        }
+
+        // ---- POST /api/diagnostics/fix (local only): the connection check's fixes with ONE administrator (UAC) prompt.
+        // network: the networks with a default gateway that are set to Public become Private (as setup does). firewall: the current
+        // server's rules in the group are created again (other rules, including block rules Windows made, are left alone). What to change
+        // is worked out here again from a fresh read-only check; the request only says which of the two fixes the user agreed to.
+
+        static readonly object connectionFixLock = new object();
+
+        static Dictionary<string, object> FixConnection(Dictionary<string, object> g)
+        {
+            object rn = ValueOf(g, "network"), rf = ValueOf(g, "firewall");
+            if ((rn != null && !(rn is bool)) || (rf != null && !(rf is bool))) return Result(false, InvalidRequest);
+            bool network = rn is bool && (bool)rn, firewall = rf is bool && (bool)rf;
+            if (!network && !firewall) return Result(false, InvalidRequest);
+            lock (connectionFixLock)
+            {
+                bool java = IsJava;
+                string output = null;
+                try { output = netCheckRunner(NetCheckScript()); }
+                catch (Exception e) { LogError(e); }
+                var net = Diag.NetCheck.Parse(output);
+                if (net == null || !net.Done)
+                    return Result(false, T("Ağ ve güvenlik duvarı durumu okunamadı; hiçbir şey değiştirilmedi.", "The network and firewall state could not be read; nothing was changed."));
+                var interfaces = new List<int>();
+                if (network)
+                {
+                    HashSet<int> gateways = null;
+                    try { gateways = gatewayReader(); }
+                    catch (Exception e) { LogError(e); }
+                    if (gateways != null)
+                        foreach (var p in net.Profiles)
+                            if (p.Category == "Public" && gateways.Contains(p.Index) && !interfaces.Contains(p.Index)) interfaces.Add(p.Index);
+                }
+                bool rules = firewall && File.Exists(java ? JavaExe : BedrockExe)
+                    && !(java ? Access.IsJavaRuleOutputOk(net.RuleOutput("java"), IsGeyserEnabled()) : Diag.NetCheck.IsBedrockRuleSetOk(net.RulesOf("bedrock")));
+                Dictionary<string, object> r;
+                if (!rules && interfaces.Count == 0)
+                {
+                    r = Result(true, T("Düzeltilecek bir şey kalmamış.", "There is nothing left to fix."));
+                    r["diagnostics"] = GetDiagnostics(true, true);
+                    return r;
+                }
+                var script = ElevatedScriptWith(rules ? (java ? JavaFirewallScript() : BedrockRuleCreateScript()) : null,
+                    string.Concat(interfaces.Select(x => "  Set-NetConnectionProfile -InterfaceIndex " + x.ToString(CultureInfo.InvariantCulture) + " -NetworkCategory Private\n")));
+                var error = elevatedRunner(script, T("Bilgisayardaki izin penceresine 'Evet' demeden düzeltme yapılamaz; hiçbir şey değiştirilmedi.",
+                    "Nothing can be fixed unless you answer 'Yes' in the permission prompt on the computer; nothing was changed."));
+                lock (javaFirewallLock) javaRulesCheckedAt = DateTime.MinValue;   // the Java banner reads the rules again
+                if (error != null)
+                {
+                    lock (diagnosticsLock) diagnosticsCache = null;
+                    return Result(false, error);
+                }
+                var after = GetDiagnostics(true, true);
+                bool ok = (!rules || DiagnosticsStatus(after, "firewallRules") == "ok") && (interfaces.Count == 0 || DiagnosticsStatus(after, "networkProfile") == "ok");
+                r = Result(ok, ok ? T("Düzeltildi. Oyuncular yeniden bağlanmayı deneyebilir.", "Fixed. Players can try to join again.")
+                    : T("Değişiklik yapıldı ama doğrulanamadı; aşağıdaki sonuçlara bakın.", "The change was made but could not be verified; see the results below."));
+                r["diagnostics"] = after;
+                return r;
+            }
+        }
+
+        static string DiagnosticsStatus(Dictionary<string, object> d, string id)
+        {
+            object items;
+            if (d == null || !d.TryGetValue("items", out items) || !(items is IEnumerable<object>)) return null;
+            foreach (var x in ((IEnumerable<object>)items).OfType<Dictionary<string, object>>())
+                if (Str(x, "id") == id) return Str(x, "status");
+            return null;
         }
 
 
@@ -7397,6 +7506,256 @@ namespace ServerPanel
                     return Result(false, T("Güvenlik duvarı kuralları eklenemedi ya da doğrulanamadı.", "The firewall rules could not be added or verified."));
                 return Result(true, T("Java sunucusu için güvenlik duvarı kuralları eklendi: yerel ağdaki oyuncular bağlanabilir.", "Firewall rules for the Java server were added: players on the local network can connect."));
             }
+        }
+
+        // ---- Connection check ("Why can't I join?", GET /api/diagnostics; phones may read it). Read-only: a hidden PowerShell lists
+        // the firewall rules and network profiles without administrator rights, the listening ports are read in-process
+        // (Diagnostics.cs). One run at a time, kept for 20 seconds, so phones cannot start many PowerShells; refresh (only from the
+        // computer) runs it again at once. The texts are in panel.js (diag.<id>.<status>).
+
+        static readonly object diagnosticsLock = new object();
+        static Dictionary<string, object> diagnosticsCache;
+        static DateTime diagnosticsAt = DateTime.MinValue;
+
+        static Dictionary<string, object> GetDiagnostics(bool refresh, bool local)
+        {
+            Dictionary<string, object> r;
+            lock (diagnosticsLock)
+            {
+                bool fresh = diagnosticsCache != null && DateTime.UtcNow - diagnosticsAt < TimeSpan.FromSeconds(20)
+                    && (string)diagnosticsCache["edition"] == currentEdition;
+                if (refresh || !fresh)
+                {
+                    try { diagnosticsCache = RunDiagnostics(); }
+                    catch (Exception e) { LogError(e); return Result(false, UnexpectedError(e)); }
+                    diagnosticsAt = DateTime.UtcNow;
+                }
+                r = new Dictionary<string, object>(diagnosticsCache);
+            }
+            r["local"] = local;
+            return r;
+        }
+
+        // The read-only check script: the group's rules of the Bedrock and Java server programs, other programs' Block rules for
+        // them, the network profiles and the Private firewall profile (see Diag.NetCheckResult for the lines).
+        static string NetCheckScript()
+        {
+            var programs = new[] { new[] { "bedrock", BedrockExe }, new[] { "java", JavaExe } };
+            return "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n"
+                + "$ProgressPreference = 'SilentlyContinue'\n"
+                + "$group = " + PsQuote(FirewallGroup) + "\n"
+                + "$programs = @(" + string.Join(", ", programs.Select(p => "@(" + PsQuote(p[0]) + ", " + PsQuote(p[1]) + ")")) + ")\n"
+                + "function Write-CheckLine([string]$s) { [Console]::Out.WriteLine($s.Replace(\"`r\", ' ').Replace(\"`n\", ' ')) }\n"
+                + "function Test-SameProgram([string]$a, [string]$b) { [string]::Equals([Environment]::ExpandEnvironmentVariables($a), $b, [StringComparison]::OrdinalIgnoreCase) }\n"
+                + "try {\n"
+                + "  foreach ($k in @(Get-NetFirewallRule -Group $group -ErrorAction SilentlyContinue)) {\n"
+                + "    $p = [string]($k | Get-NetFirewallApplicationFilter).Program\n"
+                + "    foreach ($e in $programs) {\n"
+                + "      if (-not (Test-SameProgram $p $e[1])) { continue }\n"
+                + "      $pf = $k | Get-NetFirewallPortFilter\n"
+                + "      $af = $k | Get-NetFirewallAddressFilter\n"
+                + "      $s = @($e[0], [string]$k.Direction, [string]$k.Action, [string]$k.Enabled, [string][int]$k.Profile, [string]$pf.Protocol, (@($pf.LocalPort) -join ','), (@($af.RemoteAddress) -join ','))\n"
+                + "      Write-CheckLine ('RULE|' + ($s -join '|'))\n"
+                + "    }\n"
+                + "  }\n"
+                + "  foreach ($e in $programs) {\n"
+                + "    foreach ($f in @(Get-NetFirewallApplicationFilter -Program ([Management.Automation.WildcardPattern]::Escape($e[1])) -ErrorAction SilentlyContinue)) {\n"
+                + "      if (-not (Test-SameProgram ([string]$f.Program) $e[1])) { continue }\n"
+                + "      foreach ($k in @($f | Get-NetFirewallRule)) {\n"
+                + "        if ([string]$k.Group -eq $group -or [string]$k.Direction -ne 'Inbound' -or [string]$k.Action -ne 'Block' -or [string]$k.Enabled -ne 'True') { continue }\n"
+                + "        Write-CheckLine ('BLOCK|' + $e[0] + '|' + [int]$k.Profile)\n"
+                + "      }\n"
+                + "    }\n"
+                + "  }\n"
+                + "  foreach ($c in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {\n"
+                + "    Write-CheckLine ('PROFILE|' + [int]$c.InterfaceIndex + '|' + [string]$c.NetworkCategory + '|' + ([string]$c.InterfaceAlias).Replace('|', ' '))\n"
+                + "  }\n"
+                + "  try {\n"
+                + "    $w = Get-NetFirewallProfile -PolicyStore ActiveStore -Name Private -ErrorAction Stop\n"
+                + "    Write-CheckLine ('FWPROFILE|Private|' + [string]$w.Enabled + '|' + [string]$w.AllowInboundRules)\n"
+                + "  } catch { }\n"
+                + "  Write-CheckLine 'DONE'\n"
+                + "} catch { Write-CheckLine ('ERROR|' + $_.Exception.Message) }\n";
+        }
+
+        static Dictionary<string, object> RunDiagnostics()
+        {
+            var f = new Diag.Facts();
+            bool host = IsHostRunning();
+            var d = host ? ReadStatus() : null;
+            if (d != null) currentEdition = NormalizeEdition(Str(d, "Edition"));   // the running server's edition
+            bool java = IsJava;
+            f.Edition = java ? "java" : "bedrock";
+            f.Geyser = java && IsGeyserEnabled();
+            var ds = Str(d, "Status");
+            f.ServerState = host ? (ds == "running" ? "running" : ds == "stopping" || ds == "backingUp" ? "stopping" : "starting")
+                : OrphanedServerCount() > 0 ? "orphaned" : "off";
+            int pid;
+            if (d != null && int.TryParse(Str(d, "ServerPid"), NumberStyles.None, CultureInfo.InvariantCulture, out pid)) f.ServerPids.Add(pid);
+            var exe = ServerExe;
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            {
+                try { if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) f.ServerPids.Add(p.Id); }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            try { f.Ports = portReader(); }
+            catch (Exception e) { LogError(e); }
+            f.ProcessName = ProcessNameOf;
+            f.ServerPort = PortProperty("server-port", java ? JavaPort : 19132);
+            f.ServerPortV6 = PortProperty("server-portv6", 19133);
+            f.GeyserPort = GeyserPort;
+            if (f.Geyser)
+            {
+                var geyserConfig = ReadGeyserConfig();
+                f.GeyserPort = geyserConfig.EffectivePort;
+                f.GeyserWarnings = geyserConfig.Warnings;
+            }
+
+            string output = null;
+            try { output = netCheckRunner(NetCheckScript()); }
+            catch (Exception e) { LogError(e); }
+            f.Net = Diag.NetCheck.Parse(output);
+            if (f.Net != null && f.Net.Done)
+            {
+                f.RulesOk = java ? Access.IsJavaRuleOutputOk(f.Net.RuleOutput("java"), f.Geyser) : Diag.NetCheck.IsBedrockRuleSetOk(f.Net.RulesOf("bedrock"));
+                if (java && File.Exists(JavaExe))
+                    lock (javaFirewallLock)
+                    {
+                        javaRulesGeyser = f.Geyser;
+                        javaRulesExist = f.RulesOk;
+                        javaRulesCheckedAt = DateTime.UtcNow;
+                    }
+            }
+            try { f.GatewayInterfaces = gatewayReader(); }
+            catch (Exception e) { LogError(e); }
+            try { f.Addresses = lanAddressReader() ?? new List<string>(); }
+            catch (Exception e) { LogError(e); }
+
+            if (java)
+            {
+                f.JavaMinecraft = Str(ReadPaperInfo(), "MinecraftVersion");
+                var record = ReadJson(VersionsJavaFile) as Dictionary<string, object>;
+                object g;
+                if (record != null && record.TryGetValue("GeyserUpdate", out g) && g is bool) f.GeyserUpdate = (bool)g;
+            }
+            else
+            {
+                f.Installed = InstalledVersion();
+                var record = ReadJson(VersionsFile) as Dictionary<string, object>;
+                f.Latest = Str(record, "stable");
+                DateTime at;
+                if (TryReadDate(Str(record, "lastCheck"), out at)) f.LatestCheckedAt = at;
+                f.LanVisibility = ReadProperty("enable-lan-visibility");
+            }
+            f.Now = DateTime.Now;
+            f.ServerName = java ? PropertiesUnescape(ReadProperty("motd")) : ReadProperty("server-name");
+            f.AllowlistOn = ReadProperty(java ? "white-list" : "allow-list") == "true";
+            var players = ArrayOf(d, "PlayerDetails") ?? ArrayOf(d, "Players");
+            f.Players = players == null ? 0 : players.Length;
+            f.MaxPlayers = ToIntOrNull(ReadProperty("max-players")) ?? 0;
+            var disk = GetDiskInfo(true);
+            f.DiskFree = disk["free"] as long?;
+            f.BackupBytes = (long)disk["backupBytes"];
+            f.Drive = (string)disk["drive"];
+
+            var r = Diag.Report.Build(f);
+            r["done"] = true;
+            r["edition"] = f.Edition;
+            r["checkedAt"] = f.Now.ToString("s");
+            r["ips"] = f.Addresses;
+            return r;
+        }
+
+        // A port from server.properties (1-65535), otherwise the default.
+        static int PortProperty(string key, int fallback)
+        {
+            int n;
+            var v = ReadProperty(key);
+            return v != null && int.TryParse(v.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 1 && n <= 65535 ? n : fallback;
+        }
+
+        static string ProcessNameOf(int pid)
+        {
+            try { using (var p = Process.GetProcessById(pid)) return p.ProcessName + ".exe"; }
+            catch { return null; }
+        }
+
+        // Interfaces that have an IPv4 default gateway (the same rule as LocalIPs and setup.ps1 Get-GatewayInterfaces).
+        static HashSet<int> GatewayInterfaceIndexes()
+        {
+            var h = new HashSet<int>();
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                var p = ni.GetIPProperties();
+                if (!p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
+                try { h.Add(p.GetIPv4Properties().Index); } catch { }
+            }
+            return h;
+        }
+
+        // ---- Free disk space on the install drive (GET /api/status disk, the banner, the Backups card and the connection check):
+        // measured against the newest backup of the current edition (Diag.DiskSpace). Kept for a minute.
+
+        static readonly object diskLock = new object();
+        static Dictionary<string, object> diskCache;
+        static DateTime diskAt = DateTime.MinValue;
+        static long worldsEstimate;
+        static string worldsEstimateDir;
+        static DateTime worldsEstimateAt = DateTime.MinValue;
+
+        static Dictionary<string, object> GetDiskInfo(bool fresh)
+        {
+            lock (diskLock)
+            {
+                if (!fresh && diskCache != null && DateTime.UtcNow - diskAt < TimeSpan.FromMinutes(1)) return diskCache;
+                long? free = null;
+                try { free = diskFree(RootDir); }
+                catch (Exception e) { LogError(e); }
+                long backup = NewestBackupBytes();
+                var r = new Dictionary<string, object>();
+                string root = null;
+                try { root = Path.GetPathRoot(RootDir); } catch { }
+                r["drive"] = (root ?? "").TrimEnd('\\');
+                r["free"] = free;
+                r["backupBytes"] = backup;
+                r["level"] = free.HasValue ? Diag.DiskSpace.Level(free.Value, backup) : null;
+                diskCache = r;
+                diskAt = DateTime.UtcNow;
+                return r;
+            }
+        }
+
+        static long? DriveFreeSpace(string path)
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(path));
+            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+            var drive = new DriveInfo(root);
+            return drive.IsReady ? (long?)drive.AvailableFreeSpace : null;
+        }
+
+        // Size of the newest backup; without one, the size of the worlds (an estimate of the next backup; kept for 10 minutes).
+        static long NewestBackupBytes()
+        {
+            try
+            {
+                if (Directory.Exists(BackupsDir))
+                {
+                    var newest = new DirectoryInfo(BackupsDir).GetFiles("backup_*.zip").OrderByDescending(x => x.Name).FirstOrDefault();
+                    if (newest != null) return newest.Length;
+                }
+                var worlds = WorldsDir;
+                if (worldsEstimateDir == worlds && DateTime.UtcNow - worldsEstimateAt < TimeSpan.FromMinutes(10)) return worldsEstimate;
+                long sum = 0;
+                if (Directory.Exists(worlds))
+                    foreach (var file in new DirectoryInfo(worlds).EnumerateFiles("*", SearchOption.AllDirectories)) sum += file.Length;
+                worldsEstimate = sum;
+                worldsEstimateDir = worlds;
+                worldsEstimateAt = DateTime.UtcNow;
+                return sum;
+            }
+            catch (Exception e) { LogError(e); return 0; }
         }
 
         // Runs a script with administrator permission (UAC). Returns cancelledText if the user declines, an error text if it cannot be

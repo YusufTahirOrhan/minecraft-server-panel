@@ -111,7 +111,7 @@ foreach (`$lang in 'tr', 'en') {
     'cs' {
       $r = Invoke-Ps 'cs' 'cs\run-cs.ps1'
       $t = Get-Totals $r.Lines '^RESULT good=(\d+) bad=(\d+)'
-      $ok = $r.Code -eq 0 -and $t.Count -eq 7 -and $t.Failed -eq 0   # Probe, ProbeFeatures, ProbeMinimap, ProbeWorld3D, ProbeBackupFolders, ProbeCloud, ProbeStats
+      $ok = $r.Code -eq 0 -and $t.Count -eq 8 -and $t.Failed -eq 0   # Probe, ProbeFeatures, ProbeMinimap, ProbeWorld3D, ProbeBackupFolders, ProbeCloud, ProbeStats, ProbeDiagnostics
       $each = (@($r.Lines | Where-Object { $_ -match '^RESULT good=' }) -join ' / ')
       Add-Result 'cs' $ok ('{0} passed, {1} failed ({2})' -f $t.Passed, $t.Failed, $each) $r
     }
@@ -130,9 +130,13 @@ foreach (`$lang in 'tr', 'en') {
         $v = Invoke-Child 'ui-view' $node.Source @((Join-Path $TestsDir 'ui\test-view.js'), (Join-Path $RepoRoot 'app\panel'))
         $vok = $v.Code -eq 0 -and @($v.Lines | Where-Object { $_ -eq 'ALL VIEW TESTS PASSED' }).Count -eq 1
         $vline = [string](@($v.Lines | Where-Object { $_ -like 'VIEW RESULT *' }) | Select-Object -Last 1)
-        $r.Lines = @($r.Lines) + @($m.Lines) + @($v.Lines)
-        $all = $ok -and $mok -and $vok
-        Add-Result 'ui' $all $(if ($all) { 'all checks passed; ' + $mline + '; ' + $vline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } elseif (-not $mok) { 'mesh tests failed: ' + $mline } else { 'view tests failed: ' + $vline }) $r
+        # QR encoder of panel.js (qrMatrix, versions 1-10) read back by an independent reader; the "Add to Minecraft" link
+        $q = Invoke-Child 'ui-qr' $node.Source @((Join-Path $TestsDir 'ui\test-qr.js'), (Join-Path $RepoRoot 'app\panel'))
+        $qok = $q.Code -eq 0 -and @($q.Lines | Where-Object { $_ -eq 'ALL QR TESTS PASSED' }).Count -eq 1
+        $qline = [string](@($q.Lines | Where-Object { $_ -like 'QR RESULT *' }) | Select-Object -Last 1)
+        $r.Lines = @($r.Lines) + @($m.Lines) + @($v.Lines) + @($q.Lines)
+        $all = $ok -and $mok -and $vok -and $qok
+        Add-Result 'ui' $all $(if ($all) { 'all checks passed; ' + $mline + '; ' + $vline + '; ' + $qline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } elseif (-not $mok) { 'mesh tests failed: ' + $mline } elseif (-not $vok) { 'view tests failed: ' + $vline } else { 'QR tests failed: ' + $qline }) $r
       }
     }
   }

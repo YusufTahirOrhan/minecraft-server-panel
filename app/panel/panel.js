@@ -186,7 +186,7 @@
       'player.operatorBadge': 'yönetici',
       'player.operatorBadgeTitle': 'Bu oyuncu yönetici (operator)',
       'player.bedrockBadge': 'Bedrock',
-      'player.bedrockBadgeTitle': 'Telefon, tablet ya da konsoldan (Bedrock Edition) Geyser ile giriyor',
+      'player.bedrockBadgeTitle': 'Telefon, tablet ya da bilgisayardan (Bedrock Edition) Geyser ile giriyor',
       'player.remove': 'Çıkar',
       'player.removeTitle': '{name} adlı oyuncuyu sunucudan çıkar',
       'player.targetLabel': '{name} kimin yanına ışınlansın',
@@ -763,7 +763,7 @@
       'javaSetup.computerOnly': 'Kurulum yalnızca bilgisayardaki panelden yapılabilir.',
       'javaSetup.progress': 'Java sunucusunun kurulma ilerlemesi',
       'geyser.title': 'Bedrock oyuncuları (Geyser)',
-      'geyser.key': 'Telefon, tablet ve konsoldan (Bedrock Edition) girilebilsin',
+      'geyser.key': 'Telefon ve tabletlerden (Bedrock Edition) girilebilsin',
       'geyser.note': 'Açılınca Geyser ve Floodgate eklentileri GeyserMC\'nin resmî sitesinden indirilir, özetleri doğrulanır ve Java sunucusuna kurulur. Bedrock oyuncuları Xbox hesaplarıyla girer; adlarının başına Floodgate öneki (varsayılan ".") eklenir. Kapatınca eklentiler silinmez, java\\plugins-disabled klasörüne taşınır. Yalnızca sunucu kapalıyken değiştirilebilir.',
       'geyser.update': 'Geyser\'i güncelle',
       'geyser.computerOnly': 'Açıp kapatmak yalnızca bilgisayardaki panelden yapılabilir.',
@@ -779,8 +779,8 @@
       'geyser.turnOffQuestion': 'Bedrock oyuncuları kapatılsın mı?',
       'geyser.turnOffText': 'Geyser ve Floodgate java\\plugins-disabled klasörüne taşınır (silinmez); yeniden açınca oradan geri alınır.',
       'geyser.turnOff': 'Kapat',
-      'geyser.join': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez. Cihaz bu bilgisayarla aynı ağda olmalı ve oyunun sürümünü Geyser desteklemeli (çok yeni bir sürüm Geyser güncellenene kadar giremeyebilir).',
-      'geyser.joinNoNetwork': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez.',
+      'geyser.join': 'Telefondan ya da tabletten: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez. Cihaz bu bilgisayarla aynı ağda olmalı ve oyunun sürümünü Geyser desteklemeli (çok yeni bir sürüm Geyser güncellenene kadar giremeyebilir). Konsollar (Xbox, PlayStation, Switch) listeye kendi sunucu eklenemediği için giremez.',
+      'geyser.joinNoNetwork': 'Telefondan ya da tabletten: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez.',
       'javaSetup.eulaRequired': "Kurmak için önce Minecraft EULA'yı kabul edin.",
       'javaSetup.stopFirst': 'Kurmak için önce sunucuyu kapatın.',
       'javaSetup.failed': 'Kurulum tamamlanamadı: {message}',
@@ -825,7 +825,121 @@
       'banner.javaFirewall': 'Güvenlik duvarında Java sunucusu için izin kuralı yok: yerel ağdaki oyuncular bağlanamaz. Kuralları eklemek için Windows bir kez izin ister.',
       'banner.javaFirewallRemote': 'Güvenlik duvarında Java sunucusu için izin kuralı yok: yerel ağdaki oyuncular bağlanamaz. Kurallar bilgisayardaki panelden eklenebilir.',
       'banner.javaFirewallButton': 'Kuralları ekle',
-      'banner.javaFirewallWaiting': 'Windows izni bekleniyor…'
+      'banner.javaFirewallWaiting': 'Windows izni bekleniyor…',
+      'diag.open': 'Bağlanamıyor musun? Kontrol et',
+      'diag.title': 'Bağlantı kontrolü',
+      'diag.again': 'Yeniden kontrol et',
+      'diag.checking': 'Kontrol ediliyor…',
+      'diag.checkedAt': '{time} itibarıyla',
+      'diag.error': 'Kontrol yapılamadı; biraz sonra yeniden deneyin.',
+      'diag.unknownProgram': 'bilinmeyen bir program',
+      'diag.overall.ok': 'Bu bilgisayarda bağlanmayı engelleyen bir şey bulunmadı. Sorun sürerse aşağıdaki notlara bakın.',
+      'diag.overall.warn': 'Bağlanmayı etkileyebilecek uyarılar var.',
+      'diag.overall.fail': 'Bağlanmayı engelleyen sorunlar bulundu.',
+      'diag.status.ok': 'Tamam',
+      'diag.status.warn': 'Uyarı',
+      'diag.status.fail': 'Sorun',
+      'diag.status.info': 'Bilgi',
+      'diag.status.skip': 'Atlandı',
+      'diag.status.unknown': 'Bilinmiyor',
+      'diag.noteNetwork': 'Telefon ile bilgisayar aynı ağda olmalı. Misafir Wi-Fi ağları ve bazı modemlerdeki "istemci yalıtımı" (AP isolation) ayarı cihazların birbirini görmesini engeller; panel bunu göremez.',
+      'diag.noteIos': 'iPhone ve iPad\'de Ayarlar > Minecraft > Yerel Ağ izni açık olmalı.',
+      'diag.noteSecurity': 'Başka bir güvenlik programının güvenlik duvarı da bağlantıları engelleyebilir; panel yalnızca Windows Güvenlik Duvarı\'nı denetler.',
+      'diag.noteReadOnly': 'Bu kontrol yalnızca okur, hiçbir ayarı değiştirmez.',
+      'diag.server': 'Sunucu',
+      'diag.server.ok': 'Sunucu çalışıyor.',
+      'diag.server.info': 'Sunucu açılıyor ya da kapanıyor; birkaç saniye sonra yeniden kontrol edin.',
+      'diag.server.fail': 'Panelin yönetmediği bir sunucu çalışıyor; önce onu durdurun (üstteki uyarıya bakın).',
+      'diag.server.skip': 'Sunucu kapalı: oyuncuların girebilmesi için başlatın. Diğer denetimler yine yapıldı.',
+      'diag.ports': 'Bağlantı noktası',
+      'diag.ports.ok': 'Sunucu {port} bağlantı noktasını dinliyor.',
+      'diag.ports.fail': '{protocol} {port} bağlantı noktasını başka bir program kullanıyor: {program}. Sunucu bu noktayı açamaz; o programı kapatın (örneğin bu bilgisayarda açık Minecraft ya da başka bir sunucu).',
+      'diag.ports.skip': 'Bağlantı noktası sunucu çalışırken denetlenir; şu an başka bir program onu tutmuyor.',
+      'diag.ports.unknown': 'Bağlantı noktaları okunamadı.',
+      'diag.portsClosed': 'Dinlenen bağlantı noktası',
+      'diag.portsClosed.fail': 'Sunucu çalışıyor ama {protocol} {port} bağlantı noktasını dinlemiyor. Sunucuyu yeniden başlatın; sorun sürerse sunucu günlüğüne bakın.',
+      'diag.portsClosed.warn': 'Sunucu IPv6 bağlantı noktasını ({protocol} {port}) dinlemiyor; IPv4 ile bağlanma etkilenmez.',
+      'diag.customPort': 'Değiştirilmiş bağlantı noktası',
+      'diag.customPort.warn': 'Sunucu {port} bağlantı noktasını kullanıyor; güvenlik duvarı kuralları yalnızca {default} için eklendi. Oyuncular giremiyorsa {default} değerine geri alın.',
+      'diag.firewallRules': 'Güvenlik duvarı kuralları',
+      'diag.firewallRules.ok': 'Sunucunun izin kuralları yerinde.',
+      'diag.firewallRules.warn': 'Panelin eklediği izin kuralları eksik ya da değişmiş. Kuralları elle eklemediyseniz yerel ağdaki oyuncular giremeyebilir.',
+      'diag.firewallRules.unknown': 'Güvenlik duvarı kuralları okunamadı.',
+      'diag.firewallBlock': 'Engelleme kuralları',
+      'diag.firewallBlock.ok': 'Sunucuyu özel ağda engelleyen bir kural yok.',
+      'diag.firewallBlock.fail': 'Güvenlik duvarında sunucuyu özel ağda engelleyen {n} kural var (çoğunlukla Windows\'un "erişime izin verilsin mi" sorusunda İptal seçilince oluşur). Windows Defender Güvenlik Duvarı > Gelişmiş ayarlar > Gelen Kuralları içinde bulup kapatın; panel bu kuralları silmez.',
+      'diag.firewallBlock.unknown': 'Engelleme kuralları okunamadı.',
+      'diag.firewallProfile': 'Özel ağ güvenlik duvarı',
+      'diag.firewallProfile.ok': 'Özel ağlarda izin kuralları geçerli.',
+      'diag.firewallProfile.fail': 'Özel ağlar için "Tüm gelen bağlantıları engelle" açık: izin kuralları işlemez. Windows Güvenliği > Güvenlik duvarı ve ağ koruması > Özel ağ içinde bu seçeneği kapatın.',
+      'diag.firewallProfile.unknown': 'Güvenlik duvarı ayarı okunamadı.',
+      'diag.networkProfile': 'Ağ türü',
+      'diag.networkProfile.ok': 'Bilgisayar özel ağda.',
+      'diag.networkProfile.fail': 'Ağ "Ortak" olarak ayarlı ({names}): güvenlik duvarı sunucuya gelen bağlantıları engeller. Ev ağınızsa "Özel" yapın (Ayarlar > Ağ ve İnternet > ağın özellikleri).',
+      'diag.networkProfile.warn': 'Bilgisayar bir etki alanı (iş) ağında ({names}): kuralları ağ yöneticisi belirler.',
+      'diag.networkProfile.skip': 'Varsayılan ağ geçidi olan bir ağ bağlantısı yok.',
+      'diag.networkProfile.unknown': 'Ağ türü okunamadı.',
+      'diag.addresses': 'Adres',
+      'diag.addresses.ok': 'Bu bilgisayarın yerel ağ adresi: {ip}',
+      'diag.addresses.info': 'Bilgisayarın birden çok adresi var ({ips}); telefonun bağlı olduğu ağdakini kullanın.',
+      'diag.addresses.warn': 'Bir bağlantı 169.254 ile başlayan bir adres almış ({ips}): o bağlantı modemden adres alamıyor.',
+      'diag.addresses.fail': 'Bilgisayar bir yerel ağa bağlı değil.',
+      'diag.javaVersion': 'Minecraft sürümü',
+      'diag.javaVersion.info': 'Java sunucusu Minecraft {version} sürümünde: Java oyuncuları aynı sürümü seçmeli.',
+      'diag.geyserVersion': 'Geyser',
+      'diag.geyserVersion.ok': 'Geyser güncel.',
+      'diag.geyserVersion.warn': 'Geyser\'in daha yeni bir sürümü var: oyunun yeni sürümündeki Bedrock oyuncuları giremeyebilir. Geyser kartından güncelleyin.',
+      'diag.geyserVersion.unknown': 'Geyser sürümü henüz denetlenmedi.',
+      'diag.version': 'Sunucu sürümü',
+      'diag.version.ok': 'Sunucu sürümü ({installed}) güncel.',
+      'diag.version.fail': 'Sunucu {installed} sürümünde, en yeni sürüm {latest}: güncellenmiş oyunlar eski sunucuya giremez. Sürüm kartından güncelleyin.',
+      'diag.version.unknown': 'En yeni sürüm son bir gün içinde denetlenmedi; Sürüm kartından denetleyin.',
+      'diag.joinBedrock': 'Nasıl girilir',
+      'diag.joinBedrock.info': 'Telefon aynı ağdayken Minecraft > Oyna > Arkadaşlar > LAN Oyunları altında "{name}" görünür. Görünmezse Sunucular > Sunucu Ekle: adres {ip}, bağlantı noktası {port}.',
+      'diag.joinJava': 'Java oyuncuları',
+      'diag.joinJava.info': 'Minecraft Java Edition > Çok Oyunculu > Sunucu Ekle: adres {ip}:{port}.',
+      'diag.joinGeyser': 'Bedrock oyuncuları',
+      'diag.joinGeyser.info': 'Telefon ve tabletler Oyna > Sunucular > Sunucu Ekle ile girer: adres {ip}, bağlantı noktası {port}. Java sunucusu LAN Oyunları altında görünmez.',
+      'diag.lanVisibility': 'LAN görünürlüğü',
+      'diag.lanVisibility.warn': 'server.properties içinde enable-lan-visibility=false: sunucu LAN Oyunları altında görünmez, oyuncular adresle eklemeli.',
+      'diag.allowlist': 'İzin listesi',
+      'diag.allowlist.info': 'İzin listesi açık: yalnızca listedeki oyuncular girebilir.',
+      'diag.full': 'Sunucu dolu',
+      'diag.full.warn': 'Sunucu dolu ({n}/{max}): yeni oyuncular giremez.',
+      'diag.disk': 'Boş disk alanı',
+      'diag.disk.ok': '{drive} sürücüsünde {free} boş.',
+      'diag.disk.warn': '{drive} sürücüsünde yalnızca {free} boş: yedekler yakında sığmayabilir. Yer açın.',
+      'diag.disk.fail': '{drive} sürücüsünde yalnızca {free} boş: bir sonraki yedek sığmayabilir ve dünya zarar görebilir. Hemen yer açın.',
+      'diag.disk.unknown': 'Boş alan okunamadı.',
+      'diag.fix.versionCard': 'Sürüm kartına git',
+      'diag.fix.geyserCard': 'Geyser kartına git',
+      'diag.fixButton': 'Düzelt (Windows bir kez izin ister)',
+      'diag.fixRemote': 'Ağ türü ve güvenlik duvarı kuralları bilgisayardaki panelden düzeltilebilir.',
+      'diag.fixTitle': 'Bağlantı sorunlarını düzelt',
+      'diag.fix.network': 'Ortak olarak ayarlı ağ Özel yapılacak ({names}).',
+      'diag.fix.firewall': 'Sunucunun güvenlik duvarı izin kuralları yeniden oluşturulacak; başka kurallara dokunulmaz.',
+      'diag.fixPublicWarning': 'Bunu yalnızca ev ağınızda yapın. Kafe, okul, otel gibi herkese açık ağlarda bunu yapmayın.',
+      'diag.fixAsk': 'Windows bir kez yönetici izni ister.',
+      'diag.fixYes': 'Düzelt',
+      'diag.fixWaiting': 'Windows izni bekleniyor…',
+      'join.title': 'Telefonda Minecraft\'a ekle',
+      'join.link': 'Minecraft\'a ekle (bu telefonda)',
+      'join.linkNote': 'Minecraft açılır ve sunucu Sunucular listesine eklenir. Açılmazsa adresi elle girin: {address}',
+      'join.qrShow': 'Telefon kamerasıyla eklemek için QR kodu',
+      'join.qrNote': 'Telefonun kamerasıyla tarayın: Minecraft açılır ve sunucu Sunucular listesine eklenir. Konsollarda çalışmaz. Adres:',
+      'join.qrLabel': 'Sunucuyu Minecraft\'a ekleyen QR kodu: {address}',
+      'geyser.trust': 'İlk girişte oyunun sorduğu "Trust" (güven) sorusuna Evet deyin; bu bir kez sorulur.',
+      'geyser.configWarning': 'Geyser ayarı telefonların bağlanmasını engelleyebilir: {problem}',
+      'geyser.configFile': 'Ayar dosyası: java\\plugins\\Geyser-Spigot\\config.yml (panel bu dosyayı değiştirmez).',
+      'geyser.problem.transport': 'bedrock.transport nethernet değil (both ile oyun, güvenlik duvarının izin vermediği webrtc-port bağlantı noktasına geçer)',
+      'geyser.problem.address': 'bedrock.address 127.0.0.1: yalnızca bu bilgisayar bağlanabilir; 0.0.0.0 yapın',
+      'geyser.problem.port': 'bedrock.port 19132 değil: güvenlik duvarı kuralları yalnızca 19132 için',
+      'geyser.problem.nxs': 'signaling mode nxs: girişler Xbox hizmeti üzerinden kurulur; yerel ağ için builtin önerilir',
+      'diag.geyserConfig': 'Geyser ayarları',
+      'diag.geyserConfig.warn': 'Geyser ayarı telefonların bağlanmasını engelleyebilir: {problem}. Ayar dosyası java\\plugins\\Geyser-Spigot\\config.yml; panel bu dosyayı değiştirmez.',
+      'banner.diskWarn': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: yedekler yakında sığmayabilir.',
+      'banner.diskFail': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: bir sonraki yedek sığmayabilir. Hemen yer açın.',
+      'backup.diskFree': '{drive} sürücüsünde {free} boş'
     },
     en: {
       'page.title': 'Server Panel',
@@ -1004,7 +1118,7 @@
       'player.operatorBadge': 'operator',
       'player.operatorBadgeTitle': 'This player is an operator',
       'player.bedrockBadge': 'Bedrock',
-      'player.bedrockBadgeTitle': 'Joins from a phone, tablet or console (Bedrock Edition) through Geyser',
+      'player.bedrockBadgeTitle': 'Joins from a phone, tablet or computer (Bedrock Edition) through Geyser',
       'player.remove': 'Kick',
       'player.removeTitle': 'Kick {name} from the server',
       'player.targetLabel': 'Player to teleport {name} to',
@@ -1584,7 +1698,7 @@
       'javaSetup.computerOnly': 'The installation can only be started from the panel on the computer.',
       'javaSetup.progress': 'Java server installation progress',
       'geyser.title': 'Bedrock players (Geyser)',
-      'geyser.key': 'Allow joining from phones, tablets and consoles (Bedrock Edition)',
+      'geyser.key': 'Allow joining from phones and tablets (Bedrock Edition)',
       'geyser.note': 'When turned on, the Geyser and Floodgate plugins are downloaded from GeyserMC\'s official site, their checksums are verified and they are installed into the Java server. Bedrock players join with their Xbox account; their names get the Floodgate prefix (default "."). Turning it off does not delete the plugins: they are moved to the java\\plugins-disabled folder. Can only be changed while the server is stopped.',
       'geyser.update': 'Update Geyser',
       'geyser.computerOnly': 'It can only be turned on or off from the panel on the computer.',
@@ -1600,8 +1714,8 @@
       'geyser.turnOffQuestion': 'Turn off Bedrock players?',
       'geyser.turnOffText': 'Geyser and Floodgate are moved to the java\\plugins-disabled folder (not deleted); turning it on again takes them back from there.',
       'geyser.turnOff': 'Turn off',
-      'geyser.join': 'From a phone, tablet or console: Play > Servers > Add Server; address {ip}, port {port}. The server does not appear under "LAN Games". The device must be on the same network as this computer and Geyser must support its game version (a very new version may not get in until Geyser is updated).',
-      'geyser.joinNoNetwork': 'From a phone, tablet or console: Play > Servers > Add Server; address: this computer\'s local network address, port {port}. The server does not appear under "LAN Games".',
+      'geyser.join': 'From a phone or tablet: Play > Servers > Add Server; address {ip}, port {port}. The server does not appear under "LAN Games". The device must be on the same network as this computer and Geyser must support its game version (a very new version may not get in until Geyser is updated). Consoles (Xbox, PlayStation, Switch) cannot join, because they cannot add their own servers to the list.',
+      'geyser.joinNoNetwork': 'From a phone or tablet: Play > Servers > Add Server; address: this computer\'s local network address, port {port}. The server does not appear under "LAN Games".',
       'javaSetup.eulaRequired': 'Accept the Minecraft EULA first to install.',
       'javaSetup.stopFirst': 'Stop the server first to install.',
       'javaSetup.failed': 'The installation could not be completed: {message}',
@@ -1646,7 +1760,121 @@
       'banner.javaFirewall': 'There is no firewall allow rule for the Java server: players on the local network cannot connect. Windows asks for permission once to add the rules.',
       'banner.javaFirewallRemote': 'There is no firewall allow rule for the Java server: players on the local network cannot connect. The rules can be added from the panel on the computer.',
       'banner.javaFirewallButton': 'Add the rules',
-      'banner.javaFirewallWaiting': 'Waiting for Windows permission…'
+      'banner.javaFirewallWaiting': 'Waiting for Windows permission…',
+      'diag.open': 'Can\'t join? Run a check',
+      'diag.title': 'Connection check',
+      'diag.again': 'Check again',
+      'diag.checking': 'Checking…',
+      'diag.checkedAt': 'as of {time}',
+      'diag.error': 'The check could not run; try again in a moment.',
+      'diag.unknownProgram': 'an unknown program',
+      'diag.overall.ok': 'Nothing on this computer that stops players from joining was found. If the problem continues, see the notes below.',
+      'diag.overall.warn': 'There are warnings that may affect joining.',
+      'diag.overall.fail': 'Problems that stop players from joining were found.',
+      'diag.status.ok': 'OK',
+      'diag.status.warn': 'Warning',
+      'diag.status.fail': 'Problem',
+      'diag.status.info': 'Info',
+      'diag.status.skip': 'Skipped',
+      'diag.status.unknown': 'Unknown',
+      'diag.noteNetwork': 'The phone and the computer must be on the same network. Guest Wi-Fi networks and the "client isolation" (AP isolation) setting of some routers stop devices from seeing each other; the panel cannot see this.',
+      'diag.noteIos': 'On iPhone and iPad, Settings > Minecraft > Local Network must be on.',
+      'diag.noteSecurity': 'The firewall of another security program can also block connections; the panel checks only Windows Firewall.',
+      'diag.noteReadOnly': 'This check only reads; it changes no setting.',
+      'diag.server': 'Server',
+      'diag.server.ok': 'The server is running.',
+      'diag.server.info': 'The server is starting or stopping; check again in a few seconds.',
+      'diag.server.fail': 'A server the panel does not manage is running; stop it first (see the warning at the top).',
+      'diag.server.skip': 'The server is off: start it so players can join. The other checks were still done.',
+      'diag.ports': 'Port',
+      'diag.ports.ok': 'The server is listening on port {port}.',
+      'diag.ports.fail': 'Another program is using {protocol} port {port}: {program}. The server cannot open it; close that program (for example Minecraft open on this computer, or another server).',
+      'diag.ports.skip': 'The port is checked while the server runs; no other program holds it now.',
+      'diag.ports.unknown': 'The ports could not be read.',
+      'diag.portsClosed': 'Listening port',
+      'diag.portsClosed.fail': 'The server is running but not listening on {protocol} port {port}. Restart the server; if the problem continues, check the server log.',
+      'diag.portsClosed.warn': 'The server is not listening on the IPv6 port ({protocol} {port}); joining over IPv4 is not affected.',
+      'diag.customPort': 'Changed port',
+      'diag.customPort.warn': 'The server uses port {port}; the firewall rules were added only for {default}. If players cannot join, set it back to {default}.',
+      'diag.firewallRules': 'Firewall rules',
+      'diag.firewallRules.ok': 'The server\'s allow rules are in place.',
+      'diag.firewallRules.warn': 'The allow rules the panel adds are missing or changed. Unless you added rules by hand, players on the local network may not be able to join.',
+      'diag.firewallRules.unknown': 'The firewall rules could not be read.',
+      'diag.firewallBlock': 'Block rules',
+      'diag.firewallBlock.ok': 'No rule blocks the server on private networks.',
+      'diag.firewallBlock.fail': 'There are {n} firewall rules that block the server on private networks (usually made when Cancel was chosen in the Windows "allow access" prompt). Find and turn them off in Windows Defender Firewall > Advanced settings > Inbound Rules; the panel does not delete them.',
+      'diag.firewallBlock.unknown': 'The block rules could not be read.',
+      'diag.firewallProfile': 'Private network firewall',
+      'diag.firewallProfile.ok': 'Allow rules apply on private networks.',
+      'diag.firewallProfile.fail': '"Block all incoming connections" is on for private networks: allow rules do not apply. Turn it off in Windows Security > Firewall & network protection > Private network.',
+      'diag.firewallProfile.unknown': 'The firewall setting could not be read.',
+      'diag.networkProfile': 'Network type',
+      'diag.networkProfile.ok': 'The computer is on a private network.',
+      'diag.networkProfile.fail': 'The network is set to "Public" ({names}): the firewall blocks connections to the server. If it is your home network, set it to "Private" (Settings > Network & internet > the network\'s properties).',
+      'diag.networkProfile.warn': 'The computer is on a domain (work) network ({names}): the network administrator sets the rules.',
+      'diag.networkProfile.skip': 'There is no network connection with a default gateway.',
+      'diag.networkProfile.unknown': 'The network type could not be read.',
+      'diag.addresses': 'Address',
+      'diag.addresses.ok': 'This computer\'s local network address: {ip}',
+      'diag.addresses.info': 'The computer has more than one address ({ips}); use the one on the network the phone is on.',
+      'diag.addresses.warn': 'A connection got an address starting with 169.254 ({ips}): it cannot get an address from the router.',
+      'diag.addresses.fail': 'The computer is not connected to a local network.',
+      'diag.javaVersion': 'Minecraft version',
+      'diag.javaVersion.info': 'The Java server runs Minecraft {version}: Java players must choose the same version.',
+      'diag.geyserVersion': 'Geyser',
+      'diag.geyserVersion.ok': 'Geyser is up to date.',
+      'diag.geyserVersion.warn': 'A newer Geyser is available: Bedrock players on a newer game version may not be able to join. Update it from the Geyser card.',
+      'diag.geyserVersion.unknown': 'The Geyser version has not been checked yet.',
+      'diag.version': 'Server version',
+      'diag.version.ok': 'The server version ({installed}) is up to date.',
+      'diag.version.fail': 'The server is on {installed} and the newest version is {latest}: updated games cannot join an older server. Update it from the Version card.',
+      'diag.version.unknown': 'The newest version was not checked in the last day; check it from the Version card.',
+      'diag.joinBedrock': 'How to join',
+      'diag.joinBedrock.info': 'With the phone on the same network, "{name}" appears under Minecraft > Play > Friends > LAN Games. If it does not, use Servers > Add Server: address {ip}, port {port}.',
+      'diag.joinJava': 'Java players',
+      'diag.joinJava.info': 'Minecraft Java Edition > Multiplayer > Add Server: address {ip}:{port}.',
+      'diag.joinGeyser': 'Bedrock players',
+      'diag.joinGeyser.info': 'Phones and tablets join with Play > Servers > Add Server: address {ip}, port {port}. The Java server does not appear under LAN Games.',
+      'diag.lanVisibility': 'LAN visibility',
+      'diag.lanVisibility.warn': 'enable-lan-visibility=false in server.properties: the server does not appear under LAN Games, players must add it by address.',
+      'diag.allowlist': 'Allowlist',
+      'diag.allowlist.info': 'The allowlist is on: only players on the list can join.',
+      'diag.full': 'Server full',
+      'diag.full.warn': 'The server is full ({n}/{max}): new players cannot join.',
+      'diag.disk': 'Free disk space',
+      'diag.disk.ok': '{free} free on drive {drive}.',
+      'diag.disk.warn': 'Only {free} free on drive {drive}: backups may soon not fit. Free up some space.',
+      'diag.disk.fail': 'Only {free} free on drive {drive}: the next backup may not fit and the world may be damaged. Free up space now.',
+      'diag.disk.unknown': 'The free space could not be read.',
+      'diag.fix.versionCard': 'Go to the Version card',
+      'diag.fix.geyserCard': 'Go to the Geyser card',
+      'diag.fixButton': 'Fix it (Windows asks for permission once)',
+      'diag.fixRemote': 'The network type and the firewall rules can be fixed from the panel on the computer.',
+      'diag.fixTitle': 'Fix the connection problems',
+      'diag.fix.network': 'The network set to Public will be made Private ({names}).',
+      'diag.fix.firewall': 'The server\'s firewall allow rules will be created again; other rules are not touched.',
+      'diag.fixPublicWarning': 'Do this only on your home network. Do not do this on public networks such as cafes, schools or hotels.',
+      'diag.fixAsk': 'Windows asks for administrator permission once.',
+      'diag.fixYes': 'Fix',
+      'diag.fixWaiting': 'Waiting for Windows permission…',
+      'join.title': 'Add to Minecraft on a phone',
+      'join.link': 'Add to Minecraft (on this phone)',
+      'join.linkNote': 'Minecraft opens and the server is added to the Servers list. If it does not open, enter the address by hand: {address}',
+      'join.qrShow': 'QR code to add it with a phone camera',
+      'join.qrNote': 'Scan it with the phone camera: Minecraft opens and the server is added to the Servers list. It does not work on consoles. Address:',
+      'join.qrLabel': 'QR code that adds the server to Minecraft: {address}',
+      'geyser.trust': 'Answer Yes to the "Trust" question the game asks on the first join; it is asked only once.',
+      'geyser.configWarning': 'A Geyser setting may stop phones from joining: {problem}',
+      'geyser.configFile': 'Settings file: java\\plugins\\Geyser-Spigot\\config.yml (the panel does not change this file).',
+      'geyser.problem.transport': 'bedrock.transport is not nethernet (with both, play moves to webrtc-port, which the firewall does not allow)',
+      'geyser.problem.address': 'bedrock.address is 127.0.0.1: only this computer can connect; set it to 0.0.0.0',
+      'geyser.problem.port': 'bedrock.port is not 19132: the firewall rules cover only 19132',
+      'geyser.problem.nxs': 'signaling mode is nxs: joins are set up through the Xbox service; builtin is recommended on a local network',
+      'diag.geyserConfig': 'Geyser settings',
+      'diag.geyserConfig.warn': 'A Geyser setting may stop phones from joining: {problem}. The settings file is java\\plugins\\Geyser-Spigot\\config.yml; the panel does not change it.',
+      'banner.diskWarn': 'Only {free} of free space is left on drive {drive}: backups may soon not fit.',
+      'banner.diskFail': 'Only {free} of free space is left on drive {drive}: the next backup may not fit. Free up space now.',
+      'backup.diskFree': '{free} free on drive {drive}'
     }
   };
 
@@ -1681,6 +1909,10 @@
     backups: null,   // /api/backups
     disconnected: 0,         // consecutive unanswered status requests
     oldSession: 0,
+    diag: null,           // /api/diagnostics (connection check; loaded when its card is opened)
+    diagLoading: false,
+    diagError: false,
+    diagFixing: false,
     busy: new Set(),
     log: { file: '', position: -1, empty: false },
     commands: [],
@@ -2108,6 +2340,9 @@
     $('overlay').classList.toggle('hidden', state.disconnected < 2);
     updateButtons();
     renderBanner();
+    renderDiskNote();
+    renderDiagnostics();
+    renderJoin();
     renderOnline();
     renderHistory();
     mapPlayers();
@@ -2326,6 +2561,10 @@
       if (d.status === 'orphaned') {
         type = 'error';
         text = t(state.local === false ? 'banner.orphanedRemote' : 'banner.orphanedLocal');
+      } else if (d.disk && d.disk.level === 'fail') {
+        // Low disk space (GET /api/status disk; thresholds in Diagnostics.cs DiskSpace): the next backup may not fit.
+        type = 'error';
+        text = t('banner.diskFail', { free: sizeText(d.disk.free), drive: d.disk.drive || '' });
       } else if (autoUpdating(d)) {
         text = t('banner.autoUpdate');
       } else if (d.updateRunning) {
@@ -2342,6 +2581,8 @@
       } else if (state.oldSession >= 2) {
         text = t('banner.oldSession');
         button = el('button', { class: 'button secondary small', onclick: fixPower }, t('banner.fixPower'));
+      } else if (d.disk && d.disk.level === 'warn') {
+        text = t('banner.diskWarn', { free: sizeText(d.disk.free), drive: d.disk.drive || '' });
       }
     }
     if (!text) {
@@ -2375,6 +2616,114 @@
     e.currentTarget.disabled = true;
     await action('/api/stop', {});
     state.oldSession = 0;
+  }
+
+  // Free space on the server's drive under the backup list (from GET /api/status).
+  function renderDiskNote() {
+    const p = $('backupDisk');
+    const k = connected() && state.status ? state.status.disk : null;
+    p.className = 'note' + (k && k.level === 'fail' ? ' error-text' : k && k.level === 'warn' ? ' warning-text' : '');
+    p.classList.toggle('hidden', !k || k.free == null);
+    p.textContent = k && k.free != null ? t('backup.diskFree', { free: sizeText(k.free), drive: k.drive || '' }) : '';
+  }
+
+  // ------------------------------------------------------------ Connection check ("Can't join?")
+
+  // A read-only check of what can stop players from joining (GET /api/diagnostics; the items and their order come from the
+  // panel, Diagnostics.cs). The computer runs it afresh; a phone gets the panel's latest result (kept for 20 seconds).
+  // Texts: diag.<id> (title) and diag.<id>.<status>.
+  const DIAG_LABEL = { ok: 'on', warn: 'warning', fail: 'fail', info: 'new' };
+
+  async function runDiagnostics() {
+    $('cardDiagnostics').classList.remove('hidden');
+    if (state.diagLoading) return;
+    state.diagLoading = true;
+    state.diagError = false;
+    renderDiagnostics();
+    try {
+      const y = await apiGet('/api/diagnostics' + (state.local ? '?refresh=1' : ''));
+      if (y && y.done) state.diag = y;
+      else state.diagError = true;
+    } catch (e) {
+      state.diagError = true;
+    } finally {
+      state.diagLoading = false;
+      renderDiagnostics();
+    }
+  }
+
+  function diagParams(x) {
+    const p = Object.assign({}, x.params || {});
+    if (x.id === 'disk') p.free = sizeText(p.free);
+    if (x.id === 'ports' && x.status === 'fail' && !p.program) p.program = t('diag.unknownProgram');
+    if (x.id === 'networkProfile' && !p.names) p.names = '—';
+    if (x.id === 'geyserConfig') p.problem = geyserProblem(p.setting);
+    return p;
+  }
+
+  // Network type and firewall rules: fixed together with one Windows permission prompt (server computer only). The panel works out
+  // again what to change; the dialog only lists it.
+  async function fixConnection() {
+    const items = array(state.diag && state.diag.items);
+    const network = items.find((x) => x.fix === 'network');
+    const firewall = items.some((x) => x.fix === 'firewall');
+    if (!state.local || (!network && !firewall) || state.diagFixing) return;
+    const lines = [];
+    if (network) lines.push(t('diag.fix.network', diagParams(network)));
+    if (firewall) lines.push(t('diag.fix.firewall'));
+    if (network) lines.push(t('diag.fixPublicWarning'));
+    lines.push(t('diag.fixAsk'));
+    if (!await ask(t('diag.fixTitle'), lines.join(' '), t('diag.fixYes'))) return;
+    state.diagFixing = true;
+    renderDiagnostics();
+    try {
+      const s = await action('/api/diagnostics/fix', { network: !!network, firewall });
+      if (s.diagnostics && s.diagnostics.done) state.diag = s.diagnostics;
+    } finally {
+      state.diagFixing = false;
+      $('banner').dataset.signature = '';
+      renderDiagnostics();
+    }
+  }
+
+  function showCard(card) {
+    if (card && !card.classList.contains('hidden')) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderDiagnostics() {
+    if ($('cardDiagnostics').classList.contains('hidden')) return;
+    const y = state.diag;
+    const ul = $('diagList');
+    const fixes = array(y && y.items).filter((x) => x.fix === 'network' || x.fix === 'firewall');
+    const fixButton = $('btnDiagnosticsFix');
+    $('diagFix').classList.toggle('hidden', !state.local || !fixes.length || state.diagLoading);
+    $('diagFixRemote').classList.toggle('hidden', state.local !== false || !fixes.length);
+    fixButton.disabled = state.diagFixing;
+    fixButton.textContent = state.diagFixing ? t('diag.fixWaiting') : t('diag.fixButton');
+    const signature = JSON.stringify([y, state.diagLoading, state.diagError]);
+    if (ul.dataset.signature === signature) return;
+    ul.dataset.signature = signature;
+    const again = $('btnDiagnosticsAgain');
+    again.disabled = state.diagLoading;
+    again.textContent = state.diagLoading ? t('diag.checking') : t('diag.again');
+    const time = y && y.checkedAt ? new Date(y.checkedAt) : null;
+    $('diagTime').textContent = time && !isNaN(time) ? t('diag.checkedAt', { time: timeFormat.format(time) }) : '';
+    const summary = $('diagSummary');
+    const fail = !state.diagLoading && (state.diagError || (y && y.overall === 'fail'));
+    summary.className = 'note top-note' + (fail ? ' error-text' : '');
+    summary.textContent = state.diagLoading ? t('diag.checking') : state.diagError ? t('diag.error')
+      : y ? t('diag.overall.' + (y.overall === 'fail' || y.overall === 'warn' ? y.overall : 'ok')) : '';
+    ul.textContent = '';
+    for (const x of array(y && y.items)) {
+      const key = 'diag.' + x.id;
+      const fix = x.fix === 'versionCard' ? $('cardVersion') : x.fix === 'geyserCard' ? $('cardGeyser') : null;
+      ul.append(el('li', null,
+        el('span', { class: 'label' + (DIAG_LABEL[x.status] ? ' ' + DIAG_LABEL[x.status] : '') }, t('diag.status.' + x.status)),
+        el('div', { class: 'body' },
+          el('div', { class: 'name' }, t(key)),
+          el('div', { class: 'alt' }, t(key + '.' + x.status, diagParams(x))),
+          fix ? el('button', { type: 'button', class: 'link', onclick: () => showCard(fix) }, t('diag.fix.' + x.fix)) : null)));
+    }
   }
 
   // ------------------------------------------------------------ Server type (Bedrock / Java)
@@ -2516,7 +2865,18 @@
     const ip = connected() ? addressOrder(array(state.status.ip))[0] : null;
     writeResult($('geyserJoin'), !g.enabled ? null
       : ip ? t('geyser.join', { ip, port: g.port || 19132 }) : t('geyser.joinNoNetwork', { port: g.port || 19132 }));
+    $('geyserTrust').classList.toggle('hidden', !g.enabled);
+    // Settings in Geyser's config.yml that can stop phones from joining (read by the panel, never changed).
+    const warnings = g.enabled ? array(g.warnings).filter((w) => typeof w === 'string') : [];
+    const list = $('geyserWarnings');
+    list.classList.toggle('hidden', !warnings.length);
+    list.textContent = '';
+    for (const w of warnings) list.append(el('li', null, t('geyser.configWarning', { problem: geyserProblem(w) })));
+    if (warnings.length) list.append(el('li', null, t('geyser.configFile')));
   }
+
+  const GEYSER_PROBLEMS = ['transport', 'address', 'port', 'nxs'];
+  const geyserProblem = (w) => (GEYSER_PROBLEMS.includes(w) ? t('geyser.problem.' + w) : String(w));
 
   async function setGeyser(on) {
     if (state.busy.has('geyser') || !state.local) return;
@@ -4277,16 +4637,22 @@
   function renderQr(address) {
     const box = $('phoneQr');
     box.textContent = '';
-    const m = address ? qrMatrix(address) : null;
-    box.classList.toggle('hidden', !m);
-    if (!m) return;
+    const svg = address ? qrImage(address, t('phone.qrLabel', { address })) : null;
+    box.classList.toggle('hidden', !svg);
+    if (svg) box.append(svg, el('span', { class: 'alt' }, t('phone.scanWithCamera')), el('span', { class: 'alt mono' }, address));
+  }
+
+  // The QR code of a text as an SVG image (no inline styles: attributes only); null if the text does not fit.
+  function qrImage(text, label) {
+    const m = qrMatrix(text);
+    if (!m) return null;
     const SVG = 'http://www.w3.org/2000/svg';
     const dimension = m.length + 8; // the 4-module quiet zone readers expect on each side
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('viewBox', '0 0 ' + dimension + ' ' + dimension);
     svg.setAttribute('class', 'qr-image');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', t('phone.qrLabel', { address }));
+    svg.setAttribute('aria-label', label);
     svg.setAttribute('shape-rendering', 'crispEdges');
     const background = document.createElementNS(SVG, 'rect');
     background.setAttribute('width', String(dimension));
@@ -4300,29 +4666,75 @@
     path.setAttribute('d', d);
     path.setAttribute('fill', '#000');
     svg.append(background, path);
-    box.append(svg, el('span', { class: 'alt' }, t('phone.scanWithCamera')), el('span', { class: 'alt mono' }, address));
+    return svg;
+  }
+
+  // minecraft://?addExternalServer=<name>|<ip>:<port> (a community-documented link of Bedrock Edition): opens Minecraft and adds the
+  // server to the Servers list without joining. The name is URL-encoded, has no "|" (the separator), no colour codes and is cut so
+  // the link always fits a QR code. null without an address.
+  function joinLink(name, ip, port) {
+    if (!ip) return null;
+    const chars = Array.from(String(name || '').replace(/\u00a7./g, '').replace(/[|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim());
+    while (chars.length && encodeURIComponent(chars.join('')).length > 96) chars.pop();
+    const clean = chars.join('').trim() || 'Minecraft';
+    return 'minecraft://?addExternalServer=' + encodeURIComponent(clean) + '|' + ip + ':' + port;
+  }
+
+  // "Add to Minecraft" in the Status card: on a phone a link that opens the game, on the computer a QR code of the same link to
+  // scan with a phone. Bedrock server, or the Java server while Bedrock players (Geyser) are on; the address is always shown as text.
+  function renderJoin() {
+    const d = connected() ? state.status : null;
+    const java = isJava();
+    const g = java ? geyserInfo() : null;
+    const ip = d ? addressOrder(array(d.ip))[0] : null;
+    const port = java ? (g && g.enabled ? g.port || 19132 : null) : Number(d && d.port) || 19132;
+    const link = port ? joinLink(d && d.serverName, ip, port) : null;
+    const row = $('joinRow');
+    row.classList.toggle('hidden', !link || state.local == null);
+    const signature = JSON.stringify([link, state.local, language]);
+    if (!link || row.dataset.signature === signature) return;
+    row.dataset.signature = signature;
+    const address = ip + ':' + port;
+    const a = $('joinLink');
+    a.setAttribute('href', link);
+    a.classList.toggle('hidden', state.local !== false);
+    $('joinLinkNote').classList.toggle('hidden', state.local !== false);
+    $('joinLinkNote').textContent = t('join.linkNote', { address });
+    const box = $('joinQrBox');
+    box.classList.toggle('hidden', state.local !== true);
+    const qr = $('joinQr');
+    qr.textContent = '';
+    const svg = state.local === true ? qrImage(link, t('join.qrLabel', { address })) : null;
+    if (svg) qr.append(svg, el('span', { class: 'alt' }, t('join.qrNote')), el('span', { class: 'alt mono' }, address));
   }
 
   // ------------------------------------------------------------ QR code
-  // A small QR encoder for short addresses (ISO/IEC 18004): byte mode, error correction level M, versions 1–4
-  // (up to 62 bytes). Returns the module matrix (arrays of rows; 1 = dark), or null if it does not fit. Without a mask,
-  // the mask with the lowest penalty score of the standard is chosen.
+  // A small QR encoder (ISO/IEC 18004) for the panel address and the "Add to Minecraft" link: byte mode, error correction
+  // level M, versions 1–10 (up to 213 bytes). Returns the module matrix (arrays of rows; 1 = dark), or null if it does not fit.
+  // Without a mask, the mask with the lowest penalty score of the standard is chosen. tests\ui\test-qr.js reads every symbol back.
   function qrMatrix(text, mask) {
-    const BLOCK = [null, [1, 16, 10], [1, 28, 16], [1, 44, 26], [2, 32, 18]]; // [blocks, data per block, correction per block]
+    // Level M per version: [correction codewords per block, [block count, data codewords per block], ...]
+    const BLOCK = [null, [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]],
+      [16, [4, 27]], [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]]];
+    const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
     const bytes = Array.from(new TextEncoder().encode(text));
+    const sizesOf = (v) => [].concat(...BLOCK[v].slice(1).map(([count, size]) => new Array(count).fill(size)));
+    const capacityOf = (v) => sizesOf(v).reduce((a, b) => a + b, 0);
+    const lengthBits = (v) => (v <= 9 ? 8 : 16);
     let s = 1;
-    while (s <= 4 && bytes.length > BLOCK[s][0] * BLOCK[s][1] - 2) s++;
-    if (s > 4) return null;
-    const [blockCount, dataCount, ecCount] = BLOCK[s];
-    const capacity = blockCount * dataCount;
+    while (s <= 10 && 4 + lengthBits(s) + bytes.length * 8 > capacityOf(s) * 8) s++;
+    if (s > 10) return null;
+    const ecCount = BLOCK[s][0];
+    const sizes = sizesOf(s);
+    const capacity = capacityOf(s);
 
-    // Data: mode 0100, 8-bit length, bytes, up to 4 zero bits, pad to a byte, pad bytes EC 11.
+    // Data: mode 0100, length (8 bits, 16 from version 10), bytes, up to 4 zero bits, pad to a byte, pad bytes EC 11.
     const bits = [];
     const write = (value, length) => {
       for (let i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1);
     };
     write(4, 4);
-    write(bytes.length, 8);
+    write(bytes.length, lengthBits(s));
     for (const b of bytes) write(b, 8);
     write(0, Math.min(4, capacity * 8 - bits.length));
     while (bits.length % 8) bits.push(0);
@@ -4352,14 +4764,15 @@
       }
       return k.slice(v.length);
     };
+    // Blocks (the longer ones last), interleaved codeword by codeword; a shorter block is skipped once it has run out.
     const blocks = [];
-    for (let b = 0; b < blockCount; b++) blocks.push(data.slice(b * dataCount, (b + 1) * dataCount));
+    for (let b = 0, at = 0; b < sizes.length; at += sizes[b], b++) blocks.push(data.slice(at, at + sizes[b]));
     const ecBlocks = blocks.map(correction);
     const codes = [];
-    for (let i = 0; i < dataCount; i++) for (const v of blocks) codes.push(v[i]);
+    for (let i = 0; i < Math.max(...sizes); i++) for (const v of blocks) if (i < v.length) codes.push(v[i]);
     for (let i = 0; i < ecCount; i++) for (const e of ecBlocks) codes.push(e[i]);
 
-    // Fixed patterns: three finder patterns (with their light separators), timing lines, alignment pattern.
+    // Fixed patterns: three finder patterns (with their light separators), timing lines, alignment patterns.
     const n = 17 + 4 * s;
     const m = Array.from({ length: n }, () => new Array(n).fill(0));
     const fixed = Array.from({ length: n }, () => new Array(n).fill(false));
@@ -4379,9 +4792,25 @@
       place(6, i, i % 2 === 0);
       place(i, 6, i % 2 === 0);
     }
-    if (s > 1) {
-      for (let r = -2; r <= 2; r++) {
-        for (let c = -2; c <= 2; c++) place(n - 7 + r, n - 7 + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
+    const centres = ALIGN[s];
+    const last = centres[centres.length - 1];
+    for (const ar of centres) {
+      for (const ac of centres) {
+        if ((ar === 6 && ac === 6) || (ar === 6 && ac === last) || (ar === last && ac === 6)) continue;   // the finder corners
+        for (let r = -2; r <= 2; r++) {
+          for (let c = -2; c <= 2; c++) place(ar + r, ac + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
+        }
+      }
+    }
+    // Version information (version 7 and up: 6 bits and BCH(18,6), generator 0x1f25) in two 3x6 blocks.
+    if (s >= 7) {
+      let r = s;
+      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const v = (s << 12) | r;
+      for (let i = 0; i < 18; i++) {
+        const bit = (v >>> i) & 1;
+        place(Math.floor(i / 3), n - 11 + (i % 3), bit);
+        place(n - 11 + (i % 3), Math.floor(i / 3), bit);
       }
     }
     // Format info (level M = 00 and mask, BCH(15,5), XOR 0x5412) in two copies; plus the always-dark module.
@@ -4770,6 +5199,14 @@
       logTask.now();
     }
   });
+
+  $('btnDiagnostics').addEventListener('click', () => {
+    runDiagnostics();
+    $('cardDiagnostics').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('btnDiagnosticsAgain').addEventListener('click', runDiagnostics);
+  $('btnDiagnosticsFix').addEventListener('click', fixConnection);
+  $('btnDiagnosticsClose').addEventListener('click', () => $('cardDiagnostics').classList.add('hidden'));
 
   $('btnCopy').addEventListener('click', () => {
     const ip = state.status && addressOrder(array(state.status.ip))[0];

@@ -84,7 +84,7 @@
     <h2 id="hGeyser" data-i18n="geyser.title">Bedrock oyuncuları (Geyser)</h2>
     <label class="key-line">
       <input type="checkbox" class="key" id="geyserEnabled" role="switch" disabled>
-      <span><span data-i18n="geyser.key">Telefon, tablet ve konsoldan (Bedrock Edition) girilebilsin</span><span class="alt" id="geyserStatus"></span></span>
+      <span><span data-i18n="geyser.key">Telefon ve tabletlerden (Bedrock Edition) girilebilsin</span><span class="alt" id="geyserStatus"></span></span>
     </label>
     <p class="note" data-i18n="geyser.note">Açılınca Geyser ve Floodgate eklentileri GeyserMC'nin resmî sitesinden indirilir, özetleri doğrulanır ve Java sunucusuna kurulur. Bedrock oyuncuları Xbox hesaplarıyla girer; adlarının başına Floodgate öneki (varsayılan ".") eklenir. Kapatınca eklentiler silinmez, java\plugins-disabled klasörüne taşınır. Yalnızca sunucu kapalıyken değiştirilebilir.</p>
     <div class="button-line hidden" id="geyserButtons" data-local>
@@ -97,6 +97,8 @@
     </div>
     <p class="message hidden" id="geyserResult" role="status"></p>
     <p class="note hidden" id="geyserJoin"></p>
+    <p class="note hidden" id="geyserTrust" data-i18n="geyser.trust">İlk girişte oyunun sorduğu "Trust" (güven) sorusuna Evet deyin; bu bir kez sorulur.</p>
+    <ul class="note-list warning-text hidden" id="geyserWarnings"></ul>
   </section>
 
   <section class="card" id="cardStatus" aria-labelledby="hStatus">
@@ -104,12 +106,17 @@
     <dl class="info-list">
       <div><dt data-i18n="status.title">Durum</dt><dd id="dStatus">—</dd></div>
       <div><dt id="dAddressLabel" data-i18n="status.address">Telefonlardan bağlanma adresi</dt><dd><span id="dAddress" class="mono">—</span> <button class="link hidden" id="btnCopy" title="Adresi panoya kopyala" aria-label="Bağlanma adresini kopyala" data-i18n="common.copy" data-i18n-title="common.copyAddress" data-i18n-aria-label="status.addressCopyLabel">Kopyala</button><span class="alt" id="dPort"></span><span class="alt hidden" id="dOtherAddress"></span></dd></div>
+      <div class="full hidden" id="joinRow"><dt data-i18n="join.title">Telefonda Minecraft'a ekle</dt><dd>
+        <a class="button secondary small hidden" id="joinLink" href="#" data-i18n="join.link">Minecraft'a ekle (bu telefonda)</a><span class="alt hidden" id="joinLinkNote"></span>
+        <details class="join-qr hidden" id="joinQrBox"><summary data-i18n="join.qrShow">Telefon kamerasıyla eklemek için QR kodu</summary><div class="qr" id="joinQr"></div></details>
+      </dd></div>
       <div><dt data-i18n="status.world">Dünya</dt><dd id="dWorld">—</dd></div>
       <div><dt data-i18n="player.title">Oyuncular</dt><dd id="dPlayer">—</dd></div>
       <div><dt data-i18n="status.version">Sunucu sürümü</dt><dd id="dVersion">—</dd></div>
       <div><dt data-i18n="status.resources">İşlemci · bellek</dt><dd id="dResources">—</dd></div>
       <div class="full"><dt data-i18n="status.lastShutdown">Son kapanış</dt><dd id="dLastShutdown">—</dd></div>
     </dl>
+    <div class="button-line diag-open"><button type="button" class="button secondary small" id="btnDiagnostics" data-i18n="diag.open">Bağlanamıyor musun? Kontrol et</button></div>
   </section>
 
   <section class="card" id="cardPlayers" aria-labelledby="hPlayers">
@@ -147,6 +154,19 @@
     <div class="button-line" data-local>
       <button type="button" class="button secondary small" id="btnStatsReset" data-i18n="stats.reset">İstatistikleri sıfırla</button>
     </div>
+  </section>
+  <section class="card hidden" id="cardDiagnostics" aria-labelledby="hDiagnostics">
+    <h2 id="hDiagnostics"><span data-i18n="diag.title">Bağlantı kontrolü</span> <span class="counter" id="diagTime"></span> <button type="button" class="link" id="btnDiagnosticsAgain" data-i18n="diag.again">Yeniden kontrol et</button> <button type="button" class="link" id="btnDiagnosticsClose" data-i18n="common.closeButton">Kapat</button></h2>
+    <p class="note top-note" id="diagSummary" role="status"></p>
+    <div class="button-line diag-fix hidden" id="diagFix" data-local><button type="button" class="button primary small" id="btnDiagnosticsFix" data-i18n="diag.fixButton">Düzelt (Windows bir kez izin ister)</button></div>
+    <p class="note hidden" id="diagFixRemote" data-i18n="diag.fixRemote">Ağ türü ve güvenlik duvarı kuralları bilgisayardaki panelden düzeltilebilir.</p>
+    <ul class="list diag-list" id="diagList"></ul>
+    <ul class="note-list">
+      <li data-i18n="diag.noteNetwork">Telefon ile bilgisayar aynı ağda olmalı. Misafir Wi-Fi ağları ve bazı modemlerdeki "istemci yalıtımı" (AP isolation) ayarı cihazların birbirini görmesini engeller; panel bunu göremez.</li>
+      <li data-i18n="diag.noteIos">iPhone ve iPad'de Ayarlar > Minecraft > Yerel Ağ izni açık olmalı.</li>
+      <li data-i18n="diag.noteSecurity">Başka bir güvenlik programının güvenlik duvarı da bağlantıları engelleyebilir; panel yalnızca Windows Güvenlik Duvarı'nı denetler.</li>
+      <li data-i18n="diag.noteReadOnly">Bu kontrol yalnızca okur, hiçbir ayarı değiştirmez.</li>
+    </ul>
   </section>
   <section class="card hidden" id="cardMap" aria-labelledby="hMap" data-bedrock>
     <h2 id="hMap"><span data-i18n="map.title">Dünya haritası</span> <span class="counter" id="mapWorld"></span></h2>
@@ -530,6 +550,7 @@
   <section class="card" id="cardBackup" aria-labelledby="hBackup">
     <h2 id="hBackup"><span data-i18n="backup.title">Yedekler</span> <span class="counter" id="backupCounter"></span> <button class="link" data-folder="backups" data-local data-i18n="common.openFolder">Klasörü aç</button></h2>
     <ul class="list compact" id="backupList"></ul>
+    <p class="note hidden" id="backupDisk"></p>
     <ul class="note-list hidden" id="secondBackupInfo"></ul>
     <div class="cloud-accounts hidden" id="cloudAccounts">
       <span class="field-title" data-i18n="cloud.title">Bulut hesapları</span>

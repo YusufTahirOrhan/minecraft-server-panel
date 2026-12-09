@@ -72,7 +72,7 @@ function Write-GeyserConfig([string]$javaDir) {
   if ([IO.File]::Exists($file)) { return $false }
   [void][IO.Directory]::CreateDirectory($folder)
   $text = "# Written by Minecraft Server Panel because the file was missing; Geyser adds its other settings on its first start.`r`n" +
-          "# Bedrock players (phones, tablets, consoles) connect to this computer's address, port $GeyserPort.`r`n" +
+          "# Bedrock players (phones, tablets) connect to this computer's address, port $GeyserPort.`r`n" +
           "bedrock:`r`n  port: $GeyserPort`r`njava:`r`n  auth-type: floodgate`r`n"
   $temp = $file + '.tmp'
   [IO.File]::WriteAllText($temp, $text, (New-Object Text.UTF8Encoding($false)))

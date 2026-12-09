@@ -35,7 +35,7 @@ foreach ($d in (Join-Path $w 'k2'), (Join-Path $w 'k2-work')) { if (Test-Path -L
 [void](New-Item -ItemType Directory -Path $k2)
 Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
 Copy-Item -LiteralPath (Join-Path $b 'app\panel') -Destination $k2 -Recurse   # the page (index.html: map card)
-& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeStatsApi.cs') (Join-Path $t 'ProbeCrashRestart.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'LevelDbFixture.cs')
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeStatsApi.cs') (Join-Path $t 'ProbeCrashRestart.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'ProbeDiagnosticsApi.cs') (Join-Path $t 'LevelDbFixture.cs')
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
@@ -69,11 +69,17 @@ $cloudProbes = @(Get-ChildItem -LiteralPath $t -File -Filter 'ProbeCloud*.cs' | 
 if ($LASTEXITCODE -ne 0) { throw 'cloud probe compile failed' }
 & (Join-Path $w 'ProbeCloud.exe') (Join-Path $w 'cloud-work')
 $sixth = $LASTEXITCODE
-Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth + ', ProbeCloud exit ' + $sixth + ', ProbeStats exit ' + $seventh)
+# Connection check parts (app\src\Diagnostics.cs): port table decoding, check output parser, disk thresholds, items; reads nothing of this computer.
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeDiagnostics.exe')) /r:System.Web.Extensions.dll (Join-Path $src 'src\Diagnostics.cs') (Join-Path $t 'ProbeDiagnostics.cs')
+if ($LASTEXITCODE -ne 0) { throw 'diagnostics probe compile failed' }
+& (Join-Path $w 'ProbeDiagnostics.exe')
+$eighth = $LASTEXITCODE
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth + ', ProbeCloud exit ' + $sixth + ', ProbeStats exit ' + $seventh + ', ProbeDiagnostics exit ' + $eighth)
 if ($first -ne 0) { exit $first }
 if ($second -ne 0) { exit $second }
 if ($third -ne 0) { exit $third }
 if ($fourth -ne 0) { exit $fourth }
 if ($fifth -ne 0) { exit $fifth }
 if ($sixth -ne 0) { exit $sixth }
-exit $seventh
+if ($seventh -ne 0) { exit $seventh }
+exit $eighth
