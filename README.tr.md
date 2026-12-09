@@ -453,7 +453,8 @@ kapandığında en yeni yedek arka planda o hesaba da yüklenir.
 - Yükleme ayrı, düşük öncelikli bir arka plan işleminde yapılır. Sunucu açıkken bekler, bilgisayarı uyanık tutmaz,
   sunucunun kapanmasını geciktirmez ve sonra kaldığı yerden sürer. İnternet yoksa panel daha sonra yeniden dener
   (1 dakika sonra, sonra giderek daha seyrek); **Şimdi yükle** hemen dener.
-- Her hesap satırı hesabı, son yüklemeyi, ilerlemeyi ve varsa sorunu gösterir. **Duraklat**, oturumu kapatmadan
+- Her hesap satırı hesabı, son yüklemeyi, ilerlemeyi ve varsa sorunu gösterir. Altındaki **Bulutta** satırı oradaki
+  yedekleri sunucu başına listeler: kaç tane olduğu, her birinin zamanı, boyutu ve yüklenme zamanı (her yüklemeden sonra yeniden okunur). **Duraklat**, oturumu kapatmadan
   yüklemeyi durdurur. **Oturumu kapat** bu bilgisayardaki oturumu siler (Google'da erişimi de kaldırır); yüklenmiş
   yedekler hesabınızda kalır.
 - Oturum bilgisi Windows kullanıcınıza özel olarak şifrelenmiş biçimde (Windows DPAPI)

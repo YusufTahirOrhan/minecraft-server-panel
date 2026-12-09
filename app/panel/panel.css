@@ -434,6 +434,9 @@ body.java .grid > #cardAllowlist { grid-column: span 12; }
 .cloud-accounts .field-title { display: block; margin-bottom: 6px; }
 .cloud-accounts .list li { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .cloud-accounts progress { width: 100%; }
+.cloud-accounts .cloud-remote { width: 100%; }
+.cloud-accounts .cloud-remote summary { cursor: pointer; }
+.cloud-accounts .cloud-remote-edition { margin: 6px 0 0 14px; }
 .backup-folders .list { margin-bottom: 8px; }
 .backup-folders .list li { display: flex; gap: 8px; align-items: center; }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }

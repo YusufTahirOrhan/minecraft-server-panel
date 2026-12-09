@@ -187,6 +187,7 @@ namespace MinecraftServerPanel.Cloud
             long size;
             if (long.TryParse(Json.Str(d, "size"), NumberStyles.None, CultureInfo.InvariantCulture, out size)) x.Size = size;
             x.Md5 = Json.Str(d, "md5Checksum");
+            x.CreatedUtc = Json.Str(d, "createdTime");
             return x;
         }
 
@@ -259,7 +260,7 @@ namespace MinecraftServerPanel.Cloud
             for (int n = 0; n < 50; n++)
             {
                 var url = Files + "?q=" + Uri.EscapeDataString(Quote(Folder(edition)) + " in parents and trashed=false")
-                    + "&fields=" + Uri.EscapeDataString("nextPageToken,files(id,name,size,md5Checksum,appProperties)") + "&pageSize=100"
+                    + "&fields=" + Uri.EscapeDataString("nextPageToken,files(id,name,size,md5Checksum,createdTime,appProperties)") + "&pageSize=100"
                     + (page == null ? "" : "&pageToken=" + Uri.EscapeDataString(page));
                 var r = Http.Send(Request("GET", url));
                 if (r.Status != 200) throw Http.Error("google list", r);

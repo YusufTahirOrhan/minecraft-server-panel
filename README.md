@@ -467,7 +467,8 @@ newest backup is also uploaded to that account in the background.
 - Uploads run in a separate background process with low priority. They pause while the server runs, never keep
   the computer awake, never delay the server's stop, and continue later where they stopped. If the internet is
   down, the panel tries again later (after 1 minute, then less and less often); **Upload now** tries at once.
-- Each account row shows the account, the last upload, the progress and any problem. **Pause** stops uploading
+- Each account row shows the account, the last upload, the progress and any problem. Under it, **In the cloud** lists
+  the backups there for each server: how many, and each one's time, size and upload time (read again after every upload). **Pause** stops uploading
   without signing out. **Sign out** deletes the sign-in on this computer (on Google it also removes the access);
   the backups already uploaded stay in your account.
 - The sign-in is stored encrypted for your Windows user (Windows DPAPI) in

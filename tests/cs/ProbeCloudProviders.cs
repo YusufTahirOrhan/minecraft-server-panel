@@ -115,7 +115,7 @@ static partial class ProbeCloud
         static string FileJson(Entry e, bool md5Bad)
         {
             var d = new Dictionary<string, object>();
-            d["id"] = e.Id; d["name"] = e.Name; d["size"] = e.Data.Length.ToString();
+            d["id"] = e.Id; d["name"] = e.Name; d["size"] = e.Data.Length.ToString(); d["createdTime"] = "2031-01-01T08:00:00.000Z";
             using (var md5 = System.Security.Cryptography.MD5.Create())
                 d["md5Checksum"] = md5Bad ? "00000000000000000000000000000000" : BitConverter.ToString(md5.ComputeHash(e.Data)).Replace("-", "").ToLowerInvariant();
             if (e.Props != null) d["appProperties"] = e.Props;
@@ -249,6 +249,12 @@ static partial class ProbeCloud
                 Check(reqs.Count(q => q.Method == "POST" && q.Path == "/drive/v3/files") == 0, "an existing folder is reused (not created again)", null);
                 var st = StatusFile.Target(StatusFile.Read(dir), "google");
                 Check(Json.Str(Json.Obj(st, "lastUploaded"), "bedrock") == "backup_2031-01-02_10-00-00.zip" && !File.ReadAllText(StatusFile.PathOf(dir)).Contains("SESSIONSECRET"), "status: last uploaded recorded, no session address", null);
+                var remote = Json.Obj(st, "remote");
+                var rb = remote == null ? null : remote["bedrock"] as object[];
+                var r0 = rb == null || rb.Length == 0 ? null : rb[0] as Dictionary<string, object>;
+                Check(rb != null && rb.Length == 10 && Json.Str(r0, "name") == "backup_2031-01-02_10-00-00.zip" && Convert.ToInt64(r0["size"]) == data.Length && Json.Str(r0, "createdUtc") == "2031-01-01T08:00:00.000Z"
+                    && !remote.ContainsKey("java") && Json.Str(remote, "checkedUtc") != null && drive.Folder("Java", appFolder) == null,
+                    "status remote: our 10 backups there, newest first, with size and upload time; no Java list (and no Java folder) without a Java backup", remote);
 
                 // Java edition: the "Java" subfolder is created next to "Bedrock"; a dropped connection mid-upload is resumed from Google's Range
                 var j1 = Path.Combine(root, "java", "backups", "backup_2031-01-03_10-00-00.zip");
@@ -284,6 +290,18 @@ static partial class ProbeCloud
                 state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
                 st = StatusFile.Target(StatusFile.Read(dir), "google");
                 Check(state == "error" && Json.Str(Json.Obj(st, "lastError"), "code") == "quota" && !Uploader.IsDue(st, Uploader.NewestBackups(root), DateTime.UtcNow), "a full Drive: quota error, not retried for the same backup", state);
+
+                // the Drive API turned off in the Google project: its own code, retried later (the sign-in stays)
+                drive.Before = q => q.Path.StartsWith("/drive/v3/files") ? FakeResponse.Json(403, "{\"error\":{\"code\":403,\"errors\":[{\"domain\":\"usageLimits\",\"reason\":\"accessNotConfigured\"}],\"status\":\"PERMISSION_DENIED\",\"details\":[{\"reason\":\"SERVICE_DISABLED\"}]}}") : null;
+                target = Worker.TargetFactory("google", dir);   // folders looked up again
+                CloudLog.Dir = dir;
+                File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-01-05_11-00-00.zip"), new byte[] { 8 });
+                state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
+                st = StatusFile.Target(StatusFile.Read(dir), "google");
+                Check(state == "waiting" && Json.Str(Json.Obj(st, "lastError"), "code") == "api" && Json.Str(st, "nextRetryUtc") != null && TokenStore.Exists(dir, "google"), "Drive API turned off: error api, retried later, still signed in", st);
+                Check(File.ReadAllText(Path.Combine(dir, "worker.log")).Contains("accessNotConfigured"), "the log names Google's reason", null);
+                CloudLog.Dir = null;
+                drive.Before = null;
 
                 // the token was revoked at Google: needsSignIn
                 drive.Before = null;
@@ -387,7 +405,7 @@ static partial class ProbeCloud
 
         static string ItemJson(Entry e)
         {
-            return "{\"id\":\"" + e.Id + "\",\"name\":\"" + e.Name + "\",\"size\":" + e.Data.Length + (e.IsFolder ? ",\"folder\":{}" : ",\"file\":{}") + "}";
+            return "{\"id\":\"" + e.Id + "\",\"name\":\"" + e.Name + "\",\"size\":" + e.Data.Length + ",\"createdDateTime\":\"2031-02-01T09:00:00Z\"" + (e.IsFolder ? ",\"folder\":{}" : ",\"file\":{}") + "}";
         }
         static FakeResponse Ranges(Session s, int status)
         {
@@ -498,6 +516,10 @@ static partial class ProbeCloud
                 Check(names.Count(n => Uploader.BackupName.IsMatch(n)) == 10 && names.Contains("notes.txt") && !names.Contains("backup_2030-02-01_00-00-00.zip"), "rotation: 10 newest backups kept (all pages read), other files untouched", names);
                 Check(TokenStore.Load(dir, Providers.OneDrive).RefreshToken.StartsWith("REFRESHSECRET-G") && TokenStore.Load(dir, Providers.OneDrive).RefreshToken != "REFRESHSECRET-G0", "the rotated refresh token was stored", null);
                 Check(!File.ReadAllText(StatusFile.PathOf(dir)).Contains("SESSIONSECRET") && !File.ReadAllText(StatusFile.PathOf(dir)).Contains("tempauth"), "status: no upload address", null);
+                var oremote = Json.Obj(StatusFile.Target(StatusFile.Read(dir), Providers.OneDrive), "remote");
+                var ob = oremote == null ? null : oremote["bedrock"] as object[];
+                Check(ob != null && ob.Length == 10 && Json.Str(ob[0] as Dictionary<string, object>, "name") == "backup_2031-02-01_10-00-00.zip" && Json.Str(ob[0] as Dictionary<string, object>, "createdUtc") == "2031-02-01T09:00:00Z"
+                    && !((object[])oremote["bedrock"]).Any(x => Json.Str(x as Dictionary<string, object>, "name") == "notes.txt"), "status remote (OneDrive): our 10 backups, newest first, with upload time; other files not listed", oremote);
 
                 // Java: the "Java" folder is created (409 when it exists is fine); a lost answer is resumed from nextExpectedRanges
                 File.WriteAllBytes(Path.Combine(root, "java", "backups", "backup_2031-02-02_10-00-00.zip"), data.Take(8 * 1024 * 1024).ToArray());

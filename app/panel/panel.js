@@ -426,6 +426,11 @@
       'cloud.needsSignIn': 'yeniden oturum açılmalı',
       'cloud.last': 'son yükleme: {file}, {when}',
       'cloud.problem': 'sorun: {message}',
+      'cloud.remote': 'Bulutta: {list}',
+      'cloud.remoteEdition': '{edition} {n} yedek',
+      'cloud.remoteNone': 'henüz yedek yok',
+      'cloud.remoteItem': '{backup} yedeği · {size} · yüklendi: {when}',
+      'cloud.remoteChecked': 'Liste {when} güncellendi (her yüklemeden sonra).',
       'cloud.error.network': 'bağlantı kurulamadı',
       'cloud.error.server': 'sunucu hatası',
       'cloud.error.quota': 'bulutta yer kalmadı',
@@ -433,6 +438,7 @@
       'cloud.error.consent': 'izin verilmedi',
       'cloud.error.verify': 'yüklenen dosya doğrulanamadı',
       'cloud.error.local': 'yedek okunamadı',
+      'cloud.error.api': 'bu sürümün Google projesinde Google Drive API kapalı (oturumunuz geçerli; açılınca yükleme kendiliğinden yeniden denenir)',
       'cloud.progress': 'Buluta yükleme ilerlemesi',
       'management.syncFolders': 'Bu bilgisayarda bulunan eşitleme klasörleri',
       'management.syncFolderNone': 'Eşitleme klasörü bulunamadı (OneDrive, Google Drive, Dropbox, iCloud Drive).',
@@ -1453,6 +1459,11 @@
       'cloud.needsSignIn': 'sign in again',
       'cloud.last': 'last upload: {file}, {when}',
       'cloud.problem': 'problem: {message}',
+      'cloud.remote': 'In the cloud: {list}',
+      'cloud.remoteEdition': '{edition} {n} backups',
+      'cloud.remoteNone': 'no backups yet',
+      'cloud.remoteItem': 'backup of {backup} · {size} · uploaded: {when}',
+      'cloud.remoteChecked': 'List updated {when} (after every upload).',
       'cloud.error.network': 'could not connect',
       'cloud.error.server': 'server error',
       'cloud.error.quota': 'no space left in the cloud',
@@ -1460,6 +1471,7 @@
       'cloud.error.consent': 'permission not granted',
       'cloud.error.verify': 'the uploaded file could not be verified',
       'cloud.error.local': 'the backup could not be read',
+      'cloud.error.api': 'the Google Drive API is turned off in the Google project of this build (your sign-in is fine; the upload is retried on its own once it is on)',
       'cloud.progress': 'Cloud upload progress',
       'management.syncFolders': 'Sync folders found on this computer',
       'management.syncFolderNone': 'No sync folder found (OneDrive, Google Drive, Dropbox, iCloud Drive).',
@@ -4690,8 +4702,38 @@
     return t('cloud.idle');
   }
 
-  function renderCloud() {
-    const ul = $('cloudList');
+  // Our backups in the cloud per server (status.json "remote", read after every upload run): how many, and each one's backup
+  // time, size and upload time. The box stays open across the 30-second refreshes.
+  state.cloudRemoteOpen = {};
+  function backupNameTime(name) {
+    const m = /^backup_(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)\.zip$/.exec(String(name || ''));
+    if (!m) return String(name || '');
+    const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+    return isNaN(d.getTime()) ? String(name) : fullFormat.format(d);
+  }
+
+  function cloudRemote(key, c) {
+    const r = c.remote;
+    if (!r || typeof r !== 'object') return null;
+    const editions = [['bedrock', 'Bedrock'], ['java', 'Java']].filter(([k]) => Array.isArray(r[k]));
+    if (!editions.length) return null;
+    const list = editions.map(([k, name]) => t('cloud.remoteEdition', { edition: name, n: r[k].length })).join(' · ');
+    const box = el('details', { class: 'cloud-remote' }, el('summary', null, t('cloud.remote', { list })));
+    box.open = !!state.cloudRemoteOpen[key];
+    box.addEventListener('toggle', () => { state.cloudRemoteOpen[key] = box.open; });
+    for (const [k, name] of editions) {
+      const items = r[k].map((x) => el('div', { class: 'muted' }, t('cloud.remoteItem', {
+        backup: backupNameTime(x.name),
+        size: Number(x.size) >= 0 ? sizeText(Number(x.size)) : '—',
+        when: fullDate(x.createdUtc) || '—'
+      })));
+      box.append(el('div', { class: 'cloud-remote-edition' }, el('b', null, name), items.length ? items : el('div', { class: 'muted' }, t('cloud.remoteNone'))));
+    }
+    if (r.checkedUtc) box.append(el('div', { class: 'muted' }, t('cloud.remoteChecked', { when: relative(r.checkedUtc) })));
+    return box;
+  }
+
+  function renderCloud() {    const ul = $('cloudList');
     const y = state.cloud;
     $('cloudAccounts').classList.toggle('hidden', !y || !y.providers);
     if (!y || !y.providers) return;
@@ -4725,6 +4767,7 @@
       if (c.state === 'uploading' && c.progress && Number(c.progress.total) > 0) {
         li.append(el('progress', { max: String(Number(c.progress.total)), value: String(Number(c.progress.bytes) || 0), 'aria-label': t('cloud.progress') }));
       }
+      if (c.signedIn) { const box = cloudRemote(key, c); if (box) li.append(box); }
       ul.append(li);
     }
   }

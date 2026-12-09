@@ -450,7 +450,10 @@ namespace MinecraftServerPanel.Cloud
             if (r.Status == 403 && (body.Contains("rateLimitExceeded") || body.Contains("userRateLimitExceeded"))) code = "server";
             else if (r.Status == 403 && code == "server") code = "signin";
             if (r.Status == 404) code = "server";
-            CloudLog.Write(what + " -> HTTP " + r.Status + " (" + code + ")");
+            // The Drive API is turned off in the Google Cloud project of this build (docs/cloud-setup.md step 3): not the sign-in.
+            if (body.Contains("accessNotConfigured") || body.Contains("SERVICE_DISABLED")) code = "api";
+            var reason = Regex.Match(body, "\"reason\"\\s*:\\s*\"([A-Za-z_]{1,60})\"");
+            CloudLog.Write(what + " -> HTTP " + r.Status + " (" + code + (reason.Success ? ", " + reason.Groups[1].Value : "") + ")");
             return new CloudException(code, what + ": HTTP " + r.Status, r.RetryAfter);
         }
     }
@@ -500,6 +503,7 @@ namespace MinecraftServerPanel.Cloud
         public string Name;
         public long Size = -1;
         public string Md5;       // Google (hex), null for OneDrive
+        public string CreatedUtc; // when the provider stored it (ISO 8601, UTC); null if not known
     }
 
     public sealed class UploadSession
@@ -652,6 +656,7 @@ namespace MinecraftServerPanel.Cloud
                     if (name == LastUploaded(st, e) || name == Blocked(st, e)) continue;
                     UploadOne(target, provider, dataDir, e, path);
                 }
+                RecordRemote(target, provider, dataDir, newest);
                 Set(dataDir, provider, t =>
                 {
                     t["state"] = "idle";
@@ -675,6 +680,35 @@ namespace MinecraftServerPanel.Cloud
             {
                 return Fail(provider, dataDir, new CloudException("local", x.GetType().Name), newest);
             }
+        }
+
+        // What is in the cloud now, for the panel ("remote" in status.json): our backups of each server, newest first, with size
+        // and upload time. Only the servers with a local backup or an earlier upload are listed (listing creates the server's folder
+        // there). A listing that fails is only logged: the last list stays.
+        static void RecordRemote(ICloudTarget target, string provider, string dataDir, Dictionary<string, string> newest)
+        {
+            try
+            {
+                var st = StatusFile.Target(StatusFile.Read(dataDir), provider);
+                var remote = new Dictionary<string, object>();
+                foreach (var e in Editions)
+                {
+                    if (!newest.ContainsKey(e) && LastUploaded(st, e) == null) continue;
+                    var items = new List<object>();
+                    foreach (var x in target.List(e).Where(x => x.Name != null && BackupName.IsMatch(x.Name)).OrderByDescending(x => x.Name))
+                    {
+                        var d = new Dictionary<string, object>();
+                        d["name"] = x.Name;
+                        d["size"] = x.Size;
+                        d["createdUtc"] = x.CreatedUtc;
+                        items.Add(d);
+                    }
+                    remote[e] = items.ToArray();
+                }
+                remote["checkedUtc"] = Iso(Now());
+                Set(dataDir, provider, t => { t["remote"] = remote; });
+            }
+            catch (CloudException x) { CloudLog.Write(provider + ": could not list the backups there (" + x.Code + ")"); }
         }
 
         static string Fail(string provider, string dataDir, CloudException x, Dictionary<string, string> newest)

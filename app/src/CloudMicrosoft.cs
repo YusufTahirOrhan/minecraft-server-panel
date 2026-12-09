@@ -163,6 +163,7 @@ namespace MinecraftServerPanel.Cloud
             object size;
             if (d.TryGetValue("size", out size) && size != null)
                 try { x.Size = Convert.ToInt64(size, CultureInfo.InvariantCulture); } catch { }
+            x.CreatedUtc = Json.Str(d, "createdDateTime");
             return x;
         }
 
@@ -240,7 +241,7 @@ namespace MinecraftServerPanel.Cloud
         {
             var list = new List<RemoteItem>();
             EnsureFolder(edition);
-            string url = AppRoot + ":/" + Uploader.EditionFolder(edition) + ":/children?$select=id,name,size,file&$top=200";
+            string url = AppRoot + ":/" + Uploader.EditionFolder(edition) + ":/children?$select=id,name,size,file,createdDateTime&$top=200";
             for (int n = 0; n < 50 && url != null; n++)
             {
                 Http.CheckUrl(url);

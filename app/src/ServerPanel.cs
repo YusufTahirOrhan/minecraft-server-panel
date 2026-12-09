@@ -6034,6 +6034,7 @@ namespace ServerPanel
                 }
                 r["state"] = Str(t, "state") ?? "idle";
                 r["lastSuccess"] = ValueOf(t, "lastSuccess");
+                r["remote"] = ValueOf(t, "remote");   // our backups there per server (name, size, createdUtc) and checkedUtc
                 var err = ValueOf(t, "lastError") as Dictionary<string, object>;
                 if (err != null)
                 {
