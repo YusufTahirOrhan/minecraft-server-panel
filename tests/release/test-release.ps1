@@ -220,6 +220,19 @@ Check ($ms.Language -ceq 'en' -and $ms.AutoShutdownMinutes -eq 120) 'F settings 
 Check (@([IO.Directory]::GetFiles($Desk)).Count -eq 0 -and @([IO.Directory]::GetFiles($Start)).Count -eq 0 -and -not [IO.Directory]::Exists((Join-Path $Lad 'MinecraftServerPanel'))) 'F no shortcuts, nothing in the (scratch) LOCALAPPDATA'
 Check (@($names | Where-Object { $_ -like 'app/ServerPanel.exe' }).Count -eq 0) 'F the ZIP carries no ServerPanel.exe (setup builds it)'
 
+# ------------------------------------------------------------------ G. Google client secret from the git-ignored tools\google-client-secret.txt
+$secretFile = Join-Path $Clone 'tools\google-client-secret.txt'
+$cloudBefore = Get-Sha (Join-Path $Clone 'app\src\Cloud.cs')
+[IO.File]::WriteAllText($secretFile, "GOCSPX-TestOnly_0123456789abcdef`r`n", (New-Object Text.UTF8Encoding($false)))
+$r = Invoke-Release @()
+$zipCloud = Get-ZipText $Zip 'app/src/Cloud.cs'
+Check ($r.Code -eq 0 -and $zipCloud.Contains('public const string GoogleClientSecret = "GOCSPX-TestOnly_0123456789abcdef";') -and (Get-Sha (Join-Path $Clone 'app\src\Cloud.cs')) -ceq $cloudBefore) 'G secret written into the ZIP''s Cloud.cs only; the ignored file does not make the tree dirty; the repository file is unchanged' $r.Text
+Check ($r.Text.Contains('Build OK')) 'G the panel builds with the secret written in' $r.Text
+[IO.File]::WriteAllText($secretFile, 'not-a-secret', (New-Object Text.UTF8Encoding($false)))
+$r = Invoke-Release @()
+Check ($r.Code -eq 1 -and $r.Text.Contains('does not hold a Google client secret')) 'G a file without a GOCSPX- secret is refused' $r.Text
+[IO.File]::Delete($secretFile)
+
 Write-Host ''
 Write-Host ('RESULT: ' + $script:passCount + ' passed, ' + $script:failCount + ' failed')
 if ($script:failCount -gt 0) { exit 1 }

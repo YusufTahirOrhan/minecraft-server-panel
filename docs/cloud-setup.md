@@ -52,7 +52,12 @@ The app asks only for `drive.file`: it can see and change only the files it crea
    **Cloud accounts** click **Sign in** next to Google Drive. If you can sign in at Google but the page that follows
    says "Google Drive did not accept the sign-in", Google probably wants the client secret: copy the secret of the
    same client (it starts with `GOCSPX-`) into `GoogleClientSecret` and build again. Google documents that a desktop
-   client's secret is not treated as confidential; GitHub secret scanning may still warn when you push.
+   client's secret is not treated as confidential; GitHub secret scanning may still warn when you push. This repository
+   therefore keeps it out of git: put the secret alone in `tools\google-client-secret.txt` (git-ignored) and
+   `tools\make-release.ps1` writes it into `Cloud.cs` in the release ZIP only. To test a local build, write it into
+   `Cloud.cs` temporarily and do not commit that line.
+   Note for OneDrive: without a verified publisher, work or school accounts whose organisation blocks user consent
+   cannot sign in (their admin must approve the app); personal Microsoft accounts are not affected.
 10. Stop and start the server once and check that the backup appears in My Drive → `Minecraft Server Panel`.
 11. Commit `Cloud.cs` with the ID(s).
 

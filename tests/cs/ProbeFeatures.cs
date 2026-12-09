@@ -310,6 +310,11 @@ static partial class ProbeFeatures
         var ts = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenStore", true);
         var tr = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenRecord", true);
         bool hostRunning = (bool)P.GetMethod("IsHostRunning", SF).Invoke(null, null);
+        // A release build carries real client IDs: these tests are about a build without them, so clear them here.
+        var ep = P.Assembly.GetType("MinecraftServerPanel.Cloud.Endpoints", true);
+        var idNames = new[] { "GoogleClientId", "MicrosoftClientId" };
+        var oldIds = idNames.Select(n => ep.GetField(n).GetValue(null)).ToArray();
+        foreach (var n in idNames) ep.GetField(n).SetValue(null, "");
         try
         {
             WriteSettings("{\"Language\":\"en\"}");
@@ -374,6 +379,7 @@ static partial class ProbeFeatures
         }
         finally
         {
+            for (int k = 0; k < idNames.Length; k++) ep.GetField(idNames[k]).SetValue(null, oldIds[k]);
             try { ts.GetMethod("Delete").Invoke(null, new object[] { dir, "google" }); } catch { }
             if (File.Exists(Path.Combine(dir, "status.json"))) File.Delete(Path.Combine(dir, "status.json"));
             if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
@@ -396,7 +402,7 @@ static partial class ProbeFeatures
         var dir = (string)P.GetField("cloudDataDir", SF).GetValue(null);
         var ep = P.Assembly.GetType("MinecraftServerPanel.Cloud.Endpoints", true);
         var ts = P.Assembly.GetType("MinecraftServerPanel.Cloud.TokenStore", true);
-        var names = new[] { "GoogleToken", "GoogleRevoke", "GoogleClientId" };
+        var names = new[] { "GoogleToken", "GoogleRevoke", "GoogleClientId", "MicrosoftClientId" };
         var old = names.Select(n => ep.GetField(n).GetValue(null)).ToArray();
         var allow = ep.GetField("AllowLoopbackHttpForTests", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         var opened = new List<string>();
@@ -408,6 +414,9 @@ static partial class ProbeFeatures
             try
             {
                 WriteSettings("{\"Language\":\"en\"}");
+                // start like a build without client IDs (a release build has real ones); restored in finally
+                ep.GetField("GoogleClientId").SetValue(null, "");
+                ep.GetField("MicrosoftClientId").SetValue(null, "");
                 var r = J(Post("/api/cloud/signin", "{\"provider\":\"google\"}"));
                 Check(!(bool)D(r, "done") && ((string)D(r, "message")).Contains("not configured in this build") && opened.Count == 0, "no client ID: sign-in refused (not configured in this build)", r);
                 allow.SetValue(null, true);

@@ -78,3 +78,6 @@ playitd*.exe
 *.mctemplate
 Thumbs.db
 desktop.ini
+
+# --- Google client secret: written into the release ZIP by tools\make-release.ps1, never committed
+/tools/google-client-secret.txt

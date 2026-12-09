@@ -56,7 +56,12 @@ incelemesi olmadan yayımlanabilir.
    oturum açabildiğiniz hâlde sonraki sayfa "Google Drive oturum açmayı kabul etmedi" diyorsa Google büyük olasılıkla
    istemci sırrını (client secret) istiyordur: aynı istemcinin `GOCSPX-` ile başlayan sırrını `GoogleClientSecret`
    içine kopyalayıp yeniden derleyin. Google, masaüstü istemcilerinin sırrının gizli sayılmadığını belirtir; yine de
-   GitHub'a gönderirken gizli bilgi taraması (secret scanning) uyarı verebilir.
+   GitHub'a gönderirken gizli bilgi taraması (secret scanning) uyarı verebilir. Bu yüzden bu depo sırrı git'e koymaz:
+   sırrı tek başına `tools\google-client-secret.txt` dosyasına yazın (git bu dosyayı yok sayar);
+   `tools\make-release.ps1` onu yalnızca sürüm ZIP'indeki `Cloud.cs` içine yazar. Yerel bir derlemeyi denemek için
+   `Cloud.cs` içine geçici olarak yazın ve o satırı commit etmeyin.
+   OneDrive için not: doğrulanmış yayımcı olmadan, kuruluşu kullanıcı onayını kapatmış iş ya da okul hesapları oturum
+   açamaz (uygulamayı yöneticileri onaylamalıdır); kişisel Microsoft hesapları bundan etkilenmez.
 10. Sunucuyu bir kez açıp kapatın ve yedeğin Drive'ım → `Minecraft Server Panel` klasöründe göründüğünü kontrol edin.
 11. Kimlik(ler)i içeren `Cloud.cs` dosyasını commit edin.
 

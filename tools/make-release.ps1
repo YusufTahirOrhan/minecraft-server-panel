@@ -90,6 +90,25 @@ foreach ($f in $files) {
 }
 Write-Host ('Files: ' + $files.Count)
 
+# --- Google client secret (Desktop app client). Google does not treat it as confidential, but it is kept out of git (no secret
+# scanning alerts): it lives in the git-ignored tools\google-client-secret.txt and is written into app\src\Cloud.cs only in the
+# build copy and the ZIP. Without the file the ZIP carries Cloud.cs as committed (an empty secret).
+$Overrides = @{}
+$secretFile = Join-Path $PSScriptRoot 'google-client-secret.txt'
+if ([IO.File]::Exists($secretFile)) {
+  $secret = [IO.File]::ReadAllText($secretFile).Trim()
+  if ($secret -cnotmatch '^GOCSPX-[A-Za-z0-9_-]{10,100}$') { Stop-Release 'tools\google-client-secret.txt does not hold a Google client secret (GOCSPX-...)' }
+  $latin1 = [Text.Encoding]::GetEncoding(28591)   # round-trips every byte, so the BOM and CRLF stay as they are
+  $cloudText = $latin1.GetString([IO.File]::ReadAllBytes((Join-Path $Repo 'app\src\Cloud.cs')))
+  $marker = 'public const string GoogleClientSecret = "";'
+  $at = $cloudText.IndexOf($marker, [StringComparison]::Ordinal)
+  if ($at -lt 0 -or $cloudText.IndexOf($marker, $at + 1, [StringComparison]::Ordinal) -ge 0) { Stop-Release ('app\src\Cloud.cs must contain exactly one ' + $marker) }
+  $cloudText = $cloudText.Substring(0, $at) + 'public const string GoogleClientSecret = "' + $secret + '";' + $cloudText.Substring($at + $marker.Length)
+  $Overrides['app\src\Cloud.cs'] = $latin1.GetBytes($cloudText)
+  Write-Host 'Google client secret from tools\google-client-secret.txt written into app\src\Cloud.cs (build copy and ZIP only).'
+}
+function Get-ReleaseBytes([string]$f) { if ($Overrides.ContainsKey($f)) { return $Overrides[$f] }; return [IO.File]::ReadAllBytes((Join-Path $Repo $f)) }
+
 # --- build check in a temporary folder (never in the repository)
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('msp-release-' + [Guid]::NewGuid().ToString('N'))
 try {
@@ -97,7 +116,7 @@ try {
     if (-not $f.StartsWith('app\', [StringComparison]::Ordinal)) { continue }
     $target = Join-Path $temp $f
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-    [IO.File]::Copy((Join-Path $Repo $f), $target, $true)
+    [IO.File]::WriteAllBytes($target, (Get-ReleaseBytes $f))
   }
   Write-Host 'Building the panel in a temporary folder...'
   $old = $ErrorActionPreference
@@ -131,7 +150,7 @@ try {
     foreach ($f in $files) {
       $entry = $zip.CreateEntry($f.Replace('\', '/'), [IO.Compression.CompressionLevel]::Optimal)
       $entry.LastWriteTime = $stamp
-      $bytes = [IO.File]::ReadAllBytes((Join-Path $Repo $f))
+      $bytes = Get-ReleaseBytes $f
       $s = $entry.Open()
       try { $s.Write($bytes, 0, $bytes.Length) } finally { $s.Dispose() }
     }
@@ -148,7 +167,7 @@ try {
   foreach ($e in $check.Entries) {
     $ms = New-Object IO.MemoryStream
     $s = $e.Open(); try { $s.CopyTo($ms) } finally { $s.Dispose() }
-    $orig = [IO.File]::ReadAllBytes((Join-Path $Repo $e.FullName.Replace('/', '\')))
+    $orig = Get-ReleaseBytes $e.FullName.Replace('/', '\')
     if ($ms.Length -ne $orig.Length -or [Convert]::ToBase64String($ms.ToArray()) -cne [Convert]::ToBase64String($orig)) { Stop-Release ('ZIP entry differs from the file: ' + $e.FullName) }
   }
 } finally { $check.Dispose() }

@@ -21,9 +21,11 @@ namespace MinecraftServerPanel.Cloud
     // configured in this build: the panel shows "not configured in this build" and offers no sign-in. See docs\cloud-setup.md.
     public static class CloudClients
     {
-        public const string GoogleClientId = "";        // xxxxxxxx.apps.googleusercontent.com (Google Cloud Console, Desktop app client)
-        public const string GoogleClientSecret = "";    // only if Google requires it for Desktop clients (not confidential per Google)
-        public const string MicrosoftClientId = "";     // Application (client) ID GUID (Microsoft Entra app registration)
+        public const string GoogleClientId = "658077769490-9vnefkhmgb3b7eh5m3e7706t68fo1epr.apps.googleusercontent.com";        // Google Cloud Console, Desktop app client
+        // Not confidential per Google for Desktop clients, but kept out of git: tools\make-release.ps1 writes it here in the release ZIP
+        // from the git-ignored tools\google-client-secret.txt. Keep this line exactly as it is (make-release looks for it).
+        public const string GoogleClientSecret = "";
+        public const string MicrosoftClientId = "ade4e9d6-dae1-4a0c-b2b5-24b2f527ffe3";     // Application (client) ID GUID (Microsoft Entra app registration)
     }
 
     // Addresses of the providers. Tests replace them with http://127.0.0.1:<port>/... fakes (only allowed with AllowLoopbackHttpForTests).
