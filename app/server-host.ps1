@@ -19,6 +19,12 @@
 #  - On shutdown, backs up the world (last 10 backups) and restores the power (if changed) and sleep settings.
 #  - When Windows shuts down or the user signs out (notified through a hidden window), restores the changed power settings at once and
 #    sends 'stop' to the server (the world is saved).
+#  - If the idle restart to update is on (AutoUpdateEnabled + AutoUpdateRestartEnabled), checks for a newer stable version now and
+#    then (auto-update.ps1 -CheckOnly); when there is one and nobody has been online for AutoUpdateRestartMinutes, stops the server
+#    (cancelled if someone joins), and after the backup hands over to auto-update.ps1, which updates and starts it again.
+param(
+  [string]$IdleFrom = ''   # set by auto-update.ps1 after an idle restart: nobody has been online since then (automatic shutdown keeps its time)
+)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 # The edition (ServerEdition setting: Bedrock or Java/Paper) is read once at start; every server path points at its files.
@@ -69,6 +75,23 @@ $script:settingTime = Get-Date
 $script:idleSince = $null           # since nobody has been online (for automatic shutdown); $null while someone is connected
 $script:scheduledStopAt = $null     # next scheduled nightly stop (local time); $null while that setting is off
 $ScheduledStopGraceMinutes = 15     # a scheduled stop missed by more than this (e.g. the computer was asleep) waits for the next day
+# Idle restart to update (see auto-update.ps1)
+$UpdateCheckFirstMinutes = 10        # first check this long after the server is ready
+$UpdateCheckEveryMinutes = 120       # then every 2 hours (30 minutes after a failed check)
+$UpdateCheckRetryMinutes = 30
+$UpdateCheckMaxAgeHours = 6          # an older check result is not acted on
+$UpdateRestartGapHours = 6           # at most one idle restart in 6 hours
+$UpdateRestartQuietMinutes = 30      # no idle restart when a scheduled or automatic stop comes within this time anyway
+$script:updateCheckAt = $null        # time of the next check ($null until the server is ready)
+$script:updateCheckProcess = $null   # the running auto-update.ps1 -CheckOnly
+$script:updateCheckStart = $null
+$script:updateCheck = $null          # auto-update-check.json of the last finished check
+$script:updateRestartTime = [datetime]::MinValue   # last evaluation (at most every 5 seconds)
+$script:carryIdleSince = $null       # -IdleFrom, used once when the server is ready
+if ($IdleFrom) {
+  $t = [datetime]::MinValue
+  if ([datetime]::TryParse($IdleFrom, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t) -and $t -le (Get-Date) -and $t -gt (Get-Date).AddDays(-1)) { $script:carryIdleSince = $t }
+}
 $script:matched = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 # Online play (playit) state
@@ -210,6 +233,103 @@ function Update-AutoShutdownFields {
   $status.IdleSince = $idleText
   $status.ScheduledStop = $scheduledText
   return $true
+}
+
+# --- Idle restart to update (no side effects in Get-UpdateRestartState / Test-UpdateRestartLaunch) ---
+# Should the running server be restarted to install a newer version? $null: no (setting off, no fresh check with a newer version, an
+# idle restart in the last 6 hours, not running, or a scheduled / automatic stop comes within 30 minutes of the restart anyway: the
+# next start updates then). Otherwise @{ Due; At; Target }: Due once nobody has been online for AutoUpdateRestartMinutes; At is that
+# time ($null while someone is online).
+function Get-UpdateRestartState($settings, $check, [string]$edition, $idleSince, [int]$playerCount, [string]$statusName, $scheduledStopAt, [datetime]$now) {
+  if (-not $settings.AutoUpdateEnabled -or -not $settings.AutoUpdateRestartEnabled -or $null -eq $check -or $check.Available -ne $true) { return $null }
+  if ([string]$check.Edition -cne $edition -or $statusName -ne 'running') { return $null }
+  $culture = [Globalization.CultureInfo]::InvariantCulture
+  $time = [datetime]::MinValue
+  if (-not [datetime]::TryParse([string]$check.Time, $culture, [Globalization.DateTimeStyles]::None, [ref]$time)) { return $null }
+  if ($time -lt $now.AddHours(-$UpdateCheckMaxAgeHours) -or $time -gt $now.AddMinutes(5)) { return $null }
+  $lastIdle = [datetime]::MinValue
+  if ($check.LastIdle -and [datetime]::TryParse([string]$check.LastIdle, $culture, [Globalization.DateTimeStyles]::None, [ref]$lastIdle) -and $lastIdle -gt $now.AddHours(-$UpdateRestartGapHours)) { return $null }
+  $minutes = [int]$settings.AutoUpdateRestartMinutes
+  $at = $null
+  if ($null -ne $idleSince -and $playerCount -eq 0) { $at = ([datetime]$idleSince).AddMinutes($minutes) }
+  $when = $now
+  if ($null -ne $at -and $at -gt $now) { $when = $at }
+  if ($null -ne $scheduledStopAt -and ([datetime]$scheduledStopAt - $when).TotalMinutes -lt $UpdateRestartQuietMinutes) { return $null }
+  $auto = [int]$settings.AutoShutdownMinutes
+  if ($auto -gt 0 -and $null -ne $idleSince -and $playerCount -eq 0 -and (([datetime]$idleSince).AddMinutes($auto) - $when).TotalMinutes -lt $UpdateRestartQuietMinutes) { return $null }
+  return @{ Due = ($null -ne $at -and $now -ge $at); At = $at; Target = [string]$check.Target }
+}
+
+# After the server stopped: hand over to auto-update.ps1 for the update and the new start? Only for an idle restart that nobody
+# overrode with a stop (also one that came in while backing up), not while Windows shuts down, and only if the server had been ready.
+function Test-UpdateRestartLaunch($k, [bool]$windowsStopping, [bool]$readyBecame, [bool]$stopPending) {
+  return [bool]($k -and $k.UpdateRestart -and -not $k.ManualRequest -and -not $windowsStopping -and $readyBecame -and -not $stopPending)
+}
+
+# Starts auto-update.ps1 -Start -Reason idle hidden; it waits until this process has released the Host lock. $true if it started.
+function Start-UpdateRestart($idleSince) {
+  $script = Join-Path $AppDir 'auto-update.ps1'
+  if (-not (Test-Path -LiteralPath $script)) { return $false }
+  $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '" -Start -Reason idle -WaitHostPid ' + $PID
+  if ($null -ne $idleSince) { $arguments += ' -IdleFrom ' + ([datetime]$idleSince).ToString('s') }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", $arguments)
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $AppDir
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $p.Dispose()
+  return $true
+}
+
+# Starts auto-update.ps1 -CheckOnly hidden (not waited for); the main loop reads auto-update-check.json when it has finished.
+function Start-UpdateCheck {
+  $script = Join-Path $AppDir 'auto-update.ps1'
+  if (-not (Test-Path -LiteralPath $script)) { return $null }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '" -CheckOnly'))
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $AppDir
+  return [System.Diagnostics.Process]::Start($psi)
+}
+
+# Main loop, while no shutdown is in progress (at most every 5 seconds): runs the checks, keeps status.json's UpdatePending /
+# UpdateRestartAt current, and returns a shutdown record (UpdateRestart) when the idle restart is due; otherwise $null.
+function Invoke-UpdateRestartCheck([datetime]$now) {
+  if (($now - $script:updateRestartTime).TotalSeconds -lt 5) { return $null }
+  $script:updateRestartTime = $now
+  $on = $script:settings.AutoUpdateEnabled -and $script:settings.AutoUpdateRestartEnabled
+  if ($script:updateCheckProcess -and $script:updateCheckProcess.HasExited) {
+    $c = $null
+    try { $c = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($AutoUpdateCheckFile, [Text.Encoding]::UTF8)) } catch { }
+    $t = [datetime]::MinValue
+    if ($c -and [datetime]::TryParse([string]$c.Time, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t) -and $t -ge $script:updateCheckStart.AddSeconds(-2)) {
+      $script:updateCheck = $c
+      if ($c.Error) { $script:updateCheckAt = $now.AddMinutes($UpdateCheckRetryMinutes) }
+      elseif ($c.Available -eq $true) { Write-Log ((Get-LocalizedText 'Yeni sürüm var: {0}. Kimse bağlı olmadığında {1} dakika sonra sunucu güncellenip yeniden başlatılacak.' 'A new version is available: {0}. Once nobody has been online for {1} minutes, the server is updated and restarted.') -f [string]$c.Target, [int]$script:settings.AutoUpdateRestartMinutes) }
+    } else { $script:updateCheckAt = $now.AddMinutes($UpdateCheckRetryMinutes) }
+    try { $script:updateCheckProcess.Dispose() } catch { }
+    $script:updateCheckProcess = $null
+  }
+  if ($on -and -not $script:updateCheckProcess -and $null -ne $script:updateCheckAt -and $now -ge $script:updateCheckAt) {
+    $script:updateCheckAt = $now.AddMinutes($UpdateCheckEveryMinutes)
+    $script:updateCheckStart = $now
+    try { $script:updateCheckProcess = Start-UpdateCheck } catch { Write-Log ((Get-LocalizedText 'WARNING: güncelleme denetimi başlatılamadı: ' 'WARNING: could not start the update check: ') + $_.Exception.Message) }
+  }
+  $state = Get-UpdateRestartState $script:settings $script:updateCheck $Edition $script:idleSince $playerDetails.Count ([string]$status.Status) $script:scheduledStopAt $now
+  $pending = $null; $atText = $null
+  if ($state) { $pending = $state.Target; if ($null -ne $state.At) { $atText = ([datetime]$state.At).ToString('s') } }
+  if ([string]$status.UpdatePending -cne [string]$pending -or [string]$status.UpdateRestartAt -cne [string]$atText) {
+    $status.UpdatePending = $pending
+    $status.UpdateRestartAt = $atText
+    try { Write-Status $status } catch { }
+  }
+  if (-not $state -or -not $state.Due) { return $null }
+  Write-Log ((Get-LocalizedText 'Yeni sürüm {0} var ve {1} dakikadır kimse bağlı değil; güncellemek için sunucu yeniden başlatılıyor.' 'Version {0} is available and nobody has been online for {1} minutes; restarting the server to update it.') -f $state.Target, [int]$script:settings.AutoUpdateRestartMinutes)
+  $idle = $script:idleSince
+  $k = Start-ServerShutdown $false $true
+  $k.UpdateRestart = $true
+  $k.IdleSince = $idle
+  return $k
 }
 
 function Update-ManagementSettings {
@@ -1352,6 +1472,13 @@ function Set-ServerReady {
   $status.Status = 'running'
   $status.Ready = (Get-Date).ToString('s')
   $script:idleSince = Get-Date
+  # After an idle restart to update, nobody has been online since before it: the automatic shutdown keeps that time.
+  if ($null -ne $script:carryIdleSince) {
+    $script:idleSince = $script:carryIdleSince
+    $script:carryIdleSince = $null
+    Write-Log ((Get-LocalizedText 'Güncelleme için yeniden başlatıldı; boşta kalma süresi {0} saatinden sayılıyor.' 'Restarted for an update; idle time counts from {0}.') -f $script:idleSince.ToString('HH:mm'))
+  }
+  $script:updateCheckAt = (Get-Date).AddMinutes($UpdateCheckFirstMinutes)
   [void](Update-AutoShutdownFields)
   Write-Status $status
 }
@@ -1539,6 +1666,8 @@ try {
     AutoShutdownMinutes = [int]$script:settings.AutoShutdownMinutes
     IdleSince     = $null
     ScheduledStop = $null   # next scheduled nightly stop (local time, 's' format) while that setting is on
+    UpdatePending   = $null   # idle restart to update: the newer version waiting for it ($null: none, or the restart would not be done)
+    UpdateRestartAt = $null   # when that restart happens if nobody joins ($null while someone is online)
     Internet         = (New-InternetStatus)
     PreviousPlan       = $null
     PreviousLidAc    = $null
@@ -1704,6 +1833,7 @@ try {
         Write-Log ((Get-LocalizedText '{0} dakikadır kimse bağlı değil; sunucu otomatik kapatılıyor.' 'Nobody has been online for {0} minutes; shutting the server down automatically.') -f [int]$script:settings.AutoShutdownMinutes)
         $shutdown = Start-ServerShutdown $false $true
       }
+      if (-not $shutdown) { $shutdown = Invoke-UpdateRestartCheck (Get-Date) }   # after the automatic shutdown: that one wins
       if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }
       if (-not $shutdown) { $shutdown = Invoke-ScheduledStopCheck (Get-Date) }
       if ($shutdown) {
@@ -1747,6 +1877,7 @@ try {
     SecondBackupMessage = $null
     Folders          = @()     # one entry per backup folder: { Folder, Status, Message }
     Cloud            = $null   # 'started': the cloud upload worker was started in the background after the backup
+    UpdateRestart    = $false  # stopped to install a newer version; auto-update.ps1 updates and starts the server again
     Power             = @()
     Errors         = @()
   }
@@ -1763,7 +1894,7 @@ try {
   if ($serverStarted) { try { Stop-Internet } catch { } }
   if ($p) {
     try { [void]$p.WaitForExit(5000); $summary.ExitCode = $p.ExitCode } catch { }
-    if ($shutdown) { $summary.Forced = [bool]$shutdown.Forced; $summary.Automatic = [bool]$shutdown.Automatic; $summary.Scheduled = [bool]$shutdown.Scheduled }
+    if ($shutdown) { $summary.Forced = [bool]$shutdown.Forced; $summary.Automatic = [bool]$shutdown.Automatic -and -not $shutdown.UpdateRestart; $summary.Scheduled = [bool]$shutdown.Scheduled }
     Write-Log ((Get-LocalizedText 'Sunucu kapandı (çıkış kodu {0}).' 'Server stopped (exit code {0}).') -f $summary.ExitCode)
   }
   if ($status) {
@@ -1810,6 +1941,14 @@ try {
         } catch { Write-Log ((Get-LocalizedText 'WARNING: bulut yüklemesi başlatılamadı: ' 'WARNING: could not start the cloud upload: ') + $_.Exception.Message) }
       }
     } catch { $errors.Add((Get-LocalizedText 'Yedek alınamadı: ' 'Could not make a backup: ') + $_.Exception.Message); Write-Log ((Get-LocalizedText 'ERROR: yedek alınamadı: ' 'ERROR: could not make a backup: ') + $_.Exception.Message) }
+  }
+  # Idle restart to update: auto-update.ps1 takes over (it keeps the computer awake and waits for this process to finish).
+  if ($shutdown -and $shutdown.UpdateRestart) {
+    if (Test-UpdateRestartLaunch $shutdown $windowsStopping $readyBecame (Test-StopCommandPending)) {
+      try {
+        if (Start-UpdateRestart $shutdown.IdleSince) { $summary.UpdateRestart = $true; Write-Log (Get-LocalizedText 'Sunucu güncelleniyor; bitince kendiliğinden yeniden açılacak.' 'Updating the server; it starts again by itself when that is done.') }
+      } catch { Write-Log ((Get-LocalizedText 'WARNING: güncelleme başlatılamadı: ' 'WARNING: could not start the update: ') + $_.Exception.Message) }
+    } else { Write-Log (Get-LocalizedText 'Kapatma istendi (ya da Windows kapanıyor); sunucu güncellenip yeniden başlatılmadı. Güncelleme bir sonraki açılışta yapılır.' 'A stop was requested (or Windows is shutting down), so the server was not updated and restarted; the update is done at the next start.') }
   }
   try { [MinecraftServerPanel.PowerApi]::AllowSleep(); Write-Log (Get-LocalizedText 'Uyku engeli kaldırıldı.' 'Sleep is allowed again.') } catch { }
   try { Remove-OldLogs } catch { }

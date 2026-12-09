@@ -238,6 +238,14 @@ başlatmayı iptal eder (süren bir güncelleme güvenli biçimde tamamlanır). 
 sunucuyla açılamaz; geri dönmek için güncelleme öncesi alınan yedek kullanılır. Her çalışma
 `app\logs\auto-update.log` dosyasına yazılır.
 
+**Kimse bağlı değilken güncelleyip yeniden başlat** açıkken (varsayılan olarak kapalı; yalnızca otomatik güncelleme
+açıkken) çalışan sunucu da açılıştan 10 dakika sonra, sonra iki saatte bir yeni kararlı sürüm olup olmadığına bakar. Varsa
+ve seçilen süre (5, 10 ya da 30 dakika) boyunca kimse bağlı değilse sunucu her zamanki gibi kapanır (yedek alınır),
+güncellenir ve kendiliğinden yeniden açılır; ne zaman olacağı Durum kartında görünür. Önce biri bağlanırsa iptal edilir;
+**Kapat** da yeniden başlatmayı iptal eder. Planlı gece kapanışı ya da otomatik kapanma zaten 30 dakika içindeyse yapılmaz
+(güncelleme bir sonraki açılışta olur); son 24 saatte başarısız olan sürüm için ve 6 saatte birden fazla yapılmaz. Yeniden
+başlatmadan sonra otomatik kapanma, son oyuncunun çıktığı andan saymaya devam eder.
+
 ## Java Edition sunucusu (isteğe bağlı)
 
 Panel, telefon ve tabletler için olan Bedrock sunucusunun yanında, bilgisayarda Minecraft: Java Edition oynayanlar

@@ -95,6 +95,8 @@
       'status.seeWarning': 'yukarıdaki uyarıya bakın',
       'status.updating': 'güncelleme sürüyor',
     'status.autoUpdating': 'başlatmadan önce güncellemeler denetleniyor',
+    'status.updatePending': 'yeni sürüm {version}: kimse bağlı olmadığında güncellemek için yeniden başlatılacak',
+    'status.updatePendingAt': 'yeni sürüm {version}: kimse bağlanmazsa {when} güncellemek için yeniden başlatılacak',
       'status.restoring': 'yedek geri yükleniyor',
       'status.toStart': 'açmak için Başlat düğmesine basın',
       'status.noNetwork': 'Ağ bağlantısı yok',
@@ -123,6 +125,7 @@
       'lastShutdown.secondOk': 'yedek klasörlerine de kopyalandı',
       'lastShutdown.secondProblem': 'Yedek klasörüne kopyalanamadı: {message}',
       'lastShutdown.cloudStarted': 'bulut yüklemesi başladı',
+      'lastShutdown.updateRestart': 'güncelleme için yeniden başlatıldı',
 
       'banner.orphanedLocal': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
       'banner.orphanedRemote': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Bilgisayarın masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
@@ -361,6 +364,10 @@
     'management.autoUpdateQuestion': 'Otomatik güncelleme açılsın mı?',
     'management.autoUpdateQuestionText': 'Bedrock sunucusu güncellendikten sonra açılan dünya eski sürümle açılamaz; geri dönmek gerekirse güncellemeden önce alınan yedek kullanılır. Henüz güncellenmemiş telefonlar yeni sürüme bağlanamaz; telefonlar genelde kendiliğinden güncellenir.',
     'management.autoUpdateTurnOn': 'Aç',
+    'management.autoUpdateRestart': 'Sunucu açıkken yeni sürüm çıkarsa, kimse bağlı değilken güncelleyip yeniden başlat',
+    'management.autoUpdateRestartMinutes': 'Kimse bağlı değilken bekleme süresi',
+    'management.autoUpdateRestartNote': 'Sunucu açıkken iki saatte bir yeni sürüm denetlenir. Yeni bir kararlı sürüm varsa ve seçilen süre boyunca kimse bağlı değilse sunucu kapatılır (yedek alınır), güncellenir ve kendiliğinden yeniden açılır; bu sırada biri bağlanırsa iptal edilir. Planlı ya da otomatik kapanış yarım saat içindeyse yapılmaz; güncelleme bir sonraki açılışta olur. En fazla 6 saatte bir yapılır.',
+    'management.min10': '10 dk',
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
       'appUpdate.link': 'Sürüm sayfasını aç',
       'appUpdate.dismiss': 'Kapat',
@@ -858,6 +865,8 @@
       'status.seeWarning': 'see the warning above',
       'status.updating': 'update in progress',
     'status.autoUpdating': 'checking for updates before the start',
+    'status.updatePending': 'new version {version}: restarts to update once nobody is online',
+    'status.updatePendingAt': 'new version {version}: restarts to update {when} if nobody joins',
       'status.restoring': 'restoring a backup',
       'status.toStart': 'press Start to launch it',
       'status.noNetwork': 'No network connection',
@@ -886,6 +895,7 @@
       'lastShutdown.secondOk': 'also copied to the backup folders',
       'lastShutdown.secondProblem': 'Not copied to a backup folder: {message}',
       'lastShutdown.cloudStarted': 'cloud upload started',
+      'lastShutdown.updateRestart': 'restarted for an update',
 
       'banner.orphanedLocal': 'The server is running without its management process, so the panel cannot stop it. Use the desktop shortcut that stops the server.',
       'banner.orphanedRemote': "The server is running without its management process, so the panel cannot stop it. Use the shortcut that stops the server on the computer's desktop.",
@@ -1124,6 +1134,10 @@
     'management.autoUpdateQuestion': 'Turn on automatic updates?',
     'management.autoUpdateQuestionText': 'After a Bedrock server update, the world cannot be opened with the old version again; if you need to go back, the backup made before the update is the way. Phones that have not updated yet cannot join the new version; phones usually update themselves.',
     'management.autoUpdateTurnOn': 'Turn on',
+    'management.autoUpdateRestart': 'If a new version comes out while the server is running, update and restart it while nobody is online',
+    'management.autoUpdateRestartMinutes': 'Wait with nobody online',
+    'management.autoUpdateRestartNote': 'While the server runs, it checks for a new version every two hours. If there is a newer stable version and nobody has been online for the chosen time, the server is stopped (a backup is made), updated and started again by itself; if someone joins meanwhile, it is cancelled. It is not done when a scheduled or automatic stop is due within half an hour; the update then happens at the next start. At most once every 6 hours.',
+    'management.min10': '10 min',
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
       'appUpdate.link': 'Open the release page',
       'appUpdate.dismiss': 'Dismiss',
@@ -2021,6 +2035,13 @@
       dd.append(statusName('running'), el('span', { class: 'alt' }, mins < 1 ? t('status.justStarted') : t('status.upFor', { duration: duration(mins) })));
       const scheduled = scheduledStopText(d.scheduledStop);
       if (scheduled) dd.append(el('span', { class: 'alt' }, scheduled));
+      // Idle restart to update: a newer version is waiting for a moment when nobody is online.
+      if (d.updatePending) {
+        const at = date(d.updateRestartAt);
+        dd.append(el('span', { class: 'alt' }, at
+          ? t('status.updatePendingAt', { version: d.updatePending, when: clockText(at) })
+          : t('status.updatePending', { version: d.updatePending })));
+      }
     } else if (d.status === 'starting') {
       dd.append(statusName('starting'), el('span', { class: 'alt' }, t('status.worldLoading')));
     } else if (d.status === 'stopping') {
@@ -2102,6 +2123,7 @@
       const part = [];
       if (lastShutdown.Automatic) part.push(automatic);
       if (lastShutdown.Scheduled) part.push(t('lastShutdown.scheduled'));
+      if (lastShutdown.UpdateRestart) part.push(t('lastShutdown.updateRestart'));
       if (lastShutdown.Backup) part.push(t('lastShutdown.backup', { mb: count(lastShutdown.BackupMB) }));
       if (lastShutdown.SecondBackup === 'ok') part.push(t('lastShutdown.secondOk'));
       if (lastShutdown.Cloud === 'started') part.push(t('lastShutdown.cloudStarted'));
@@ -2128,11 +2150,16 @@
   function scheduledStopText(s) {
     const at = date(s);
     if (!at) return null;
+    return t('status.scheduledStop', { when: clockText(at) });
+  }
+
+  // "today 23:00" / "tomorrow 23:00".
+  function clockText(at) {
     const tomorrow = new Date();
     tomorrow.setHours(0, 0, 0, 0);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const clock = timeFormat.format(at);
-    return t('status.scheduledStop', { when: at >= tomorrow ? t('time.tomorrow', { clock }) : t('time.today', { clock }) });
+    return at >= tomorrow ? t('time.tomorrow', { clock }) : t('time.today', { clock });
   }
 
   // Time left until auto shutdown while the server is on and nobody is online (null if the setting is off or someone is online).
@@ -2782,6 +2809,8 @@
       renderBackupFolders();
       f.namedItem('updateCheckEnabled').checked = a.updateCheckEnabled !== false;
       f.namedItem('autoUpdateEnabled').checked = a.autoUpdateEnabled === true;
+      f.namedItem('autoUpdateRestartEnabled').checked = a.autoUpdateRestartEnabled === true;
+      f.namedItem('autoUpdateRestartMinutes').value = String(a.autoUpdateRestartMinutes || 10);
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
@@ -2794,6 +2823,7 @@
     }
     scheduledStopRow();
     minimapRow();
+    autoUpdateRow();
     managementButtons();
     renderAppUpdate();
   }
@@ -2836,6 +2866,14 @@
   function minimapRow() {
     const f = $('formManagement').elements;
     f.namedItem('minimapIntervalMinutes').disabled = !f.namedItem('minimapEnabled').checked;
+  }
+
+  // The idle restart needs automatic updates; its wait time needs the idle restart.
+  function autoUpdateRow() {
+    const f = $('formManagement').elements;
+    const restart = f.namedItem('autoUpdateRestartEnabled');
+    restart.disabled = !f.namedItem('autoUpdateEnabled').checked;
+    f.namedItem('autoUpdateRestartMinutes').disabled = restart.disabled || !restart.checked;
   }
 
   function managementButtons() {
@@ -4892,6 +4930,7 @@
     state.managementDirty = true;
     scheduledStopRow();
     minimapRow();
+    autoUpdateRow();
     managementButtons();
   };
   managementForm.addEventListener('input', managementChanged);
@@ -4944,6 +4983,10 @@
       newValue.autoUpdateEnabled = f.namedItem('autoUpdateEnabled').checked;
       if (newValue.autoUpdateEnabled && old.autoUpdateEnabled !== true &&
           !await ask(t('management.autoUpdateQuestion'), t('management.autoUpdateQuestionText'), t('management.autoUpdateTurnOn'))) return;
+      if (settingExists(old, 'autoUpdateRestartEnabled')) {
+        newValue.autoUpdateRestartEnabled = f.namedItem('autoUpdateRestartEnabled').checked;
+        newValue.autoUpdateRestartMinutes = Number(f.namedItem('autoUpdateRestartMinutes').value);
+      }
     }
     // The world map settings too (server computer only).
     if (state.local && settingExists(old, 'minimapEnabled')) {

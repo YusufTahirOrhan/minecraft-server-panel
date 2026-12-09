@@ -12,9 +12,17 @@
 # A target that failed twice within 24 hours is skipped (no fail-start-fail loop). A stop request in the meantime
 # (app\auto-update.cancel, written by the panel's Stop and the Stop Server shortcut) cancels the start, or stops the server right
 # after it started. The computer is kept awake while it runs. Result: app\auto-update.json; log: app\logs\auto-update.log.
+# Idle restart to update (AutoUpdateRestartEnabled): while the server runs, the host calls -CheckOnly now and then (no lock; the
+# result goes to app\auto-update-check.json). When a newer version is there and nobody has been online for the set time, the host
+# stops the server and, after its backup, starts this script with -Start -Reason idle -WaitHostPid <host PID>: it waits until that
+# host has finished, then updates and starts the server again. A stop request in the meantime (also a stop command the stopping host
+# never read) cancels the start.
 param(
   [switch]$Start,            # start the server afterwards
-  [string]$Reason = 'start'  # why it runs (written to auto-update.json)
+  [string]$Reason = 'start', # why it runs (written to auto-update.json): start | idle
+  [switch]$CheckOnly,        # only check and write auto-update-check.json (the running host asks; nothing is installed)
+  [int]$WaitHostPid = 0,     # first wait (at most 10 minutes) until the host that started this script has finished
+  [string]$IdleFrom = ''    # given to the new host: nobody has been online since then (the automatic shutdown keeps its time)
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -32,6 +40,7 @@ $FailureWindowHours = 24
 $ChildLimitMinutes = 30     # an update still running after this is left alone (it may be moving files); no start then
 $CheckLimitSeconds = 90     # java-update.ps1 -Check
 $HostWaitSeconds = 30
+$HostExitWaitMinutes = 10   # -WaitHostPid: the stopping host's backup and folder copies
 $PowerShellExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 function Write-AutoLog([string]$m) {
@@ -49,14 +58,16 @@ function Limit-AutoLog {
   } catch { }
 }
 
-# auto-update.json as a hashtable { Last; Failures = @{ <target key> = @{ Count; Last } } }; empty parts if missing or invalid.
+# auto-update.json as a hashtable { Last; LastIdle; Failures = @{ <target key> = @{ Count; Last } } }; empty parts if missing or
+# invalid. LastIdle: the last idle restart ('s' text), so the host does at most one in 6 hours.
 function Read-AutoUpdateRecord {
-  $r = @{ Last = $null; Failures = @{} }
+  $r = @{ Last = $null; LastIdle = $null; Failures = @{} }
   try {
     if (-not [IO.File]::Exists($AutoUpdateFile)) { return $r }
     $j = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($AutoUpdateFile, [Text.Encoding]::UTF8))
     if ($j -isnot [Management.Automation.PSCustomObject]) { return $r }
     $r.Last = $j.Last
+    if ($j.LastIdle -is [string]) { $r.LastIdle = [string]$j.LastIdle }
     if ($j.Failures -is [Management.Automation.PSCustomObject]) {
       foreach ($p in $j.Failures.PSObject.Properties) {
         $count = 0; $time = $null
@@ -71,7 +82,7 @@ function Read-AutoUpdateRecord {
 function Save-AutoUpdateRecord($r) {
   $failures = [ordered]@{}
   foreach ($k in @($r.Failures.Keys | Sort-Object)) { $failures[$k] = [ordered]@{ Count = $r.Failures[$k].Count; Last = $r.Failures[$k].Last.ToString('s') } }
-  $o = [ordered]@{ Last = $r.Last; Failures = $failures }
+  $o = [ordered]@{ Last = $r.Last; LastIdle = $r.LastIdle; Failures = $failures }
   $temp = $AutoUpdateFile + '.tmp'
   try { Write-FileDurable $temp (ConvertTo-Json -InputObject $o -Depth 6); Move-FileReplace $temp $AutoUpdateFile }
   catch { Write-AutoLog ('ERROR: auto-update.json: ' + $_.Exception.Message) }
@@ -82,6 +93,11 @@ function Test-TargetBlocked($failures, [string]$key, [datetime]$now) {
   if (-not $failures.ContainsKey($key)) { return $false }
   $f = $failures[$key]
   return ($f.Count -ge $MaxFailures -and $f.Last -gt $now.AddHours(-$FailureWindowHours))
+}
+
+# Did this target fail at all within $FailureWindowHours? An idle restart (which stops a running server) is not done for it then.
+function Test-TargetRecentFailure($failures, [string]$key, [datetime]$now) {
+  return ($failures.ContainsKey($key) -and $failures[$key].Last -gt $now.AddHours(-$FailureWindowHours))
 }
 
 function Add-TargetFailure($failures, [string]$key, [datetime]$now) {
@@ -138,11 +154,20 @@ function Get-AutoUpdatePlan([string]$edition) {
   return $plan
 }
 
+# The -IdleFrom text when it is a valid time within the last day (not in the future), in 's' format; otherwise $null.
+function Get-IdleSinceArgument([string]$text, [datetime]$now) {
+  $t = [datetime]::MinValue
+  if (-not $text -or -not [datetime]::TryParse($text, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t)) { return $null }
+  if ($t -gt $now -or $t -lt $now.AddDays(-1)) { return $null }
+  return $t.ToString('s')
+}
+
 # Starts server-host.ps1 hidden (as start.ps1 does) and waits until it has written its status (it clears app\commands first, so a
-# stop command written after that is not lost). Returns $true if the host runs.
-function Start-ServerHost {
+# stop command written after that is not lost). Returns $true if the host runs. $idleSince: see server-host.ps1 -IdleFrom.
+function Start-ServerHost([string]$idleSince = $null) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo($PowerShellExe)
   $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $HostScript + '"'
+  if ($idleSince) { $psi.Arguments += ' -IdleFrom ' + $idleSince }
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
   $psi.WorkingDirectory = $AppDir
@@ -156,7 +181,42 @@ function Start-ServerHost {
   return (Test-HostRunning)
 }
 
+# -CheckOnly (asked by the running host): is there a newer version worth an idle restart? Writes auto-update-check.json
+# { Time; Edition; Available; Target; Key; Error; LastIdle }. Available only for a target with no failure in the last 24 hours.
+# Takes no lock: the panel must not treat a check as an update (it would block other operations meanwhile).
+function Invoke-CheckOnly {
+  $now = Get-Date
+  $edition = Get-ServerEdition
+  Use-Edition $edition
+  $record = Read-AutoUpdateRecord
+  $o = [ordered]@{ Time = $now.ToString('s'); Edition = $edition; Available = $false; Target = $null; Key = $null; Error = $null; LastIdle = $record.LastIdle }
+  $plan = Get-AutoUpdatePlan $edition
+  if ($plan.Error) { $o.Error = $plan.Error }
+  foreach ($t in $plan.Targets) {
+    if (Test-TargetRecentFailure $record.Failures $t.Key $now) { continue }
+    $o.Available = $true; $o.Target = $t.Text; $o.Key = $t.Key
+    break
+  }
+  $temp = $AutoUpdateCheckFile + '.tmp'
+  Write-FileDurable $temp (ConvertTo-Json -InputObject $o -Depth 4)
+  Move-FileReplace $temp $AutoUpdateCheckFile
+  Write-AutoLog ('Check while running: ' + $(if ($o.Available) { 'newer version ' + $o.Target } elseif ($o.Error) { 'failed: ' + $o.Error } else { 'nothing to do' }))
+}
+
+# -WaitHostPid: waits until the host that stopped for the idle restart has finished (backup, folder copies). $true if it did.
+function Wait-HostExit([int]$hostPid) {
+  $end = (Get-Date).AddMinutes($HostExitWaitMinutes)
+  while ((Test-HostRunning) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }
+  return -not (Test-HostRunning)
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }   # dot-sourced by the tests: functions only
+
+if ($CheckOnly) {
+  $code = 0
+  try { Initialize-Folders; Limit-AutoLog; Invoke-CheckOnly } catch { $code = 1; Write-AutoLog ('ERROR (check): ' + $_.Exception.Message) }
+  exit $code
+}
 
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, $AutoUpdateMutexName, [ref]$created)
@@ -167,7 +227,11 @@ $awake = $false
 try {
   Initialize-Folders
   Limit-AutoLog
-  Remove-Item -LiteralPath $AutoUpdateCancelFile -Force -ErrorAction SilentlyContinue   # left over from an earlier run
+  # A cancel file left over from an earlier run is removed; one written after this run began (a Stop right after it started) stays.
+  try {
+    $began = (Get-Process -Id $PID).StartTime
+    if ([IO.File]::Exists($AutoUpdateCancelFile) -and [IO.File]::GetLastWriteTime($AutoUpdateCancelFile) -lt $began) { Remove-Item -LiteralPath $AutoUpdateCancelFile -Force -ErrorAction SilentlyContinue }
+  } catch { }
   try { Initialize-PowerApi; $awake = [MinecraftServerPanel.PowerApi]::PreventSleep() } catch { }
   $edition = Get-ServerEdition
   Use-Edition $edition
@@ -176,9 +240,24 @@ try {
   $record = Read-AutoUpdateRecord
   $last = [ordered]@{ Time = $now.ToString('s'); Reason = $Reason; Edition = $edition; Result = 'off'; Message = $null; Old = $null; New = $null }
   Write-AutoLog ('--- ' + $Reason + ' (' + $edition + ')')
+  if ($Reason -ceq 'idle') { $record.LastIdle = $now.ToString('s') }   # counts even if nothing comes of it (at most one in 6 hours)
+  $hostStopped = $true
+  if ($WaitHostPid -gt 0) {
+    $hostStopped = Wait-HostExit $WaitHostPid
+    if (-not $hostStopped) { Write-AutoLog ('The server manager did not finish within ' + $HostExitWaitMinutes + ' minutes; nothing done.') }
+    elseif (Test-StopCommandPending) {
+      # Stop was pressed while the old server manager was still backing up: stay stopped. The update itself waits for the next start.
+      [IO.File]::WriteAllText($AutoUpdateCancelFile, (Get-Date).ToString('s'))
+      Write-AutoLog 'Stop requested while the server was stopping; the restart is cancelled.'
+    }
+  }
 
   try {
-    if (-not $settings.AutoUpdateEnabled) {
+    if ([IO.File]::Exists($AutoUpdateCancelFile) -and $Reason -ceq 'idle') {
+      $last.Result = 'cancelled'
+    } elseif (-not $hostStopped) {
+      $last.Result = 'busy'
+    } elseif (-not $settings.AutoUpdateEnabled) {
       Write-AutoLog 'Automatic updates are off.'
     } elseif ((Test-HostRunning) -or (Get-ServerProcesses).Count -gt 0 -or (Test-UpdateRunning) -or (Test-MaintenanceRunning)) {
       $last.Result = 'busy'
@@ -244,11 +323,13 @@ try {
     if ([IO.File]::Exists($AutoUpdateCancelFile)) {
       $last.Result = 'cancelled'
       Write-AutoLog 'Stop requested; the server was not started.'
+    } elseif (-not $hostStopped) {
+      Write-AutoLog 'The server was not started (the old server manager is still running).'
     } elseif (Test-HostRunning) {
       Write-AutoLog 'The server was started in the meantime.'
     } elseif ((Test-UpdateRunning) -or (Test-MaintenanceRunning)) {
       Write-AutoLog 'An update or a restore is still running; the server was not started.'
-    } elseif (Start-ServerHost) {
+    } elseif (Start-ServerHost (Get-IdleSinceArgument $IdleFrom (Get-Date))) {
       Write-AutoLog 'Server started.'
       if ([IO.File]::Exists($AutoUpdateCancelFile)) { Write-CommandFile '__STOP__'; Write-AutoLog 'Stop requested while starting; stop sent.' }
     } else {

@@ -35,6 +35,7 @@ Google's and Microsoft's own privacy policies apply to the data stored in your a
 - **Automatic server updates** (off by default): while turned on, every start of the server first asks Microsoft's
   download list (Bedrock) or PaperMC and, while Geyser is on, GeyserMC (Java) for the newest stable version. The
   requests carry only a generic `MinecraftServerPanel` user agent; nothing about you, your worlds or your players.
+  With the idle restart to update also on, a running server asks the same addresses every two hours.
 - **Online play** (optional) uses playit.gg; see its own policy.
 
 ---
@@ -57,5 +58,6 @@ yedekler siz silene kadar hesabınızda kalır.
 **Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
 göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve
 GeyserMC'den indirilir. **Otomatik güncelleme** (varsayılan olarak kapalı) açıkken sunucu her başlatılışında önce aynı
-adreslere en yeni kararlı sürüm sorulur; isteklerde sizinle, dünyalarınızla ya da oyuncularınızla ilgili hiçbir bilgi
+adreslere en yeni kararlı sürüm sorulur (kimse bağlı değilken güncelleyip yeniden başlatma da açıksa, çalışan sunucu iki
+saatte bir sorar); isteklerde sizinle, dünyalarınızla ya da oyuncularınızla ilgili hiçbir bilgi
 yoktur. İnternetten katılım (isteğe bağlı) playit.gg'yi kullanır.

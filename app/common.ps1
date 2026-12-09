@@ -48,6 +48,8 @@ $PanelMutexName      = 'Local\MinecraftServerPanel.Panel' + $MutexNameSuffix   #
 $AutoUpdateMutexName = 'Local\MinecraftServerPanel.AutoUpdate' + $MutexNameSuffix   # held while auto-update.ps1 checks, updates and then starts the server
 $AutoUpdateFile       = Join-Path $AppDir 'auto-update.json'     # automatic updates: last check, last result, failure counts (auto-update.ps1)
 $AutoUpdateCancelFile = Join-Path $AppDir 'auto-update.cancel'   # a stop request while auto-update.ps1 runs: no start (or a stop right after it)
+$AutoUpdateCheckFile  = Join-Path $AppDir 'auto-update-check.json'   # newest check while the server runs (auto-update.ps1 -CheckOnly, read by the host)
+$AutoUpdateRestartOptions = @(5, 10, 30)   # minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; 10 if missing or invalid)
 $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
 $ManagementSettingsFile   = Join-Path $AppDir 'management-settings.json'   # management settings written by the panel
@@ -368,7 +370,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 19 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 22 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -396,6 +398,8 @@ function Get-ManagementSettings([switch]$Strict) {
     CloudGoogleEnabled   = $false                # upload the newest backup to Google Drive after a stop (set by the panel's sign-in)
     CloudOneDriveEnabled = $false                # the same for OneDrive
     AutoUpdateEnabled    = $false                # before each start, install a newer stable server version first (auto-update.ps1; off if missing)
+    AutoUpdateRestartEnabled = $false            # while AutoUpdateEnabled is on: restart a running, empty server to update it (off if missing)
+    AutoUpdateRestartMinutes = 10                # minutes with nobody online before that restart: 5, 10 or 30 (10 if missing or invalid)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -554,6 +558,13 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [bool]) { $a.CloudOneDriveEnabled = [bool]$p.Value }
     $p = $o['AutoUpdateEnabled']
     if ($p -and $p.Value -is [bool]) { $a.AutoUpdateEnabled = [bool]$p.Value }
+    $p = $o['AutoUpdateRestartEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.AutoUpdateRestartEnabled = [bool]$p.Value }
+    $p = $o['AutoUpdateRestartMinutes']
+    if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
+      $d = [double]$p.Value
+      if ($d -ge 1 -and $d -le 60 -and $d -eq [math]::Floor($d) -and $AutoUpdateRestartOptions -contains [int]$d) { $a.AutoUpdateRestartMinutes = [int]$d }
+    }
   } catch { }
   return $a
 }
@@ -685,6 +696,15 @@ function Write-CommandFile([string]$command) {
   $temp = Join-Path $CommandsDir ($name + '.tmp')
   [IO.File]::WriteAllText($temp, $command, (New-Object Text.UTF8Encoding($false)))
   Move-Item -LiteralPath $temp -Destination (Join-Path $CommandsDir ($name + '.cmd.txt'))
+}
+
+# Is a stop command (__STOP__) waiting in app\commands? The host reads commands only while the server runs: one written while it
+# backs up after the server stopped is never read, but it still means "stay stopped" (an idle restart to update is not done).
+function Test-StopCommandPending {
+  foreach ($f in @(Get-ChildItem -LiteralPath $CommandsDir -File -Filter '*.cmd.txt' -ErrorAction SilentlyContinue)) {
+    try { if ([IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8) -match '(?m)^\s*__STOP__') { return $true } } catch { }
+  }
+  return $false
 }
 
 # Map cache folder name of a world: the first 12 hex digits (lower case) of SHA-1 over the world folder name in UTF-8

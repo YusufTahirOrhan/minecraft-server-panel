@@ -2759,6 +2759,9 @@ namespace ServerPanel
             s["autoShutdownMinutes"] = auto.HasValue ? auto.Value : (int)mgmtSettings["AutoShutdownMinutes"];
             s["idleSince"] = host ? Str(d, "IdleSince") : null;
             s["scheduledStop"] = host ? Str(d, "ScheduledStop") : null;   // next scheduled nightly stop (only while the server manager runs)
+            // Idle restart to update: the newer version waiting for it, and when it happens if nobody joins (only while the server manager runs).
+            s["updatePending"] = host ? Str(d, "UpdatePending") : null;
+            s["updateRestartAt"] = host ? Str(d, "UpdateRestartAt") : null;
             s["maintenanceRunning"] = IsMaintenanceRunning();
             s["allowlistEnabled"] = ReadProperty(IsJava ? "white-list" : "allow-list") == "true";
             s["internet"] = GetInternetInfo(mgmtSettings, host, d, host ? null : ReadInternetRecord());
@@ -5136,8 +5139,13 @@ namespace ServerPanel
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
-            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled"
+            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled",
+            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes"
         };
+        // Minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; the same list as common.ps1
+        // $AutoUpdateRestartOptions); 10 if missing or invalid.
+        internal static readonly int[] AutoUpdateRestartOptions = { 5, 10, 30 };
+        const int DefaultAutoUpdateRestart = 10;
         // Java server memory in MB (JavaMemoryMB; the same list as common.ps1 $JavaMemoryOptions); 4096 if missing or invalid.
         internal static readonly int[] JavaMemoryOptions = { 2048, 3072, 4096, 6144, 8192 };
         const int DefaultJavaMemory = 4096;
@@ -6096,6 +6104,12 @@ namespace ServerPanel
             // Automatic server updates before each start (auto-update.ps1): off if missing or invalid (the same rule as common.ps1).
             o = ValueOf(raw, "AutoUpdateEnabled");
             a["AutoUpdateEnabled"] = o is bool && (bool)o;
+            // Idle restart to update while the server runs (only used while AutoUpdateEnabled is on): off if missing or invalid.
+            o = ValueOf(raw, "AutoUpdateRestartEnabled");
+            a["AutoUpdateRestartEnabled"] = o is bool && (bool)o;
+            var restartRaw = ValueOf(raw, "AutoUpdateRestartMinutes");
+            int? restartMinutes = restartRaw is string ? null : ToIntOrNull(restartRaw);   // a number only, like common.ps1
+            a["AutoUpdateRestartMinutes"] = restartMinutes.HasValue && AutoUpdateRestartOptions.Contains(restartMinutes.Value) ? restartMinutes.Value : DefaultAutoUpdateRestart;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -6141,6 +6155,8 @@ namespace ServerPanel
             d["cloudGoogleEnabled"] = a["CloudGoogleEnabled"];
             d["cloudOneDriveEnabled"] = a["CloudOneDriveEnabled"];
             d["autoUpdateEnabled"] = a["AutoUpdateEnabled"];
+            d["autoUpdateRestartEnabled"] = a["AutoUpdateRestartEnabled"];
+            d["autoUpdateRestartMinutes"] = a["AutoUpdateRestartMinutes"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6274,6 +6290,23 @@ namespace ServerPanel
                                 bool? on = ToBoolOrNull(kv.Value);
                                 if (!on.HasValue) return Result(false, InvalidValue);
                                 a["AutoUpdateEnabled"] = on.Value;
+                                break;
+                            }
+                        case "autoUpdateRestartEnabled":
+                            {
+                                // Only from the server computer: it stops a running server to update it.
+                                if (!local) return Result(false, T("Otomatik güncelleme yalnızca sunucu bilgisayarından değiştirilebilir.", "Automatic updates can only be changed on the server computer."));
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["AutoUpdateRestartEnabled"] = on.Value;
+                                break;
+                            }
+                        case "autoUpdateRestartMinutes":
+                            {
+                                if (!local) return Result(false, T("Otomatik güncelleme yalnızca sunucu bilgisayarından değiştirilebilir.", "Automatic updates can only be changed on the server computer."));
+                                int? minutes = ToIntOrNull(kv.Value);
+                                if (!minutes.HasValue || !AutoUpdateRestartOptions.Contains(minutes.Value)) return Result(false, InvalidValue);
+                                a["AutoUpdateRestartMinutes"] = minutes.Value;
                                 break;
                             }
                         case "updateCheckEnabled":

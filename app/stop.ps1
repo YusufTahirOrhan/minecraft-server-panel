@@ -32,6 +32,7 @@ function Write-ShutdownSummary($o) {
   if ($o.Forced) { Write-Host (Get-LocalizedText 'UYARI: Sunucu zamanında kapanmadığı için zorla sonlandırıldı.' 'WARNING: the server did not stop in time, so it was forced to close.') -ForegroundColor Red }
   else { Write-Host (Get-LocalizedText 'Sunucu düzgün kapatıldı; dünya kaydedildi.' 'The server stopped cleanly; the world was saved.') -ForegroundColor Green }
   if ($o.Automatic) { Write-Host (Get-LocalizedText 'Sunucu, kimse bağlı olmadığı için otomatik kapandı.' 'The server stopped automatically because nobody was online.') -ForegroundColor Green }
+  if ($o.UpdateRestart) { Write-Host (Get-LocalizedText 'Sunucu güncelleme için kapandı; güncelleme bitince kendiliğinden yeniden açılır.' 'The server stopped to be updated; it starts again by itself when the update is done.') -ForegroundColor Yellow }
   if ($o.Backup) { Write-Host ((Get-LocalizedText 'Yedek: ' 'Backup: ') + $o.Backup + ' (' + $o.BackupMB + ' MB)') -ForegroundColor Green }
   foreach ($m in @($o.Power)) { if ($m) { Write-Host $m -ForegroundColor Green } }
   foreach ($h in @($o.Errors)) { if ($h) { Write-Host ((Get-LocalizedText 'Sorun: ' 'Problem: ') + $h) -ForegroundColor Red } }
@@ -55,7 +56,8 @@ if (Test-HostRunning) {
   if ($d -and $d.Log -and (Test-Path -LiteralPath $d.Log)) { $reader = Open-Log $d.Log $true }
   if ($d -and ($d.Status -eq 'stopping' -or $d.Status -eq 'backingUp')) {
     # If the shutdown started automatically, it can be cancelled when someone joins at the last moment; a manual request prevents that.
-    if ($d.Status -eq 'stopping') { Write-CommandFile '__STOP__' }
+    # While it backs up the command is no longer read, but it still keeps the server from restarting for an update.
+    Write-CommandFile '__STOP__'
     Write-Host (Get-LocalizedText 'Sunucu zaten kapanıyor; bitmesi bekleniyor...' 'The server is already shutting down; waiting for it to finish...')
   } else {
     Write-CommandFile '__STOP__'

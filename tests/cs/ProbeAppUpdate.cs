@@ -220,6 +220,47 @@ static partial class ProbeFeatures
         Check((bool?)D(st, "autoUpdate", "enabled") == true && (bool?)D(st, "autoUpdate", "running") == false && D(st, "autoUpdate", "last") == null && (bool?)D(st, "updateRunning") == false,
             "status: autoUpdate enabled, not running, no last result", st);
 
+        Console.WriteLine("== automatic updates: idle restart setting");
+        Equal(D(J(Get("/api/management")), "values", "autoUpdateRestartEnabled"), false, "autoUpdateRestartEnabled off by default", null);
+        Equal(D(J(Get("/api/management")), "values", "autoUpdateRestartMinutes"), 10, "autoUpdateRestartMinutes 10 by default", null);
+        foreach (var raw in new[] { "7", "\"30\"", "null", "5.5", "-10" })
+        {
+            WriteSettings("{\"AutoUpdateEnabled\":true,\"AutoUpdateRestartEnabled\":\"true\",\"AutoUpdateRestartMinutes\":" + raw + "}");
+            var vals = D(J(Get("/api/management")), "values") as Dictionary<string, object>;
+            Check(vals != null && Equals(vals["autoUpdateRestartMinutes"], 10) && Equals(vals["autoUpdateRestartEnabled"], false), "invalid minutes " + raw + " (and a string for the switch) in the file -> 10, off", vals);
+        }
+        WriteSettings("{\"AutoUpdateEnabled\":true,\"AutoUpdateRestartMinutes\":5}");
+        Equal(D(J(Get("/api/management")), "values", "autoUpdateRestartMinutes"), 5, "5 minutes read from the file", null);
+        Equal(Message(Post("/api/management", "{\"values\":{\"autoUpdateRestartMinutes\":7}}")), "Geçersiz değer.", "7 minutes refused", null);
+        Equal(Message(Post("/api/management", "{\"values\":{\"autoUpdateRestartEnabled\":1}}")), "Geçersiz değer.", "a number for the switch refused", null);
+        foreach (var key in new[] { "autoUpdateRestartEnabled", "autoUpdateRestartMinutes" })
+        {
+            var pv = new Dictionary<string, object>();
+            pv[key] = key == "autoUpdateRestartEnabled" ? (object)true : 30;
+            var pg = new Dictionary<string, object>();
+            pg["values"] = pv;
+            var pr = (Dictionary<string, object>)P.GetMethod("SaveManagement", SF).Invoke(null, new object[] { pg, false });
+            Equal(pr["message"], "Otomatik güncelleme yalnızca sunucu bilgisayarından değiştirilebilir.", "phone request refused: " + key, pr);
+        }
+        Check(!(ReadSettings() ?? "").Contains("AutoUpdateRestartEnabled") && (ReadSettings() ?? "").Contains("\"AutoUpdateRestartMinutes\":5"), "nothing written after the phone requests", ReadSettings());
+        Equal(Message(Post("/api/management", "{\"values\":{\"autoUpdateRestartEnabled\":true,\"autoUpdateRestartMinutes\":30}}")), "Kaydedildi.", "local POST: saved", null);
+        Check((ReadSettings() ?? "").Contains("\"AutoUpdateRestartEnabled\":true") && (ReadSettings() ?? "").Contains("\"AutoUpdateRestartMinutes\":30") && (ReadSettings() ?? "").Contains("\"AutoUpdateEnabled\":true"),
+            "file has AutoUpdateRestartEnabled true, 30 minutes; AutoUpdateEnabled kept", ReadSettings());
+        st = J(Get("/api/status"));
+        Check(D(st, "updatePending") == null && D(st, "updateRestartAt") == null, "status: no pending idle restart while no server manager runs", st);
+        var statusPath = Path.Combine(AppDir, "status.json");
+        WithServerRunning(() =>
+        {
+            File.WriteAllText(statusPath, "{\"Status\":\"running\",\"HostPid\":1,\"UpdatePending\":\"1.26.70.3\",\"UpdateRestartAt\":\"2027-03-01T12:10:00\",\"PlayerDetails\":[]}", new UTF8Encoding(false));
+            try
+            {
+                var rs = J(Get("/api/status"));
+                Check((string)D(rs, "updatePending") == "1.26.70.3" && (string)D(rs, "updateRestartAt") == "2027-03-01T12:10:00", "status: updatePending / updateRestartAt from status.json while the server manager runs", rs);
+            }
+            finally { File.Delete(statusPath); }
+        });
+        WriteSettings("{\"AutoUpdateEnabled\":true}");
+
         var script = Path.Combine(AppDir, "auto-update.ps1");
         var cancel = Path.Combine(AppDir, "auto-update.cancel");
         var record = Path.Combine(AppDir, "auto-update.json");

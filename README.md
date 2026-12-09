@@ -247,6 +247,14 @@ failed twice within 24 hours is not tried again until then. **Stop** during the 
 running update still finishes safely). After a Bedrock update a world cannot be opened with the older server again;
 the backup made before the update is the way back. Each run is logged in `app\logs\auto-update.log`.
 
+With **Update and restart while nobody is online** (off by default; only while automatic updates are on) a running server
+also checks for a newer stable version 10 minutes after it starts and then every two hours. When there is one and nobody
+has been online for the chosen time (5, 10 or 30 minutes), the server stops as usual (backup), is updated and starts
+again by itself; the Status card shows when. If someone joins first it is cancelled, and **Stop** cancels the restart.
+It is skipped when the scheduled nightly stop or the automatic shutdown is due within 30 minutes anyway (the next start
+updates), for a version that failed in the last 24 hours, and more than once in 6 hours. After the restart the
+automatic shutdown keeps counting from when the last player left.
+
 ## Java Edition server (optional)
 
 Besides the Bedrock server for phones and tablets, the panel can run a **Java Edition** server

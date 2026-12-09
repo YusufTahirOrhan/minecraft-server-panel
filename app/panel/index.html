@@ -264,6 +264,15 @@
         <p class="note" data-i18n="management.scheduledStopNote">Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.</p>
         <label class="box full" data-local><input type="checkbox" name="autoUpdateEnabled"> <span data-i18n="management.autoUpdate">Sunucuyu otomatik güncel tut</span></label>
         <p class="note" data-local data-i18n="management.autoUpdateNote">Sunucu her başlatılışında (panelden, telefondan ya da kısayolla) önce yeni bir kararlı sürüm olup olmadığına bakılır; varsa önce yedek alınır, sonra kurulur. Önizleme sürümleri ve Java'da Minecraft sürüm yükseltmeleri hiçbir zaman otomatik kurulmaz. Güncelleme yapılamazsa sunucu mevcut sürümle açılır. Telefonlar kendiliğinden güncellendiği için açık tutmanız önerilir.</p>
+        <label class="box full" data-local><input type="checkbox" name="autoUpdateRestartEnabled" disabled> <span data-i18n="management.autoUpdateRestart">Sunucu açıkken yeni sürüm çıkarsa, kimse bağlı değilken güncelleyip yeniden başlat</span></label>
+        <label class="full" data-local><span data-i18n="management.autoUpdateRestartMinutes">Kimse bağlı değilken bekleme süresi</span>
+          <select name="autoUpdateRestartMinutes" disabled>
+            <option value="5" data-i18n="management.min5">5 dk</option>
+            <option value="10" selected data-i18n="management.min10">10 dk</option>
+            <option value="30" data-i18n="management.min30">30 dk</option>
+          </select>
+        </label>
+        <p class="note" data-local data-i18n="management.autoUpdateRestartNote">Sunucu açıkken iki saatte bir yeni sürüm denetlenir. Yeni bir kararlı sürüm varsa ve seçilen süre boyunca kimse bağlı değilse sunucu kapatılır (yedek alınır), güncellenir ve kendiliğinden yeniden açılır; bu sırada biri bağlanırsa iptal edilir. Planlı ya da otomatik kapanış yarım saat içindeyse yapılmaz; güncelleme bir sonraki açılışta olur. En fazla 6 saatte bir yapılır.</p>
         <label class="full" data-java><span data-i18n="management.javaMemory">Java sunucusunun belleği</span>
           <select name="javaMemoryMB">
             <option value="2048">2 GB</option>
