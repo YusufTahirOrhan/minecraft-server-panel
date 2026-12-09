@@ -11,7 +11,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function load(msg) {
   const my = epoch;
-  const q = 'd=0&sx=' + msg.sx + '&sz=' + msg.sz + '&y1=' + msg.y1 + '&depth=' + msg.depth + '&g=' + msg.g + '&a=' + (msg.a || '');
+  const q = 'd=0&sx=' + msg.sx + '&sz=' + msg.sz + '&y1=' + msg.y1 + '&depth=' + msg.depth + '&g=' + msg.g + '&a=' + (msg.a || '') + (msg.k ? '&k=' + encodeURIComponent(msg.k) : '');
   let status = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
     let r;

@@ -185,8 +185,13 @@ static partial class ProbeFeatures
         b = AreaRequest("d=0&sx=0&sz=0", false);
         h = Head(b);
         Check(Code(h) == 200 && Header(h, "Content-Encoding") == null && BodyBytes(b).SequenceEqual(raw), "without Accept-Encoding: the same body, not compressed", h);
-        h = Head(AreaRequest("d=0&sx=0&sz=0&g=" + gen + "&a=", true));
-        Equal(Header(h, "Cache-Control"), "private, max-age=31536000, immutable", "g and a match: private immutable", h);
+        var wk = J(Get("/api/world3d"))["key"] as string;
+        Check(wk != null && wk == J(Get("/api/minimap"))["key"] as string, "/api/world3d: the map folder's key, as in /api/minimap", wk);
+        h = Head(AreaRequest("d=0&sx=0&sz=0&g=" + gen + "&a=&k=" + wk, true));
+        Equal(Header(h, "Cache-Control"), "private, max-age=31536000, immutable", "g, a and k match: private immutable", h);
+        Equal(Header(Head(AreaRequest("d=0&sx=0&sz=0&g=" + gen + "&a=", true)), "Cache-Control"), "no-store", "without the folder key: no-store", null);
+        Equal(Header(Head(AreaRequest("d=0&sx=0&sz=0&g=" + gen + "&a=&k=0123456789ab", true)), "Cache-Control"), "no-store", "another world's folder key: no-store", null);
+        Equal(Code(Head(AreaRequest("d=0&sx=0&sz=0&g=" + gen + "&k=XYZ", true))), 400, "a bad folder key: 400", null);
         Equal(Header(Head(AreaRequest("d=0&sx=0&sz=0&g=" + (gen + 1), true)), "Cache-Control"), "no-store", "another generation: no-store", null);
         Equal(Header(Head(AreaRequest("d=0&sx=0&sz=0&g=" + gen + "&a=0123456789ab", true)), "Cache-Control"), "no-store", "an atlas key without an atlas: no-store", null);
         b = AreaRequest("d=0&sx=-1&sz=0&y1=15&depth=16", false);

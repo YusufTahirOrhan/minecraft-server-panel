@@ -109,19 +109,23 @@ static partial class ProbeFeatures
         Check(object.Equals(D(y, "state", "generation"), 4) && object.Equals(D(y, "run", "result"), "rendered") && object.Equals(D(y, "run", "locked"), false)
             && object.Equals(D(y, "run", "ms"), "120"), "on: state.json and run.txt", y);
         Equal(Header(raw, "Cache-Control"), "no-store", "/api/minimap is no-store", null);
+        var k = y["key"] as string;
+        Check(k != null && System.Text.RegularExpressions.Regex.IsMatch(k, "^[0-9a-f]{12}$"), "on: the map folder's key (part of the tile URLs)", y);
 
-        var bytes = SendBytes(Encoding.ASCII.GetBytes("GET /api/minimap/tile?d=0&l=0&x=0&z=0&v=3 HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n"));
+        var bytes = SendBytes(Encoding.ASCII.GetBytes("GET /api/minimap/tile?d=0&l=0&x=0&z=0&v=3&k=" + k + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n"));
         raw = Encoding.GetEncoding(28591).GetString(bytes);
         Check(Code(raw) == 200 && Header(raw, "Content-Type") == "image/png" && BodyBytes(bytes).SequenceEqual(png),
             "tile: 200 image/png, the file's bytes", raw.Substring(0, Math.Min(200, raw.Length)));
         Equal(Header(raw, "Cache-Control"), "private, max-age=31536000, immutable", "tile with the current version: cached", null);
-        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=-1&z=2&v=4"), "Cache-Control"), "private, max-age=31536000, immutable", "negative x, version 4: cached", null);
-        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=2"), "Cache-Control"), "no-store", "tile with an old version: no-store", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=-1&z=2&v=4&k=" + k), "Cache-Control"), "private, max-age=31536000, immutable", "negative x, version 4: cached", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=3"), "Cache-Control"), "no-store", "the current version without the folder key: no-store", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=3&k=0123456789ab"), "Cache-Control"), "no-store", "the key of another world's map (Bedrock and Java share places and versions): no-store", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=2&k=" + k), "Cache-Control"), "no-store", "tile with an old version: no-store", null);
         Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0"), "Cache-Control"), "no-store", "tile without a version: no-store", null);
-        Equal(Header(Get("/api/minimap/tile?d=0&l=1&x=0&z=0&v=3"), "Cache-Control"), "private, max-age=31536000, immutable", "overview tile (level 1) cached", null);
+        Equal(Header(Get("/api/minimap/tile?d=0&l=1&x=0&z=0&v=3&k=" + k), "Cache-Control"), "private, max-age=31536000, immutable", "overview tile (level 1) cached", null);
         Equal(Code(Get("/api/minimap/tile?d=0&l=0&x=5&z=5&v=1")), 404, "missing tile: 404", null);
         foreach (var q in new[] { "d=0&l=0&x=abc&z=0", "d=0&l=0&x=1.5&z=0", "d=0&l=0&x=4001&z=0", "d=0&l=0&x=0&z=-4001", "d=0&l=5&x=0&z=0", "d=3&l=0&x=0&z=0",
-            "d=0&l=0&x=0", "d=0&l=0&x=0&z=0&v=-1", "d=0&l=0&x=0&z=0&v=x", "d=0&l=0&x=0x1&z=0", "d=0&l=0&x=%2E%2E&z=0", "d=0&l=0&x=99999999999&z=0", "d=-0&l=0&x=0&z=0&v=" })
+            "d=0&l=0&x=0", "d=0&l=0&x=0&z=0&v=-1", "d=0&l=0&x=0&z=0&v=x", "d=0&l=0&x=0x1&z=0", "d=0&l=0&x=%2E%2E&z=0", "d=0&l=0&x=99999999999&z=0", "d=-0&l=0&x=0&z=0&v=", "d=0&l=0&x=0&z=0&v=3&k=ABCDEF012345", "d=0&l=0&x=0&z=0&v=3&k=..%5C..", "d=0&l=0&x=0&z=0&v=3&k=" })
         {
             var r = Get("/api/minimap/tile?" + q);
             Check(Code(r) == 400 && Header(r, "Cache-Control") == "no-store", "bad numbers -> 400: " + q, r.Substring(0, Math.Min(80, r.Length)));

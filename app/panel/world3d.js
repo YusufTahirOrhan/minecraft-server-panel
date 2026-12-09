@@ -492,7 +492,7 @@ void main() {
       s.y1 = y1 === undefined || y1 === null ? y1For() : y1;
       s.refetch = null;
       if (!loadStart) loadStart = performance.now();
-      worker.postMessage({ op: 'load', sx: s.sx, sz: s.sz, y1: s.y1, depth: L.depth, g: info.generation || 0, a: info.atlas ? info.atlas.key : '' });
+      worker.postMessage({ op: 'load', sx: s.sx, sz: s.sz, y1: s.y1, depth: L.depth, g: info.generation || 0, a: info.atlas ? info.atlas.key : '', k: info.key || '' });
     }
 
     function drop(s) {
@@ -608,7 +608,7 @@ void main() {
           const r = await fetch('/api/world3d', { credentials: 'same-origin', cache: 'no-store' });
           if (!r.ok) return;
           const next = await r.json();
-          const changed = !info || next.generation !== info.generation || (next.atlas && next.atlas.key) !== (info.atlas && info.atlas.key);
+          const changed = !info || next.generation !== info.generation || next.key !== info.key || (next.atlas && next.atlas.key) !== (info.atlas && info.atlas.key);
           info = next;
           infoKey = key;
           if (changed) {

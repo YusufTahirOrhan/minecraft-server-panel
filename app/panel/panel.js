@@ -6314,6 +6314,13 @@
 
   function mapOn() { return !!map.info && map.info.enabled === true; }
 
+  // The map folder's key is in the URL: Bedrock and Java (or a replaced world) can have a tile with the same level, place and
+  // version, and the browser keeps tiles for a year.
+  function mapTileUrl(level, x, z, v) {
+    const k = map.info && typeof map.info.key === 'string' ? '&k=' + encodeURIComponent(map.info.key) : '';
+    return '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v + k;
+  }
+
   // Text next to the cut slider (3D renderer only).
   function mapCutText() {
     const v = Number($('mapCut').value);
@@ -6490,7 +6497,7 @@
   function mapImage(level, x, z, load) {
     const v = map.versions.get(level + ' ' + x + ' ' + z);
     if (v == null) return null;
-    const url = '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v;
+    const url = mapTileUrl(level, x, z, v);
     let e = map.images.get(url);
     if (e) {
       map.images.delete(url);
@@ -6670,7 +6677,7 @@
         canvas: c, overlay: $('mapOverlay'), map, t: (k, o) => t(k, o),
         tileUrl: (level, x, z) => {
           const v = map.versions.get(level + ' ' + x + ' ' + z);
-          return v == null ? null : '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v;
+          return v == null ? null : mapTileUrl(level, x, z, v);
         },
         players: mapPlayerList,
         heat: mapHeatCells,

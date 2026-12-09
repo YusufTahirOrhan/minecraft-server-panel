@@ -1208,6 +1208,11 @@ namespace ServerPanel
         const int MinimapLevels = 4;                       // overview levels 1..4 (2^l regions per side in one tile)
         const int MinimapMaxTile = 4000;                   // |x|, |z| of a tile index (4000 regions = 2,048,000 blocks > world border)
         const string MinimapTileCache = "private, max-age=31536000, immutable";
+
+        // The map folder of a world (app\minimap\<key>): its key is part of the tile and area URLs, so a picture of another world
+        // (Bedrock and Java, or a world replaced) that the browser cached under the same level, place and version is never shown.
+        static string MinimapFolderKey(string world) { return world == null ? null : Path.GetFileName(MinimapWorldDir(world)); }
+        static bool MinimapKeyMatches(string k, string world) { return k != null && k == MinimapFolderKey(world); }
         static readonly TimeSpan MinimapRefreshGap = TimeSpan.FromSeconds(60);
         static readonly object minimapLock = new object();
         static DateTime? minimapLastStart;                 // UTC; the first tick after the panel starts runs at once (usually "unchanged")
@@ -1408,6 +1413,7 @@ namespace ServerPanel
             d["levels"] = MinimapLevels;
             var world = MinimapWorld();
             d["world"] = world;
+            d["key"] = MinimapFolderKey(world);   // part of the tile URLs (cache)
             d["running"] = on && MinimapWorkerRunning();
             var tiles = new List<int[]>();
             d["tiles"] = tiles;
@@ -1483,6 +1489,8 @@ namespace ServerPanel
         {
             int d, l, x, z, v = -1;
             var vs = i.Param("v");
+            var ks = i.Param("k");
+            if (ks != null && !Regex.IsMatch(ks, "^[0-9a-f]{12}\\z")) return TextResponse(400, T("Geçersiz istek", "Bad request"));
             if (!MinimapInt(i.Param("d"), 0, 2, out d) || !MinimapInt(i.Param("l"), 0, MinimapLevels, out l) || !MinimapInt(i.Param("x"), -MinimapMaxTile, MinimapMaxTile, out x)
                 || !MinimapInt(i.Param("z"), -MinimapMaxTile, MinimapMaxTile, out z) || (vs != null && !MinimapInt(vs, 0, int.MaxValue, out v)))
                 return TextResponse(400, T("Geçersiz istek", "Bad request"));
@@ -1512,7 +1520,7 @@ namespace ServerPanel
             // The version is read after the file: the worker writes the tiles first and tiles.txt last, so a matching version
             // never comes with an older picture.
             int current;
-            if (v >= 0 && MinimapVersions(dir).TryGetValue(d + " " + l + " " + x + " " + z, out current) && current == v) y.CacheControl = MinimapTileCache;
+            if (v >= 0 && MinimapKeyMatches(ks, world) && MinimapVersions(dir).TryGetValue(d + " " + l + " " + x + " " + z, out current) && current == v) y.CacheControl = MinimapTileCache;
             return y;
         }
 
@@ -1672,6 +1680,7 @@ namespace ServerPanel
             d["error"] = error;
             // State of the map's snapshot that the areas are read from (0: none yet); part of the area URLs (cache).
             var world = (string)d["world"];
+            d["key"] = MinimapFolderKey(world);   // the map folder: part of the area URLs (cache)
             d["generation"] = world != null ? (long)MinecraftServerPanel.World3D.AreaService.Generation(MinecraftServerPanel.Minimap.SnapshotManager.SnapshotDir(MinimapWorldDir(world))) : 0L;
             return d;
         }
@@ -1707,13 +1716,13 @@ namespace ServerPanel
         {
             int d, sx, sz, y1 = MinecraftServerPanel.World3D.AreaFormat.MaxY, depth = 64;
             long g = -1;
-            string ys = i.Param("y1"), ds = i.Param("depth"), gs = i.Param("g"), a = i.Param("a");
+            string ys = i.Param("y1"), ds = i.Param("depth"), gs = i.Param("g"), a = i.Param("a"), ks = i.Param("k");
             int max = MinecraftServerPanel.World3D.AreaFormat.MaxSection;
             if (!MinimapInt(i.Param("d"), 0, 2, out d) || !MinimapInt(i.Param("sx"), -max, max, out sx) || !MinimapInt(i.Param("sz"), -max, max, out sz)
                 || (ys != null && !MinimapInt(ys, MinecraftServerPanel.World3D.AreaFormat.MinY, MinecraftServerPanel.World3D.AreaFormat.MaxY, out y1))
                 || (ds != null && (!MinimapInt(ds, 16, 384, out depth) || !MinecraftServerPanel.World3D.AreaFormat.ValidDepth(depth)))
                 || (gs != null && !long.TryParse(gs, NumberStyles.None, CultureInfo.InvariantCulture, out g)) || g > uint.MaxValue
-                || (a != null && a.Length > 0 && !Regex.IsMatch(a, "^[0-9a-f]{12}\\z")))
+                || (a != null && a.Length > 0 && !Regex.IsMatch(a, "^[0-9a-f]{12}\\z")) || (ks != null && !Regex.IsMatch(ks, "^[0-9a-f]{12}\\z")))
                 return TextResponse(400, T("Geçersiz istek", "Bad request"));
             var m = ReadManagementSettings();
             if (d != 0 || !(bool)m["MinimapEnabled"]) return NotFound();   // v1: the overworld only
@@ -1750,7 +1759,7 @@ namespace ServerPanel
             }
             else y.Data = MinecraftServerPanel.World3D.AreaFormat.Gunzip(r.Gzip);
             y.ExtraHeaders.Add("Vary: Accept-Encoding");
-            if (g == r.Generation && (a ?? "") == (key ?? "")) y.CacheControl = MinimapTileCache;
+            if (g == r.Generation && (a ?? "") == (key ?? "") && MinimapKeyMatches(ks, world)) y.CacheControl = MinimapTileCache;
             return y;
         }
 
