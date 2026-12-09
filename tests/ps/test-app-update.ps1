@@ -49,5 +49,9 @@ $setup = [IO.File]::ReadAllText((Join-Path $repo 'setup.ps1'), [Text.Encoding]::
 Check ($setup.Contains("'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')") -and $setup.Contains("`$list.Add('VERSION')")) 'setup.ps1: VERSION is a required file and is copied'
 $cs = [IO.File]::ReadAllText((Join-Path $Live 'src\ServerPanel.cs'), [Text.Encoding]::UTF8)
 Check ($cs.Contains('"https://api.github.com/repos/YusufTahirOrhan/minecraft-server-panel/releases/latest"') -and $cs.Contains('request.UserAgent = "MinecraftServerPanel/" + PanelVersion;') -and $cs -notmatch 'const string PanelVersion = "') 'ServerPanel.cs: fixed API URL, generic User-Agent, no hard-coded version'
-Check (-not [regex]::IsMatch($cs, '(?i)(Download|Install)\w*\(\s*AppUpdate|DownloadFile\(')) 'ServerPanel.cs: nothing is downloaded or installed for the update notice'
+# Downloads happen only in StartAppUpdate ("Update now", after a click); the notice check itself downloads nothing.
+$installStart = $cs.IndexOf('static Dictionary<string, object> StartAppUpdate(')
+$installEnd = $cs.IndexOf('static bool StartAppUpdateScript(')
+$downloadCalls = @([regex]::Matches($cs, 'AppUpdateDownload\(') | ForEach-Object { $_.Index })
+Check (-not [regex]::IsMatch($cs, 'DownloadFile\(') -and $installStart -gt 0 -and $installEnd -gt $installStart -and $downloadCalls.Count -eq 2 -and @($downloadCalls | Where-Object { $_ -lt $installStart -or $_ -gt $installEnd }).Count -eq 0) 'ServerPanel.cs: release files are downloaded only by StartAppUpdate (Update now), never by the update check'
 Write-Outcome

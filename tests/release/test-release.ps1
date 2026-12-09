@@ -97,7 +97,7 @@ $expectedSorted = [string[]]$expected.Clone(); [Array]::Sort($expectedSorted, [S
 $entries = Get-ZipEntries $Zip
 $names = @($entries | ForEach-Object { $_.Name })
 Check (($names -join '|') -ceq ($expectedSorted -join '|')) ('B ZIP holds exactly the tracked release files, in ordinal order (' + $names.Count + ')') (($names -join ', ') + ' VS ' + ($expectedSorted -join ', '))
-foreach ($must in @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'app/VERSION', 'app/common.ps1', 'app/uninstall.ps1', 'app/migrate.ps1', 'app/java.ps1', 'app/java-update.ps1', 'app/update.ps1', 'app/auto-update.ps1', 'app/src/ServerPanel.cs', 'app/src/build.ps1', 'app/panel/index.html', 'app/panel/panel.js', 'app/panel/world3d.js', 'app/panel/world3d-mesh.js', 'app/panel/world3d-worker.js')) {
+foreach ($must in @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'app/VERSION', 'app/common.ps1', 'app/uninstall.ps1', 'app/migrate.ps1', 'app/java.ps1', 'app/java-update.ps1', 'app/update.ps1', 'app/auto-update.ps1', 'app/app-update.ps1', 'app/src/ServerPanel.cs', 'app/src/build.ps1', 'app/panel/index.html', 'app/panel/panel.js', 'app/panel/world3d.js', 'app/panel/world3d-mesh.js', 'app/panel/world3d-worker.js')) {
   Check ($names -ccontains $must) ('B ZIP contains ' + $must)
 }
 Check (@($names | Where-Object { $_ -match '^(tests|tools|\.github|dist)/|^\.git|\.(exe|dll|pdb|json|zip|log|tmp)$|/icon-[0-9]+\.png$' }).Count -eq 0) 'B no tests, tools, CI, git files, executables, runtime data or build output' (($names | Where-Object { $_ -match '^(tests|tools|\.github)/|^\.git|\.(exe|json)$' }) -join ', ')
@@ -220,6 +220,61 @@ Check ($ms.Language -ceq 'en' -and $ms.AutoShutdownMinutes -eq 120) 'F settings 
 Check (@([IO.Directory]::GetFiles($Desk)).Count -eq 0 -and @([IO.Directory]::GetFiles($Start)).Count -eq 0 -and -not [IO.Directory]::Exists((Join-Path $Lad 'MinecraftServerPanel'))) 'F no shortcuts, nothing in the (scratch) LOCALAPPDATA'
 Check (@($names | Where-Object { $_ -like 'app/ServerPanel.exe' }).Count -eq 0) 'F the ZIP carries no ServerPanel.exe (setup builds it)'
 
+# ------------------------------------------------------------------ H. "Update now" (app\app-update.ps1) against this release
+$csText = [IO.File]::ReadAllText((Join-Path $Clone 'app\src\ServerPanel.cs'), [Text.Encoding]::UTF8)
+$csRequired = @([regex]::Matches([regex]::Match($csText, 'internal static readonly string\[\] ReleaseRequiredFiles = \{([^}]*)\}').Groups[1].Value, '@?"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+Check (($csRequired -join '|') -ceq (@($required) -join '|')) 'H ServerPanel.cs ReleaseRequiredFiles = setup.ps1 $RequiredFiles (same order)' (($csRequired -join ', ') + ' VS ' + (@($required) -join ', '))
+$csTop = @([regex]::Matches([regex]::Match($csText, 'static readonly string\[\] ReleaseTopFiles = \{([^}]*)\}').Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+$mrTop = @([regex]::Matches([regex]::Match([IO.File]::ReadAllText((Join-Path $Clone 'tools\make-release.ps1')), '\$TopFiles = @\(([^)]*)\)').Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+Check ($csTop.Count -gt 5 -and ($csTop -join '|') -ceq ($mrTop -join '|')) 'H ServerPanel.cs ReleaseTopFiles = make-release.ps1 $TopFiles'
+# The parameters app-update.ps1 passes must stay setup.ps1 parameters (an older panel runs a newer setup.ps1 with them).
+$setupParams = (Get-Command -Name (Join-Path $Unzipped 'setup.ps1')).Parameters
+$updaterText = [IO.File]::ReadAllText((Join-Path $Unzipped 'app\app-update.ps1'), [Text.Encoding]::UTF8)
+Check ($updaterText.Contains("'-Folder', `$RootDir, '-Language', `$language,") -and $updaterText.Contains("'-Silent', '-SkipServerDownload', '-SkipFirewall', '-SkipShortcuts')") -and
+       $setupParams['Folder'].ParameterType -eq [string] -and $setupParams['Language'].ParameterType -eq [string] -and
+       @('Silent', 'SkipServerDownload', 'SkipFirewall', 'SkipShortcuts' | Where-Object { $setupParams[$_].ParameterType -ne [System.Management.Automation.SwitchParameter] }).Count -eq 0) 'H app-update.ps1 runs setup.ps1 with -Folder -Language -Silent -SkipServerDownload -SkipFirewall -SkipShortcuts, all setup.ps1 parameters'
+# The panel's own layout check (CheckReleaseLayout in the ServerPanel.exe built in F) accepts this ZIP.
+$layoutProbe = @"
+`$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+`$p = [Reflection.Assembly]::LoadFrom('$($exe.Replace("'", "''"))').GetType('ServerPanel.Program', `$true)
+`$m = `$p.GetMethod('CheckReleaseLayout', [Reflection.BindingFlags]'NonPublic,Public,Static')
+`$z = [IO.Compression.ZipFile]::OpenRead('$($Zip.Replace("'", "''"))')
+try { `$r = `$m.Invoke(`$null, @(`$z, '$Version')); if (`$null -eq `$r) { 'LAYOUT-OK' } else { 'LAYOUT: ' + `$r } } finally { `$z.Dispose() }
+"@
+$old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$out = & $PsExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $layoutProbe 2>&1 | ForEach-Object { [string]$_ } | Out-String
+$ErrorActionPreference = $old
+Check ($out.Trim() -ceq 'LAYOUT-OK') 'H the panel''s release layout check accepts this ZIP' $out
+# A real run: the installed app-update.ps1 runs the unzipped setup.ps1 over the F install (same version; real build, no panel start).
+# Only with the test mutex suffix (tests\run-tests.ps1): without it the real lock names would be used.
+if ($env:MSP_TEST_MUTEX_SUFFIX) {
+  $x = Join-Path $Target ('app\app-update\x_' + [Guid]::NewGuid().ToString('N'))
+  if (-not (Test-Scratch $x)) { throw ('SAFETY: ' + $x) }
+  foreach ($file in [IO.Directory]::GetFiles($Unzipped, '*', [IO.SearchOption]::AllDirectories)) {
+    $dest = Join-Path $x $file.Substring($Unzipped.Length + 1)
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+    [IO.File]::Copy($file, $dest)
+  }
+  $world = Join-Path $Target 'bedrock\worlds\W\level.dat'
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($world))
+  [IO.File]::WriteAllText($world, 'world data')
+  $exeTime = [IO.File]::GetLastWriteTimeUtc($exe)
+  Start-Sleep -Seconds 1
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  $out = & $PsExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $Target 'app\app-update.ps1') -SourceFolder $x -ToVersion $Version -FromVersion $Version -NoPanelStart 2>&1 | ForEach-Object { [string]$_ } | Out-String
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = $old
+  $result = $null
+  try { $result = ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $Target 'app\app-update-result.json'))) } catch { }
+  $logFile = @(Get-ChildItem -LiteralPath (Join-Path $Target 'app\logs') -Filter 'app-update_*.log' | Sort-Object Name -Descending)[0]
+  $logText = if ($logFile) { [IO.File]::ReadAllText($logFile.FullName) } else { '' }
+  Check ($code -eq 0 -and $result.ok -eq $true -and $result.to -ceq $Version) ('H app-update.ps1 with the real setup.ps1: exit 0, result ok (' + $code + ')') ($out + $logText)
+  Check ($logText.Contains('setup: ') -and $logText.Contains('Setup complete.') -and $logText.Contains('setup.ps1 exit code: 0') -and $logText.Contains('Updated to ' + $Version + '.')) 'H the real setup ran in update mode under the AppUpdate lock (no self-lock) and its output is in the log' $logText
+  Check ([IO.File]::GetLastWriteTimeUtc($exe) -gt $exeTime -and [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ceq $Version) 'H ServerPanel.exe was rebuilt'
+  Check ([IO.File]::ReadAllText($world) -ceq 'world data' -and -not [IO.Directory]::Exists($x) -and @([IO.Directory]::GetDirectories((Join-Path $Target 'app\app-update'))).Count -eq 0) 'H the world is untouched; the release folder and the rollback copy are removed'
+  Check (@(Get-Process -Name ServerPanel -ErrorAction SilentlyContinue | Where-Object { $pp = $null; try { $pp = $_.Path } catch { }; $pp -and $pp.StartsWith($W, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) 'H no panel was started (-NoPanelStart)'
+} else { Write-Host 'NOTE  H real app-update.ps1 run skipped: MSP_TEST_MUTEX_SUFFIX is not set (run through tests\run-tests.ps1)' }
 # ------------------------------------------------------------------ G. Google client secret from the git-ignored tools\google-client-secret.txt
 $secretFile = Join-Path $Clone 'tools\google-client-secret.txt'
 $cloudBefore = Get-Sha (Join-Path $Clone 'app\src\Cloud.cs')

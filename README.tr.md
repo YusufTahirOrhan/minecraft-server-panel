@@ -212,7 +212,8 @@ ayarlar ve kayıtlar olduğu gibi kalır.
 Panel, bu uygulamanın yeni sürümü çıkınca haber verir: günde en fazla bir kez (ve son denetim bir günden eskiyse
 panel açılınca) GitHub'a bu deponun son sürümünü sorar. Kurulu sürümden yeniyse panelin üstünde sürüm sayfasına
 bağlantı veren küçük bir bildirim görünür (telefonlarda da). Hiçbir şey kendiliğinden indirilmez ya da kurulmaz;
-güncellemek için yukarıdaki adımları izleyin.
+güncellemek için bildirimdeki **Şimdi güncelle** düğmesine tıklayın (sunucu bilgisayarında, sunucu kapalıyken) ya da
+yukarıdaki adımları izleyin.
 
 - İstekte panelin sürüm numarası dışında bilgi yoktur (`MinecraftServerPanel/<sürüm>` olarak); yalnızca sürümün
   numarası, adı ve sayfa adresi `app\app-update.json` dosyasında saklanır.
@@ -221,6 +222,20 @@ güncellemek için yukarıdaki adımları izleyin.
   yazılır) ve sonraki denetim bir gün sonra yapılır.
 - Kapatmak için panelin **Yönetim** bölümünde **Panelin yeni sürümü çıkınca haber ver** kutusunun işaretini kaldırın
   (yalnızca sunucu bilgisayarında).
+
+**Şimdi güncelle**, yalnızca tıkladığınızda sürümün ZIP dosyasını ve .sha256 dosyasını bu deponun GitHub sürümler
+sayfasından indirir ve Setup.cmd'yi elle çalıştırmakla aynı şekilde kurar: yalnızca uygulama dosyaları yenilenir;
+dünyalar, yedekler, ayarlar ve kısayollar korunur, Minecraft sunucusu indirilmez, güvenlik duvarına dokunulmaz. Panel
+birkaç dakikalığına kapanıp kendiliğinden yeniden açılır; geri gelince sayfa yenilenir.
+
+- Bir şey kurulmadan önce ZIP'in SHA-256 değeri .sha256 dosyasıyla (ve GitHub'ın dosya için verdiği sağlama
+  değeriyle) tutmalıdır; ZIP'te yalnızca bir sürümün dosyaları olabilir (program olamaz). İki değer de aynı sürümden
+  gelir: bozuk ya da değiştirilmiş bir indirmeyi yakalar, depoyu ele geçiren birinin yayımladığı bir sürümü yakalamaz.
+  Uygulama kod imzalı değildir.
+- Kurulum başarısız olursa ya da panel derlenemezse önceki sürüm kendiliğinden geri konur. Sonuç panelde bir kez
+  gösterilir; ayrıntılar pp\logs\app-update_<zaman>.log dosyasındadır.
+- Sunucu çalışırken, güncelleme, geri yükleme, bulut yüklemesi ya da internetten katılım kurulumu sürerken yapılmaz;
+  sürerken sunucu başlatılamaz (kısayolla da).
 
 ## Minecraft sunucusunu güncelleme
 

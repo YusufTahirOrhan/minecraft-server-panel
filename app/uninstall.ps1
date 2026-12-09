@@ -105,6 +105,7 @@ function Get-RunningProblems {
   }
   if ((Test-UpdateRunning) -or (Test-AutoUpdateRunning)) { $l.Add((Get-UninstallText 'Minecraft sunucusu güncelleniyor: güncelleme bitince yeniden deneyin.' 'The Minecraft server is being updated: try again when the update has finished.')) }
   if (Test-MaintenanceRunning) { $l.Add((Get-UninstallText 'Bir yedek geri yükleniyor: bitince yeniden deneyin.' 'A backup is being restored: try again when it has finished.')) }
+  if (Test-AppUpdateRunning) { $l.Add((Get-UninstallText 'Sunucu Paneli güncelleniyor: bitince yeniden deneyin.' 'The Server Panel is being updated: try again when it has finished.')) }
   if ((Test-InternetSetupRunning) -or @(Get-PlayitProcesses).Count -gt 0) {
     $l.Add((Get-UninstallText 'İnternetten katılım (playit) çalışıyor: bitmesini bekleyin ya da sunucuyu kapatın.' 'Online play (playit) is running: wait for it to finish or stop the server.'))
   }

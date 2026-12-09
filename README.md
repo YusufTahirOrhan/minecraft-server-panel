@@ -221,7 +221,8 @@ settings and logs stay as they are.
 The panel tells you when a new version of this app is out: at most once a day (and when the panel starts, if the
 last check is older than a day) it asks GitHub for the latest release of this repository. If it is newer than the
 installed version, a small notice with a link to the release page appears at the top of the panel (also on phones).
-Nothing is downloaded or installed automatically; to update, follow the steps above.
+Nothing is downloaded or installed automatically; to update, click **Update now** in the notice (on the server
+computer, while the server is stopped) or follow the steps above.
 
 - The request carries nothing but the panel's version number (as `MinecraftServerPanel/<version>`); only the
   release's version, name and page address are kept, in `app\app-update.json`.
@@ -230,6 +231,20 @@ Nothing is downloaded or installed automatically; to update, follow the steps ab
   line) and the next check is made a day later.
 - To turn it off, clear **Tell me when a new version of the panel is out** in the panel's **Management** section
   (on the server computer only).
+
+**Update now** downloads the release's ZIP and its .sha256 file from this repository's GitHub releases page, only
+when you click it, and installs them the same way as running Setup.cmd by hand: only the app files are replaced;
+worlds, backups, settings and shortcuts are kept, the Minecraft server is not downloaded and the firewall is not
+touched. The panel closes for a few minutes and reopens by itself; the page reloads when it is back.
+
+- Before anything is installed, the ZIP's SHA-256 must match the .sha256 file (and GitHub's own checksum of the
+  file), and the ZIP may only contain the files of a release (no programs). Both checksums come from the same
+  release: they catch a damaged or altered download, not a release published by someone who took over the
+  repository. The app is not code-signed.
+- If setup fails or the panel does not build, the previous version is put back by itself. The result is shown once
+  in the panel; the details are in pp\logs\app-update_<time>.log.
+- It is refused while the server runs, while an update, a restore, a cloud upload or an online-play setup runs, and
+  while it runs the server cannot be started (also not with the shortcut).
 
 ## Updating the Minecraft server
 

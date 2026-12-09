@@ -154,6 +154,7 @@ try {
   Write-UpdateProgress -Force
 
   if (Test-MaintenanceRunning) { throw (Get-LocalizedText 'Yedekten geri yükleme sürüyor. Geri yükleme bitince yeniden deneyin.' 'A backup is being restored. Try again when the restore finishes.') }
+  if (Test-AppUpdateRunning) { throw (Get-LocalizedText 'Sunucu Paneli güncelleniyor. Bitince yeniden deneyin.' 'The Server Panel is being updated. Try again when it finishes.') }
   if ($FirstInstall) {
     if (Test-Path -LiteralPath $ServerExe) { throw ((Get-LocalizedText 'Sunucu zaten kurulu ({0}). Güncellemek için update.ps1''yi -FirstInstall olmadan çalıştırın.' 'The server is already installed ({0}). To update it, run update.ps1 without -FirstInstall.') -f $ServerExe) }
     $installed = $null

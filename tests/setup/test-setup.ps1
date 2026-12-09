@@ -1559,6 +1559,41 @@ $allCode = [IO.File]::ReadAllText($Common, [Text.Encoding]::UTF8)
 $pa = [regex]::Match($allCode, '\$PlayitProgramName\s*=\s*''([^'']*)''').Groups[1].Value
 Check ($pa -eq 'Minecraft Server Panel 3.0' -and $pa.Length -le 30 -and $pa -notmatch '[^\x20-\x7E]') 'R common.ps1 (other group) $PlayitProgramName is "Minecraft Server Panel 3.0" (ASCII, <= 30)' $pa
 
+# ------------------------------------------------------------------ S. panel update lock (app\app-update.ps1 runs setup while it holds it)
+# A fresh dot-source in a child scope (earlier sections replaced Assert-NotRunning with mocks). The lock name has the test suffix.
+$selfLock = & {
+  . $SetupScript
+  $DefaultFolder = [IO.Path]::Combine($work, 'no-default-folder')
+  $target = [IO.Path]::Combine($work, 'self-lock')
+  [void][IO.Directory]::CreateDirectory($target)
+  $parentPid = [int](Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $PID)).ParentProcessId
+  $old = $env:MSP_APP_UPDATER_PID
+  $outcome = [ordered]@{}
+  $outcome.Name = $AppUpdateMutexName
+  $outcome.FreeNoVariable = $(try { Assert-NotRunning $target; 'ok' } catch { 'refused: ' + $_.Exception.Message })
+  $held = New-Object System.Threading.Mutex($true, $AppUpdateMutexName)
+  try {
+    $env:MSP_APP_UPDATER_PID = $null
+    $outcome.HeldNoVariable = $(try { Assert-NotRunning $target; 'ok' } catch { 'refused: ' + $_.Exception.Message })
+    $env:MSP_APP_UPDATER_PID = [string]$PID
+    $outcome.HeldOwnPid = $(try { Assert-NotRunning $target; 'ok' } catch { 'refused: ' + $_.Exception.Message })
+    $env:MSP_APP_UPDATER_PID = 'x' + $parentPid
+    $outcome.HeldGarbage = $(try { Assert-NotRunning $target; 'ok' } catch { 'refused: ' + $_.Exception.Message })
+    $env:MSP_APP_UPDATER_PID = [string]$parentPid
+    $outcome.HeldParentPid = $(try { Assert-NotRunning $target; 'ok' } catch { 'refused: ' + $_.Exception.Message })
+  } finally {
+    $env:MSP_APP_UPDATER_PID = $old
+    $held.ReleaseMutex(); $held.Dispose()
+  }
+  [pscustomobject]$outcome
+}
+Check ($selfLock.Name -like 'Local\MinecraftServerPanel.AppUpdate*' -and ($null -eq $env:MSP_TEST_MUTEX_SUFFIX -or $selfLock.Name -ceq ('Local\MinecraftServerPanel.AppUpdate.' + $env:MSP_TEST_MUTEX_SUFFIX))) ('S the AppUpdate lock name (with the test suffix): ' + $selfLock.Name)
+Check ($selfLock.FreeNoVariable -ceq 'ok') 'S lock free: Assert-NotRunning passes' $selfLock.FreeNoVariable
+Check ($selfLock.HeldNoVariable -like 'refused:*' -and ($selfLock.HeldNoVariable.Contains('panelden güncelleniyor') -or $selfLock.HeldNoVariable.Contains('being updated from the panel'))) 'S lock held, setup started by hand: refused (the panel is being updated)' $selfLock.HeldNoVariable
+Check ($selfLock.HeldOwnPid -like 'refused:*' -and $selfLock.HeldGarbage -like 'refused:*') 'S lock held, MSP_APP_UPDATER_PID naming another process (its own id) or not a number: refused' ($selfLock.HeldOwnPid + ' | ' + $selfLock.HeldGarbage)
+Check ($selfLock.HeldParentPid -ceq 'ok') 'S lock held, MSP_APP_UPDATER_PID = the parent process (the updater): passes (no self-lock)' $selfLock.HeldParentPid
+Check ([IO.File]::ReadAllText($SetupScript, [Text.Encoding]::UTF8).Contains("'java-update.ps1', 'app-update.ps1',")) 'S app-update.ps1 is a required file'
+
 # ------------------------------------------------------------------ cleanup: every probe started here has exited
 Set-Location -LiteralPath $S
 $finish = (Get-Date).AddSeconds(20)

@@ -954,6 +954,7 @@ namespace ServerPanel
         static readonly string HostMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Host");
         static readonly string UpdateMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Update");
         static readonly string AutoUpdateMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.AutoUpdate");   // held by auto-update.ps1 (check, update, then start)
+        static readonly string AppUpdateMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.AppUpdate");   // held by app-update.ps1 while it installs a new version of this app
         static readonly string PanelMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Panel");
         static readonly string MaintenanceMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Restore");   // held by restore.ps1 while restoring a backup
         static readonly string InternetMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Internet");   // held by internet.ps1 while a setup operation (download/link/reset) runs
@@ -1141,6 +1142,7 @@ namespace ServerPanel
                 try { AutoCleanUpOldSession(); } catch (Exception e) { LogError(e); }
                 try { RepairPhoneListener(); } catch (Exception e) { LogError(e); }
                 try { FlushPendingSessions(); } catch (Exception e) { LogError(e); }
+                if (first) CleanAppUpdateDir();
                 try { CheckForAppUpdate(DateTime.UtcNow); } catch (Exception e) { LogError(e); }   // at most once every 24 h; usually only reads the time of the last check
                 try { MinimapTick(DateTime.UtcNow); } catch (Exception e) { LogError(e); }        // world map: starts the background worker when due
                 try { CloudTick(DateTime.UtcNow); } catch (Exception e) { LogError(e); }          // cloud backup: starts the upload worker when a retry is due
@@ -1298,6 +1300,7 @@ namespace ServerPanel
         // The worker checks the server state again itself and gives up when the map is turned off or another world is selected.
         static string MinimapTick(DateTime now)
         {
+            if (appUpdateStarted) return "busy";   // the panel update closes every worker
             lock (minimapLock)
             {
                 var m = ReadManagementSettings();
@@ -2050,7 +2053,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/backup/import"
+            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/backup/import", "/api/app-update"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2149,6 +2152,7 @@ namespace ServerPanel
                     case "/api/packs/enable": return JsonResponse(EnablePack(g));
                     case "/api/packs/remove": return JsonResponse(RemovePack(g));
                     case "/api/update": return JsonResponse(StartUpdate(g));
+                    case "/api/app-update/install": return JsonResponse(StartAppUpdate(g));
                     case "/api/edition": return JsonResponse(SwitchEdition(g));
                     case "/api/java/setup": return JsonResponse(SetupJava(g));
                     case "/api/java/firewall": return JsonResponse(SetupJavaFirewall());
@@ -2513,9 +2517,11 @@ namespace ServerPanel
         }
 
         static bool IsHostRunning() { return MutexExists(HostMutexName); }
-        // An update, or auto-update.ps1 checking/updating before a start: every operation that must not run during an update waits for both.
-        static bool IsUpdateRunning() { return MutexExists(UpdateMutexName) || MutexExists(AutoUpdateMutexName); }
+        // An update, auto-update.ps1 checking/updating before a start, or app-update.ps1 installing a new version of this app: every
+        // operation that must not run during an update waits for all three.
+        static bool IsUpdateRunning() { return MutexExists(UpdateMutexName) || MutexExists(AutoUpdateMutexName) || MutexExists(AppUpdateMutexName); }
         static bool IsAutoUpdateRunning() { return MutexExists(AutoUpdateMutexName); }
+        static bool IsAppUpdateRunning() { return MutexExists(AppUpdateMutexName); }
 
         // Is a backup being restored: restore.ps1 holds the maintenance lock, or the restore script started by the panel
         // has not finished yet (see Restore).
@@ -5730,6 +5736,7 @@ namespace ServerPanel
         static DateTime cloudTickChecked = DateTime.MinValue;
         static void CloudTick(DateTime now)
         {
+            if (appUpdateStarted) return;   // the panel update closes every worker
             if (now - cloudTickStarted < TimeSpan.FromMinutes(1)) return;   // give a started worker time to take its mutex
             if (now - cloudTickChecked < TimeSpan.FromMinutes(1)) return;   // at most one look per minute (light: a file and a folder listing)
             cloudTickChecked = now;
@@ -6360,6 +6367,7 @@ namespace ServerPanel
             r["values"] = d;
             r["appVersion"] = PanelVersion;
             r["appUpdate"] = GetAppUpdateNotice((bool)a["UpdateCheckEnabled"]);
+            r["appUpdateResult"] = GetAppUpdateResult();
             return r;
         }
 
@@ -7675,7 +7683,8 @@ namespace ServerPanel
         // While UpdateCheckEnabled is on (the default), the panel asks GitHub for this app's latest release at most once every 24 hours
         // (background round, so also right after the panel starts if the last check is older). Only the release's tag, name and page
         // address are kept, in app-update.json; if the tag is newer than this version the panel shows a notice with a link to the
-        // release page. Nothing is ever downloaded or installed. The request carries only a generic User-Agent (MinecraftServerPanel/<version>).
+        // release page (and, on the server computer, an "Update now" button: see StartAppUpdate). The check itself downloads or installs nothing.
+        // The request carries only a generic User-Agent (MinecraftServerPanel/<version>).
         // A failed check is only logged; the next one is made 24 hours later.
         const string AppUpdateUrl = "https://api.github.com/repos/YusufTahirOrhan/minecraft-server-panel/releases/latest";
         const string ReleasePagePrefix = "https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/tag/";
@@ -7877,6 +7886,317 @@ namespace ServerPanel
                 while (DateTime.UtcNow < end && !IsUpdateRunning()) Thread.Sleep(200);
                 return Result(true, T("Güncelleme başladı.", "Update started."));
             }
+        }
+
+        // ---------------------------------------------------------------- Panel update ("Update now")
+        // POST /api/app-update/install {tag} (server computer only), only after the user clicks the button in the new version notice.
+        // The latest release is asked for again (the cached app-update.json is not trusted); its ZIP and .sha256 assets are downloaded
+        // from this repository's release download addresses (redirects followed by hand, https only, only to GitHub's hosts); the
+        // ZIP's SHA-256 must match the .sha256 file and GitHub's own digest when the API gives one; its file layout must be that of a
+        // tools\make-release.ps1 ZIP (no programs). Both checksums come from the same release: they catch a damaged or changed
+        // download, not a release published by someone who took over the repository (the app is not code-signed).
+        // The ZIP is unpacked into app\app-update\x_<id> and app\app-update.ps1 runs its setup.ps1 silently over this install (app
+        // files only), then starts the panel again; app-update-result.json tells the panel how it went.
+        const string ReleaseDownloadPrefix = "https://github.com/YusufTahirOrhan/minecraft-server-panel/releases/download/";
+        static readonly string[] ReleaseDownloadHosts = { "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com" };
+        const long ReleaseZipLimit = 20L * 1048576;
+        const long ReleaseShaLimit = 1024;
+        const long ReleaseUnpackedLimit = 100L * 1048576;
+        // The top-level files of a release ZIP (tools\make-release.ps1 $TopFiles); everything else is under app/.
+        static readonly string[] ReleaseTopFiles = { "Setup.cmd", "setup.ps1", "Uninstall.cmd", "README.md", "README.tr.md", "PRIVACY.md", "LICENSE", "LICENSE.md", "LICENSE.txt" };
+        // setup.ps1 $RequiredFiles (tests\release\test-release.ps1 keeps the two lists equal).
+        internal static readonly string[] ReleaseRequiredFiles = {
+            "common.ps1", "server-host.ps1", "start.ps1", "stop.ps1", "update.ps1", "auto-update.ps1", "restore.ps1", "internet.ps1", "migrate.ps1", "uninstall.ps1", "java.ps1", "java-update.ps1", "app-update.ps1",
+            @"panel\index.html", @"panel\panel.js", @"panel\panel.css", @"panel\world3d.js", @"panel\world3d-mesh.js", @"panel\world3d-worker.js", @"panel\manifest.webmanifest",
+            @"src\Minimap.cs", @"src\World3D.cs", @"src\BackupFolders.cs", @"src\Cloud.cs", @"src\CloudGoogle.cs", @"src\CloudMicrosoft.cs", @"src\MutexNames.cs", @"src\ServerPanel.cs", @"src\build.ps1", "VERSION" };
+        static readonly string AppUpdateWorkDir = Path.Combine(AppDir, "app-update");
+        static readonly string AppUpdateScript = Path.Combine(AppDir, "app-update.ps1");
+        static readonly string AppUpdateResultFile = Path.Combine(AppDir, "app-update-result.json");
+        static readonly object appInstallLock = new object();
+        // Set once the updater has been started: no map or cloud worker is started any more (the updater closes them with the panel).
+        static volatile bool appUpdateStarted;
+        // Downloads url into dest (a new file, at most maxBytes); returns null or an error text. The tests replace it (never the network).
+        internal static Func<string, long, string, string> AppUpdateDownload = DownloadReleaseFile;
+        // The addresses a download may use, checked for every redirect hop; the tests point it at their loopback server.
+        internal static Func<string, bool> releaseDownloadRule = IsAllowedReleaseDownload;
+        // Starts app-update.ps1 with the given arguments; the tests replace it (never a real update).
+        internal static Func<string, bool> appUpdateStarter = StartAppUpdateScript;
+
+        // https, the default port, no user name, and one of GitHub's release download hosts.
+        internal static bool IsAllowedReleaseDownload(string url)
+        {
+            Uri u;
+            if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out u)) return false;
+            return u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo)
+                && Array.IndexOf(ReleaseDownloadHosts, u.Host) >= 0 && url.StartsWith("https://" + u.Host + "/", StringComparison.Ordinal);
+        }
+
+        static string DownloadReleaseFile(string url, long maxBytes, string dest)
+        {
+            try
+            {
+                try { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288; }
+                catch { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; }
+                for (int hop = 0; hop <= 3; hop++)
+                {
+                    if (!releaseDownloadRule(url)) return T("Beklenmeyen indirme adresi.", "Unexpected download address.");
+                    var request = (HttpWebRequest)WebRequest.Create(url);
+                    request.Timeout = 30000;
+                    request.ReadWriteTimeout = 30000;
+                    request.AllowAutoRedirect = false;
+                    request.UserAgent = "MinecraftServerPanel/" + PanelVersion;
+                    request.Accept = "application/octet-stream";
+                    HttpWebResponse response;
+                    try { response = (HttpWebResponse)request.GetResponse(); }
+                    catch (WebException e)
+                    {
+                        response = e.Response as HttpWebResponse;
+                        if (response == null) return e.Message;
+                    }
+                    using (response)
+                    {
+                        int code = (int)response.StatusCode;
+                        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+                        {
+                            Uri next;
+                            var location = response.Headers["Location"];
+                            if (string.IsNullOrEmpty(location) || !Uri.TryCreate(new Uri(url), location, out next)) return "HTTP " + code;
+                            url = next.AbsoluteUri;
+                            continue;
+                        }
+                        if (code != 200) return "HTTP " + code;
+                        if (response.ContentLength > maxBytes) return T("İndirilen dosya beklenenden büyük.", "The download is larger than expected.");
+                        using (var s = response.GetResponseStream())
+                        using (var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
+                        {
+                            var buffer = new byte[65536];
+                            long total = 0;
+                            int n;
+                            while ((n = s.Read(buffer, 0, buffer.Length)) > 0)
+                            {
+                                total += n;
+                                if (total > maxBytes) return T("İndirilen dosya beklenenden büyük.", "The download is larger than expected.");
+                                fs.Write(buffer, 0, n);
+                            }
+                        }
+                        return null;
+                    }
+                }
+                return T("Çok fazla yönlendirme.", "Too many redirects.");
+            }
+            catch (Exception e) { return e.Message; }
+        }
+
+        // The ZIP holds only the files of a make-release ZIP (top-level files and app/...; forward slashes; no programs or runtime
+        // data), every file setup.ps1 requires, and app/VERSION = version. Returns an error text or null.
+        internal static string CheckReleaseLayout(ZipArchive zip, string version)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var e in zip.Entries)
+            {
+                var n = e.FullName;
+                bool top = n.IndexOf('/') < 0;
+                if (n.IndexOf('\\') >= 0 || (top && Array.IndexOf(ReleaseTopFiles, n) < 0) || (!top && !n.StartsWith("app/", StringComparison.Ordinal))
+                    || Regex.IsMatch(n, @"\.(exe|dll|pdb|json|zip|log|tmp|bat|vbs|msi|scr)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    return T("Sürüm dosyasında beklenmeyen bir dosya var: ", "The release file contains an unexpected file: ") + ShowName(n);
+                names.Add(n);
+            }
+            foreach (var f in new[] { "setup.ps1", "Setup.cmd" }.Concat(ReleaseRequiredFiles.Select(x => "app/" + x.Replace('\\', '/'))))
+                if (!names.Contains(f)) return T("Sürüm dosyasında gerekli bir dosya eksik: ", "A required file is missing from the release file: ") + f;
+            var v = zip.GetEntry("app/VERSION");
+            string text;
+            if (v.Length > 64) return T("Sürüm dosyasındaki app/VERSION geçersiz.", "app/VERSION in the release file is not valid.");
+            using (var r = new StreamReader(v.Open(), Encoding.UTF8)) text = r.ReadToEnd().Trim();
+            if (text != version) return T("Sürüm dosyasındaki app/VERSION beklenen sürüm değil: ", "app/VERSION in the release file is not the expected version: ") + ShowName(text);
+            return null;
+        }
+
+        static string FileSha256(string path)
+        {
+            using (var h = SHA256.Create())
+            using (var f = File.OpenRead(path))
+                return string.Concat(h.ComputeHash(f).Select(x => x.ToString("x2", CultureInfo.InvariantCulture)));
+        }
+
+        static Dictionary<string, object> FindReleaseAsset(object assets, string name)
+        {
+            var list = assets as object[];
+            if (list == null) return null;
+            var found = list.OfType<Dictionary<string, object>>().Where(a => Str(a, "name") == name).ToList();
+            return found.Count == 1 ? found[0] : null;
+        }
+
+        // Why the panel cannot be updated now, or null.
+        static string AppUpdateRefusal()
+        {
+            if (IsAppUpdateRunning() || appUpdateStarted) return T("Panel güncellemesi zaten sürüyor.", "A panel update is already running.");
+            if (IsUpdateRunning()) return T("Sunucu güncelleniyor; bitince yeniden deneyin.", "The server is being updated; try again when it finishes.");
+            if (IsMaintenanceRunning()) return T("Yedek geri yükleniyor; bitince yeniden deneyin.", "A backup is being restored; try again when it finishes.");
+            if (transferRunning != null) return TransferBusy;
+            if (!IsServerOff()) return T("Paneli güncellemek için önce sunucuyu kapatın.", "Stop the server before updating the panel.");
+            if (IsInternetOperationRunning()) return T("İnternetten katılım ayarlanıyor; bitince yeniden deneyin.", "Online play is being set up; try again when it finishes.");
+            if (CloudWorkerRunning()) return T("Bir yedek buluta yükleniyor; bitince yeniden deneyin.", "A backup is being uploaded to the cloud; try again when it finishes.");
+            if (MinimapWorkerRunning()) return T("Dünya haritası çiziliyor; biraz sonra yeniden deneyin.", "The world map is being drawn; try again in a moment.");
+            if (RootDir.IndexOfAny(new[] { '[', ']' }) >= 0) return T("Kurulum klasörünün yolunda köşeli parantez var; paneli Setup.cmd ile güncelleyin.", "The install folder's path contains square brackets; update the panel with Setup.cmd.");
+            if (!File.Exists(AppUpdateScript)) return T("Güncelleme betiği (app-update.ps1) bulunamadı; paneli Setup.cmd ile güncelleyin.", "The update script (app-update.ps1) was not found; update the panel with Setup.cmd.");
+            return null;
+        }
+
+        // POST /api/app-update/install {tag}: see the section comment.
+        static Dictionary<string, object> StartAppUpdate(Dictionary<string, object> g)
+        {
+            if (!Monitor.TryEnter(appInstallLock)) return Result(false, T("Panel güncellemesi zaten hazırlanıyor.", "A panel update is already being prepared."));
+            string zipPath = null, shaPath = null, extract = null;
+            bool started = false;
+            try
+            {
+                var refusal = AppUpdateRefusal();
+                if (refusal != null) return Result(false, refusal);
+                var wanted = Str(g, "tag");
+                Dictionary<string, object> release;
+                try { release = new JavaScriptSerializer().DeserializeObject(AppUpdateFetch(AppUpdateUrl)) as Dictionary<string, object>; }
+                catch (Exception e)
+                {
+                    LogError(T("Panel güncellemesi: GitHub'a ulaşılamadı: ", "Panel update: could not reach GitHub: ") + e.Message);
+                    return Result(false, T("GitHub'a ulaşılamadı; internet bağlantısını denetleyip yeniden deneyin.", "Could not reach GitHub; check the internet connection and try again."));
+                }
+                var tag = Str(release, "tag_name");
+                var parts = ParseAppVersion(tag);
+                if (release == null || parts == null || !IsNewerAppVersion(tag, PanelVersion) || ValueOf(release, "draft") as bool? != false || ValueOf(release, "prerelease") as bool? != false)
+                    return Result(false, T("GitHub'da daha yeni bir sürüm bulunamadı.", "No newer release was found on GitHub."));
+                if (tag != wanted) return Result(false, T("GitHub'daki en yeni sürüm değişti (" + tag + "); sayfayı yenileyip yeniden deneyin.", "The newest release on GitHub has changed (" + tag + "); reload the page and try again."));
+                var version = string.Join(".", parts.Select(x => x.ToString(CultureInfo.InvariantCulture)));
+                var zipName = "minecraft-server-panel-" + version + ".zip";
+                var shaName = zipName + ".sha256";
+                var zipAsset = FindReleaseAsset(ValueOf(release, "assets"), zipName);
+                var shaAsset = FindReleaseAsset(ValueOf(release, "assets"), shaName);
+                int? zipSize = zipAsset == null ? null : ToIntOrNull(ValueOf(zipAsset, "size"));
+                int? shaSize = shaAsset == null ? null : ToIntOrNull(ValueOf(shaAsset, "size"));
+                if (zipAsset == null || shaAsset == null || Str(zipAsset, "browser_download_url") != ReleaseDownloadPrefix + tag + "/" + zipName
+                    || Str(shaAsset, "browser_download_url") != ReleaseDownloadPrefix + tag + "/" + shaName
+                    || zipSize == null || zipSize <= 0 || zipSize > ReleaseZipLimit || shaSize == null || shaSize <= 0 || shaSize > ReleaseShaLimit)
+                    return Result(false, T("Bu sürümün indirme dosyaları beklenen biçimde değil; Setup.cmd ile elle güncelleyin.", "This release's download files are not as expected; update by hand with Setup.cmd."));
+                var digest = Str(zipAsset, "digest");
+                string digestHex = null;
+                if (!string.IsNullOrEmpty(digest) && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                {
+                    digestHex = digest.Substring(7).ToLowerInvariant();
+                    if (!Regex.IsMatch(digestHex, "^[0-9a-f]{64}\\z", RegexOptions.CultureInvariant)) return Result(false, T("GitHub'ın verdiği sağlama değeri geçersiz.", "The checksum GitHub gives is not valid."));
+                }
+
+                Directory.CreateDirectory(AppUpdateWorkDir);
+                CleanAppUpdateDir();
+                var id = Guid.NewGuid().ToString("N");
+                zipPath = Path.Combine(AppUpdateWorkDir, "download_" + id + ".zip");
+                shaPath = Path.Combine(AppUpdateWorkDir, "download_" + id + ".sha256");
+                extract = Path.Combine(AppUpdateWorkDir, "x_" + id);
+                var error = AppUpdateDownload(ReleaseDownloadPrefix + tag + "/" + shaName, ReleaseShaLimit, shaPath);
+                if (error == null) error = AppUpdateDownload(ReleaseDownloadPrefix + tag + "/" + zipName, ReleaseZipLimit, zipPath);
+                if (error != null)
+                {
+                    LogError(T("Panel güncellemesi indirilemedi: ", "Panel update download failed: ") + error);
+                    return Result(false, T("Güncelleme indirilemedi: ", "The update could not be downloaded: ") + error);
+                }
+                var m = Regex.Match(File.ReadAllText(shaPath, new UTF8Encoding(false)), "^([0-9a-f]{64})  " + Regex.Escape(zipName) + "\n?\\z", RegexOptions.CultureInvariant);
+                var actual = FileSha256(zipPath);
+                if (!m.Success || m.Groups[1].Value != actual || (digestHex != null && digestHex != actual))
+                {
+                    LogError(T("Panel güncellemesi: indirilen dosyanın SHA-256 değeri tutmuyor (", "Panel update: the download's SHA-256 does not match (") + zipName + ").");
+                    return Result(false, T("İndirilen dosya doğrulanamadı (SHA-256 tutmuyor); hiçbir şey değiştirilmedi.", "The download could not be verified (SHA-256 mismatch); nothing was changed."));
+                }
+                using (var zip = OpenZip(zipPath, T("sürüm", "release"), out error))
+                {
+                    if (zip == null) return Result(false, error);
+                    error = CheckZip(zip, ReleaseUnpackedLimit) ?? CheckReleaseLayout(zip, version);
+                    if (error != null) return Result(false, error);
+                    ExtractZip(zip, "", extract);
+                }
+
+                lock (operationLock)
+                {
+                    refusal = AppUpdateRefusal();
+                    if (refusal != null) return Result(false, refusal);
+                    var arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + AppUpdateScript + "\" -SourceFolder \"" + extract + "\" -ToVersion " + version
+                        + " -FromVersion " + PanelVersion + " -PanelProcessId " + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+                    if (!appUpdateStarter(arguments)) return Result(false, T("Güncelleme betiği başlatılamadı.", "The update script could not be started."));
+                    started = true;
+                    appUpdateStarted = true;
+                    var end = DateTime.UtcNow.AddSeconds(updateStartWaitSeconds);
+                    while (DateTime.UtcNow < end && !IsAppUpdateRunning()) Thread.Sleep(200);
+                }
+                var r = Result(true, T("Panel güncelleniyor; birkaç dakika içinde kendiliğinden yeniden açılır.", "The panel is updating; it reopens by itself within a few minutes."));
+                r["restarting"] = true;
+                r["from"] = PanelVersion;
+                r["to"] = version;
+                return r;
+            }
+            catch (InvalidDataException)
+            {
+                return Result(false, T("Sürüm dosyası açılamadı.", "The release file could not be unpacked."));
+            }
+            catch (Exception e)
+            {
+                LogError(e);
+                return Result(false, T("Panel güncellenemedi: ", "The panel could not be updated: ") + e.Message);
+            }
+            finally
+            {
+                DeleteQuietly(zipPath, false);
+                DeleteQuietly(shaPath, false);
+                if (!started) DeleteQuietly(extract, true);
+                Monitor.Exit(appInstallLock);
+            }
+        }
+
+        static bool StartAppUpdateScript(string arguments)
+        {
+            if (!File.Exists(AppUpdateScript)) return false;
+            try
+            {
+                using (StartHiddenPowerShell(arguments)) { }
+                return true;
+            }
+            catch (Exception e) { LogError(e); return false; }
+        }
+
+        // Downloads and unpacked releases left by an interrupted update (older than 2 hours); kept rollback_* folders stay (the
+        // update's log names them when the previous version could not be put back).
+        static void CleanAppUpdateDir()
+        {
+            try
+            {
+                if (!Directory.Exists(AppUpdateWorkDir) || IsAppUpdateRunning() || appUpdateStarted) return;
+                var limit = DateTime.UtcNow.AddHours(-2);
+                foreach (var f in new DirectoryInfo(AppUpdateWorkDir).GetFiles("download_*"))
+                    if (f.LastWriteTimeUtc < limit) try { f.Delete(); } catch { }
+                foreach (var d in new DirectoryInfo(AppUpdateWorkDir).GetDirectories("x_*"))
+                    if (d.LastWriteTimeUtc < limit) try { d.Delete(true); } catch { }
+            }
+            catch { }
+        }
+
+        // The last update's result (app-update-result.json written by app-update.ps1) for one day: { ok, from, to, time, reason, log };
+        // the page shows it once per result (time). null if there is none or it is older.
+        static Dictionary<string, object> GetAppUpdateResult()
+        {
+            try
+            {
+                var fi = new FileInfo(AppUpdateResultFile);
+                if (!fi.Exists || DateTime.UtcNow - fi.LastWriteTimeUtc > TimeSpan.FromDays(1)) return null;
+                var d = ReadJson(AppUpdateResultFile) as Dictionary<string, object>;
+                if (d == null || !(ValueOf(d, "ok") is bool) || ParseAppVersion(Str(d, "to")) == null) return null;
+                var r = new Dictionary<string, object>();
+                r["ok"] = d["ok"];
+                r["from"] = ParseAppVersion(Str(d, "from")) != null ? Str(d, "from") : "";
+                r["to"] = Str(d, "to");
+                r["time"] = Str(d, "time") ?? "";
+                var reason = Str(d, "reason") ?? "";
+                r["reason"] = reason.Length > 300 ? reason.Substring(0, 300) + "…" : reason;
+                var log = Str(d, "log") ?? "";
+                r["log"] = Regex.IsMatch(log, @"^app-update_[0-9_-]+\.log\z") ? log : "";
+                return r;
+            }
+            catch { return null; }
         }
 
         // ---------------------------------------------------------------- Backups and folders

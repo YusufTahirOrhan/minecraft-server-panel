@@ -46,6 +46,7 @@ $UpdateMutexName = 'Local\MinecraftServerPanel.Update' + $MutexNameSuffix   # he
 $MaintenanceMutexName      = 'Local\MinecraftServerPanel.Restore' + $MutexNameSuffix   # held while restore.ps1 restores from a backup
 $PanelMutexName      = 'Local\MinecraftServerPanel.Panel' + $MutexNameSuffix   # held while ServerPanel.exe is open
 $AutoUpdateMutexName = 'Local\MinecraftServerPanel.AutoUpdate' + $MutexNameSuffix   # held while auto-update.ps1 checks, updates and then starts the server
+$AppUpdateMutexName = 'Local\MinecraftServerPanel.AppUpdate' + $MutexNameSuffix   # held while app-update.ps1 installs a new version of this app
 $AutoUpdateFile       = Join-Path $AppDir 'auto-update.json'     # automatic updates: last check, last result, failure counts (auto-update.ps1)
 $AutoUpdateCancelFile = Join-Path $AppDir 'auto-update.cancel'   # a stop request while auto-update.ps1 runs: no start (or a stop right after it)
 $AutoUpdateCheckFile  = Join-Path $AppDir 'auto-update-check.json'   # newest check while the server runs (auto-update.ps1 -CheckOnly, read by the host)
@@ -652,6 +653,14 @@ function Test-MaintenanceRunning {
 function Test-AutoUpdateRunning {
   $m = $null
   if ([Threading.Mutex]::TryOpenExisting($AutoUpdateMutexName, [ref]$m)) { $m.Dispose(); return $true }
+  return $false
+}
+
+# Is app-update.ps1 installing a new version of this app ("Update now" in the panel)? It runs setup.ps1 over the app files, so
+# the server, an update and a restore must not start meanwhile.
+function Test-AppUpdateRunning {
+  $m = $null
+  if ([Threading.Mutex]::TryOpenExisting($AppUpdateMutexName, [ref]$m)) { $m.Dispose(); return $true }
   return $false
 }
 

@@ -417,6 +417,7 @@ try {
 
   if (-not (Test-X64Machine)) { throw (Get-LocalizedText 'Java sunucusu yalnızca x64 (64 bit Intel/AMD) Windows''ta kurulabilir.' 'The Java server can only be installed on x64 (64-bit Intel/AMD) Windows.') }
   if (Test-MaintenanceRunning) { throw (Get-LocalizedText 'Yedekten geri yükleme sürüyor. Geri yükleme bitince yeniden deneyin.' 'A backup is being restored. Try again when the restore finishes.') }
+  if (Test-AppUpdateRunning) { throw (Get-LocalizedText 'Sunucu Paneli güncelleniyor. Bitince yeniden deneyin.' 'The Server Panel is being updated. Try again when it finishes.') }
   if ((Test-HostRunning) -or (Get-ServerProcesses).Count -gt 0) { throw (Get-LocalizedText 'Sunucu çalışıyor. Önce sunucuyu kapatın.' 'The server is running. Stop the server first.') }
   $installedInfo = Read-PaperInfo
   if ($FirstInstall) {

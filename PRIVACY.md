@@ -29,7 +29,8 @@ Google's and Microsoft's own privacy policies apply to the data stored in your a
 ## Other network use
 
 - **Update notice** (can be turned off): at most once a day the panel asks GitHub for the latest release of this
-  app; the request carries only the panel's version number.
+  app; the request carries only the panel's version number. **Update now** downloads that release's files from
+  github.com (GitHub's download servers) only when you click it, with the same request header.
 - **Minecraft server and Java/Paper/Geyser updates** download from Microsoft, Adoptium, PaperMC and GeyserMC when
   you install or update them.
 - **Automatic server updates** (off by default): while turned on, every start of the server first asks Microsoft's
@@ -56,7 +57,8 @@ https://myapps.microsoft.com (iş ya da okul hesabı) adresinden kaldırın. Kal
 yedekler siz silene kadar hesabınızda kalır.
 
 **Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
-göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve
+göndererek son sürümü sorar; **Şimdi güncelle** yalnızca tıkladığınızda o sürümün dosyalarını github.com'dan (GitHub'ın
+indirme sunucularından) indirir. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve
 GeyserMC'den indirilir. **Otomatik güncelleme** (varsayılan olarak kapalı) açıkken sunucu her başlatılışında önce aynı
 adreslere en yeni kararlı sürüm sorulur (kimse bağlı değilken güncelleyip yeniden başlatma da açıksa, çalışan sunucu iki
 saatte bir sorar); isteklerde sizinle, dünyalarınızla ya da oyuncularınızla ilgili hiçbir bilgi

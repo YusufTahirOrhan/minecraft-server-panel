@@ -71,6 +71,7 @@ $HostMutexName        = 'Local\MinecraftServerPanel.Host' + $MutexNameSuffix    
 $UpdateMutexName      = 'Local\MinecraftServerPanel.Update' + $MutexNameSuffix    # held while update.ps1 runs
 $AutoUpdateMutexName  = 'Local\MinecraftServerPanel.AutoUpdate' + $MutexNameSuffix   # held while auto-update.ps1 checks, updates and starts the server
 $MaintenanceMutexName = 'Local\MinecraftServerPanel.Restore' + $MutexNameSuffix   # held while restore.ps1 runs
+$AppUpdateMutexName   = 'Local\MinecraftServerPanel.AppUpdate' + $MutexNameSuffix   # held while app\app-update.ps1 runs this setup (see Test-StartedByAppUpdate)
 # 2.x mutex names: still checked so that setup never updates over a running 2.x server, update or restore.
 $LegacyMutexNames     = @(@('Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim') | ForEach-Object { $_ + $MutexNameSuffix })
 $PanelUrl             = 'http://127.0.0.1:19150'
@@ -90,7 +91,7 @@ try {
 } catch { }
 $PsExe                = [IO.Path]::Combine($env:SystemRoot, 'System32\WindowsPowerShell\v1.0\powershell.exe')
 $Csc                  = [IO.Path]::Combine($env:WINDIR, 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
-$RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'auto-update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1', 'uninstall.ps1', 'java.ps1', 'java-update.ps1',
+$RequiredFiles        = @('common.ps1', 'server-host.ps1', 'start.ps1', 'stop.ps1', 'update.ps1', 'auto-update.ps1', 'restore.ps1', 'internet.ps1', 'migrate.ps1', 'uninstall.ps1', 'java.ps1', 'java-update.ps1', 'app-update.ps1',
                           'panel\index.html', 'panel\panel.js', 'panel\panel.css', 'panel\world3d.js', 'panel\world3d-mesh.js', 'panel\world3d-worker.js', 'panel\manifest.webmanifest',
                           'src\Minimap.cs', 'src\World3D.cs', 'src\BackupFolders.cs', 'src\Cloud.cs', 'src\CloudGoogle.cs', 'src\CloudMicrosoft.cs', 'src\MutexNames.cs', 'src\ServerPanel.cs', 'src\build.ps1', 'VERSION')
 
@@ -470,6 +471,17 @@ function Assert-Environment {
   }
 }
 
+# Was this setup started by the panel update (app\app-update.ps1, "Update now" in the panel)? That script holds the AppUpdate
+# lock while it runs setup, and names its own process id in MSP_APP_UPDATER_PID: only a setup whose parent is that process
+# may continue while the lock is held (any other setup, for example started by hand meanwhile, is refused).
+function Test-StartedByAppUpdate {
+  $updater = 0
+  if (-not [int]::TryParse([string]$env:MSP_APP_UPDATER_PID, [ref]$updater) -or $updater -le 0) { return $false }
+  try { $parent = [int](Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $PID) -ErrorAction Stop).ParentProcessId }
+  catch { return $false }
+  return ($parent -eq $updater)
+}
+
 # Update mode: stops if that installation's server, update or restore is running.
 function Assert-NotRunning([string]$target) {
   $exe = Join-PathString $target 'bedrock\bedrock_server.exe'
@@ -479,6 +491,7 @@ function Assert-NotRunning([string]$target) {
   }
   if ((Test-Mutex $UpdateMutexName) -or (Test-Mutex $AutoUpdateMutexName)) { Stop-WithError (Get-SetupText 'Minecraft sunucusu şu anda güncelleniyor. Güncelleme bitince kurulumu yeniden çalıştırın.' 'The Minecraft server is being updated right now. Run setup again when the update has finished.') }
   if (Test-Mutex $MaintenanceMutexName) { Stop-WithError (Get-SetupText 'Şu anda bir yedek geri yükleniyor. Bitince kurulumu yeniden çalıştırın.' 'A backup is being restored right now. Run setup again when it has finished.') }
+  if ((Test-Mutex $AppUpdateMutexName) -and -not (Test-StartedByAppUpdate)) { Stop-WithError (Get-SetupText 'Sunucu Paneli şu anda panelden güncelleniyor. Bitince kurulumu yeniden çalıştırın.' 'The Server Panel is being updated from the panel right now. Run setup again when it has finished.') }
   # A 2.x installation being updated: its scripts still use the old mutex names.
   foreach ($legacy in $LegacyMutexNames) {
     if (Test-Mutex $legacy) {

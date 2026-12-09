@@ -48,7 +48,12 @@
 <div class="banner hidden" id="banner" role="status"></div>
 <div class="banner info hidden" id="appUpdateNotice" role="status">
   <p><span id="appUpdateText"></span> <a id="appUpdateLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="appUpdate.link">Sürüm sayfasını aç</a></p>
+  <button type="button" class="button primary small" id="btnAppUpdateInstall" data-local data-i18n="appUpdate.install">Şimdi güncelle</button>
   <button type="button" class="button secondary small" id="btnAppUpdateDismiss" data-i18n="appUpdate.dismiss">Kapat</button>
+</div>
+<div class="banner info hidden" id="appUpdateResult" role="status">
+  <p id="appUpdateResultText"></p>
+  <button type="button" class="button secondary small" id="btnAppUpdateResultDismiss" data-i18n="appUpdate.dismiss">Kapat</button>
 </div>
 
 <main class="grid">
@@ -582,6 +587,14 @@
     <h2><span data-local data-i18n="overlay.closed">Panel kapandı</span><span data-remote data-i18n="overlay.unreachable">Panele ulaşılamıyor</span></h2>
     <p data-local data-i18n-rich="overlay.localNote">Masaüstündeki <b>Sunucu Paneli</b> kısayoluyla yeniden açabilirsiniz. Minecraft sunucusu bundan etkilenmez.</p>
     <p data-remote data-i18n="overlay.remoteNote">Bilgisayar kapalı ya da uykuda olabilir, telefon aynı Wi-Fi ağında olmayabilir ya da telefondan erişim kapatılmış olabilir. Bağlantı gelince sayfa kendiliğinden düzelir.</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="appUpdateOverlay">
+  <div class="overlay-box">
+    <h2 data-i18n="appUpdate.overlayTitle">Panel güncelleniyor</h2>
+    <p data-i18n="appUpdate.overlayText">Güncelleme bitince bu sayfa kendiliğinden yenilenir. Minecraft sunucusu bundan etkilenmez.</p>
+    <p class="hidden" id="appUpdateSlow" data-i18n="appUpdate.overlaySlow">Güncelleme uzun sürdü. Ayrıntılar app\logs klasöründeki app-update_….log dosyasında; panel açılmazsa masaüstündeki kısayolla açın.</p>
   </div>
 </div>
 
