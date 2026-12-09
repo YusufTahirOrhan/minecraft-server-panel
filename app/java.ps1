@@ -133,8 +133,19 @@ function Get-JavaLogEvent([string]$line) {
   if ($null -eq $m) { return $null }
   $n = Get-JavaNameRegex   # while Geyser is on also Floodgate names (".Steve")
   if ($m -cmatch '^Done \([0-9.,]+s\)! For help, type "help"') { return @{ Kind = 'ready' } }
+  # Paper 26.3 (build 273 on) logs "System chat: Steve joined the game", and an op's /tellraw writes the same; so the join and the
+  # leave also come from the server's own connection lines ("Steve[/1.2.3.4:5] logged in with entity id 7 at (...)",
+  # "Steve lost connection: Disconnected"), which nothing a player or an op types can produce. Repeats are ignored by the host.
   if ($m -cmatch ('^(' + $n + ') joined the game$')) { return @{ Kind = 'join'; Name = $Matches[1] } }
+  if ($m -cmatch ('^(' + $n + ')\[/[^\]\s]+\] logged in with entity id [0-9]+ at \(')) { return @{ Kind = 'join'; Name = $Matches[1] } }
   if ($m -cmatch ('^(' + $n + ') left the game$')) { return @{ Kind = 'leave'; Name = $Matches[1] } }
+  if ($m -cmatch ('^(' + $n + ') lost connection: ')) { return @{ Kind = 'leave'; Name = $Matches[1] } }
+  # Floodgate (Bedrock players through Geyser): no "UUID of player" line; the plugin logs the UUID just before the join.
+  if ($m -cmatch ('^\[floodgate\] Floodgate player logged in as (' + $n + ') joined \(UUID: ([0-9a-fA-F-]{32,36})\)$')) {
+    $u = ConvertTo-JavaUuid $Matches[2]
+    if ($u) { return @{ Kind = 'uuid'; Name = $Matches[1]; Uuid = $u } }
+    return $null
+  }
   if ($m -cmatch ('^UUID of player (' + $n + ') is ([0-9a-fA-F-]{32,36})$')) {
     $u = ConvertTo-JavaUuid $Matches[2]
     if ($u) { return @{ Kind = 'uuid'; Name = $Matches[1]; Uuid = $u } }

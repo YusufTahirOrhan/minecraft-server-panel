@@ -2309,6 +2309,7 @@ function Receive-JavaServerLine([string]$s) {
     }
     'uuid' { $script:javaUuids[$e.Name] = $e.Uuid }
     'join' {
+      if ($playerDetails.Contains($e.Name)) { return }   # the second line of the same join (Get-JavaLogEvent)
       $u = [string]$script:javaUuids[$e.Name]
       if (-not $u) { $u = [string](Read-JavaUserCache (Get-JavaUserCachePath $ServerDir))[$e.Name] }
       $script:javaUuids.Remove($e.Name)

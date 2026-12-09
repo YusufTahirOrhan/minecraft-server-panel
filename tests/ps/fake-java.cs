@@ -1,4 +1,4 @@
-﻿// FAKE java.exe for the Java Edition tests (own test double; not Java, not Paper). Compiled by the tests into a scratch
+// FAKE java.exe for the Java Edition tests (own test double; not Java, not Paper). Compiled by the tests into a scratch
 // install as <root>\java\runtime\bin\java.exe. It never opens a network port and only writes the record file named by
 // FAKE_JAVA_LOG.
 //   java.exe ... -Dpaperclip.patchonly=true -jar paper.jar   smoke test of java-update.ps1: exit 0 (FAKE_JAVA_PATCH=fail: exit 3)
@@ -140,18 +140,22 @@ public static class FakeJava
                 Say(parts[1] + " joined the game");
                 continue;
             }
-            // A Bedrock player through Geyser + Floodgate: the name carries Floodgate's prefix, the UUID is 0...0 + the XUID.
+            // A Bedrock player through Geyser + Floodgate: the name carries Floodgate's prefix, the UUID is 0...0 + the XUID. The lines
+            // of a real Paper 26.3 #273 server: no "UUID of player" line, and the join message only as "System chat: ...".
             if (parts.Length == 2 && parts[0] == "test-join-floodgate")
             {
-                Say("UUID of player " + parts[1] + " is 00000000-0000-0000-0009-01f64f65c7c3");
+                Say("[floodgate] Floodgate player logged in as " + parts[1] + " joined (UUID: 00000000-0000-0000-0009-01f64f65c7c3)");
                 players.Add(parts[1]);
-                Say(parts[1] + " joined the game");
+                Say(parts[1] + "[/192.168.1.64:0] logged in with entity id 102 at ([minecraft:overworld]-69.06557, 77.0, -46.77652)");
+                Say("System chat: " + parts[1] + " joined the game");
                 continue;
             }
             if (parts.Length == 2 && parts[0] == "test-leave")
             {
                 players.Remove(parts[1]);
-                Say(parts[1] + " left the game");
+                // Paper 26.3 #273: the connection line, then the leave message only as "System chat: ...".
+                Say(parts[1] + " lost connection: Disconnected");
+                Say("System chat: " + parts[1] + " left the game");
                 continue;
             }
             if (parts.Length >= 3 && parts[0] == "test-chat")

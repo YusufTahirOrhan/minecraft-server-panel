@@ -25,6 +25,17 @@ Check ($e.Kind -ceq 'list' -and $e.Count -eq 2 -and $e.Max -eq 10) 'list answer'
 # Paper 26.x prefixes command answers with "System chat: " (seen on a real Paper 26.3 server)
 $e = Get-JavaLogEvent '[13:43:06 INFO]: System chat: There are 0 of a max of 10 players online: '
 Check ($e.Kind -ceq 'list' -and $e.Count -eq 0 -and $e.Max -eq 10) 'list answer (26.x System chat prefix)'
+# Paper 26.3 #273 (lines from a real server): the join/leave messages only come as "System chat: ..." (which an op's /tellraw can
+# also write), so the server's own connection lines count; the Floodgate line gives a Bedrock player's UUID.
+$e = Get-JavaLogEvent '[21:20:39 INFO]: .Bluesuf9213[/192.168.1.64:0] logged in with entity id 102 at ([minecraft:overworld]-69.06557, 77.0, -46.77652)'
+Check ($null -eq $e) 'Floodgate name without Geyser on: not a player name'
+$e = Get-JavaLogEvent '[21:20:39 INFO]: Steve_01[/192.168.1.64:51234] logged in with entity id 102 at ([minecraft:overworld]-69.06557, 77.0, -46.77652)'
+Check ($e.Kind -ceq 'join' -and $e.Name -ceq 'Steve_01') 'join from the "logged in with entity id" line (26.3)'
+$e = Get-JavaLogEvent '[21:21:52 INFO]: Steve_01 lost connection: Disconnected'
+Check ($e.Kind -ceq 'leave' -and $e.Name -ceq 'Steve_01') 'leave from the "lost connection" line (26.3)'
+$e = Get-JavaLogEvent '[21:20:39 INFO]: [floodgate] Floodgate player logged in as Steve_01 joined (UUID: 00000000-0000-0000-0009-01FF74903CA1)'
+Check ($e.Kind -ceq 'uuid' -and $e.Name -ceq 'Steve_01' -and $e.Uuid -ceq '00000000-0000-0000-0009-01ff74903ca1') 'UUID from the Floodgate line'
+Check ($null -eq (Get-JavaLogEvent '[21:21:52 INFO]: [floodgate] Floodgate player logged in as Steve_01 disconnected')) 'Floodgate disconnect line: nothing'
 # chat and other spoof attempts: never a join/leave/ready/list
 $spoofs = @(
   '[12:03:00 INFO]: <Alex> Steve joined the game',
@@ -42,6 +53,14 @@ $spoofs = @(
   '[12:03:00 INFO]: <Alex> There are 5 of a max of 10 players online',
   '[12:03:00 INFO]: <Alex> System chat: There are 5 of a max of 10 players online',
   '[12:03:00 INFO]: System chat: Steve joined the game',
+  '[12:03:00 INFO]: System chat: Steve left the game',
+  '[12:03:00 INFO]: <Alex> Steve[/1.2.3.4:5] logged in with entity id 1 at (x)',
+  '[12:03:00 INFO]: System chat: Steve[/1.2.3.4:5] logged in with entity id 1 at (x)',
+  '[12:03:00 INFO]: <Alex> Steve lost connection: x',
+  '[12:03:00 INFO]: System chat: Steve lost connection: x',
+  '[12:03:00 INFO]: Steve[1.2.3.4:5] logged in with entity id 1 at (x)',
+  '[12:03:00 INFO]: <Alex> [floodgate] Floodgate player logged in as Steve joined (UUID: 00000000-0000-0000-0009-01ff74903ca1)',
+  '[12:03:00 INFO]: System chat: [floodgate] Floodgate player logged in as Steve joined (UUID: 00000000-0000-0000-0009-01ff74903ca1)',
   '[12:03:00 INFO]: <Alex> UUID of player Steve is 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
   '[12:03:00 INFO]: UUID of player Steve is not-a-uuid',
   '',

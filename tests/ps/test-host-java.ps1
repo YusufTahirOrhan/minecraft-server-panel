@@ -190,6 +190,7 @@ try {
   $st = @((Read-StatusNow).PlayerDetails | Where-Object { $_.Name -ceq '.Steve_Phone' })[0]
   Check ($st.Uuid -ceq '00000000-0000-0000-0009-01f64f65c7c3') ('Bedrock player keyed by the Floodgate UUID: ' + ($st | ConvertTo-Json -Compress))
   Check (Wait-Until { (Get-RecordText).Contains('IN=tellraw .Steve_Phone {"text":"Welcome, .Steve_Phone! Players online: 1.","color":"yellow"}') }) 'welcome sent to the Bedrock player (name not quoted)'
+Check (([regex]::Matches((Get-RecordText), [regex]::Escape('IN=tellraw .Steve_Phone {"text":"Welcome'))).Count -eq 1) 'the two join lines of Paper 26.3 (logged in + System chat joined) give one join: one welcome'
   Write-CommandFile 'test-chat .Steve_Phone .Mallory joined the game'
   Write-CommandFile '__POSITION__'
   Check (Wait-Until { $p = $null; try { $p = [IO.File]::ReadAllText($PositionsFile) | ConvertFrom-Json } catch { }; $p -and @($p.Players | Where-Object { $_.Name -ceq '.Steve_Phone' }).Count -eq 1 }) 'position of the Bedrock player read'
