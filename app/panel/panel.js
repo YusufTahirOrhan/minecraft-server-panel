@@ -865,6 +865,15 @@
       'diag.disk.unknown': 'Boş alan okunamadı.',
       'diag.fix.versionCard': 'Sürüm kartına git',
       'diag.fix.geyserCard': 'Geyser kartına git',
+      'diag.fixButton': 'Düzelt (Windows bir kez izin ister)',
+      'diag.fixRemote': 'Ağ türü ve güvenlik duvarı kuralları bilgisayardaki panelden düzeltilebilir.',
+      'diag.fixTitle': 'Bağlantı sorunlarını düzelt',
+      'diag.fix.network': 'Ortak olarak ayarlı ağ Özel yapılacak ({names}).',
+      'diag.fix.firewall': 'Sunucunun güvenlik duvarı izin kuralları yeniden oluşturulacak; başka kurallara dokunulmaz.',
+      'diag.fixPublicWarning': 'Bunu yalnızca ev ağınızda yapın. Kafe, okul, otel gibi herkese açık ağlarda bunu yapmayın.',
+      'diag.fixAsk': 'Windows bir kez yönetici izni ister.',
+      'diag.fixYes': 'Düzelt',
+      'diag.fixWaiting': 'Windows izni bekleniyor…',
       'banner.diskWarn': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: yedekler yakında sığmayabilir.',
       'banner.diskFail': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: bir sonraki yedek sığmayabilir. Hemen yer açın.',
       'backup.diskFree': '{drive} sürücüsünde {free} boş'
@@ -1728,6 +1737,15 @@
       'diag.disk.unknown': 'The free space could not be read.',
       'diag.fix.versionCard': 'Go to the Version card',
       'diag.fix.geyserCard': 'Go to the Geyser card',
+      'diag.fixButton': 'Fix it (Windows asks for permission once)',
+      'diag.fixRemote': 'The network type and the firewall rules can be fixed from the panel on the computer.',
+      'diag.fixTitle': 'Fix the connection problems',
+      'diag.fix.network': 'The network set to Public will be made Private ({names}).',
+      'diag.fix.firewall': 'The server\'s firewall allow rules will be created again; other rules are not touched.',
+      'diag.fixPublicWarning': 'Do this only on your home network. Do not do this on public networks such as cafes, schools or hotels.',
+      'diag.fixAsk': 'Windows asks for administrator permission once.',
+      'diag.fixYes': 'Fix',
+      'diag.fixWaiting': 'Waiting for Windows permission…',
       'banner.diskWarn': 'Only {free} of free space is left on drive {drive}: backups may soon not fit.',
       'banner.diskFail': 'Only {free} of free space is left on drive {drive}: the next backup may not fit. Free up space now.',
       'backup.diskFree': '{free} free on drive {drive}'
@@ -1768,6 +1786,7 @@
     diag: null,           // /api/diagnostics (connection check; loaded when its card is opened)
     diagLoading: false,
     diagError: false,
+    diagFixing: false,
     busy: new Set(),
     log: { file: '', position: -1, empty: false },
     commands: [],
@@ -2505,6 +2524,31 @@
     return p;
   }
 
+  // Network type and firewall rules: fixed together with one Windows permission prompt (server computer only). The panel works out
+  // again what to change; the dialog only lists it.
+  async function fixConnection() {
+    const items = array(state.diag && state.diag.items);
+    const network = items.find((x) => x.fix === 'network');
+    const firewall = items.some((x) => x.fix === 'firewall');
+    if (!state.local || (!network && !firewall) || state.diagFixing) return;
+    const lines = [];
+    if (network) lines.push(t('diag.fix.network', diagParams(network)));
+    if (firewall) lines.push(t('diag.fix.firewall'));
+    if (network) lines.push(t('diag.fixPublicWarning'));
+    lines.push(t('diag.fixAsk'));
+    if (!await ask(t('diag.fixTitle'), lines.join(' '), t('diag.fixYes'))) return;
+    state.diagFixing = true;
+    renderDiagnostics();
+    try {
+      const s = await action('/api/diagnostics/fix', { network: !!network, firewall });
+      if (s.diagnostics && s.diagnostics.done) state.diag = s.diagnostics;
+    } finally {
+      state.diagFixing = false;
+      $('banner').dataset.signature = '';
+      renderDiagnostics();
+    }
+  }
+
   function showCard(card) {
     if (card && !card.classList.contains('hidden')) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -2513,6 +2557,12 @@
     if ($('cardDiagnostics').classList.contains('hidden')) return;
     const y = state.diag;
     const ul = $('diagList');
+    const fixes = array(y && y.items).filter((x) => x.fix === 'network' || x.fix === 'firewall');
+    const fixButton = $('btnDiagnosticsFix');
+    $('diagFix').classList.toggle('hidden', !state.local || !fixes.length || state.diagLoading);
+    $('diagFixRemote').classList.toggle('hidden', state.local !== false || !fixes.length);
+    fixButton.disabled = state.diagFixing;
+    fixButton.textContent = state.diagFixing ? t('diag.fixWaiting') : t('diag.fixButton');
     const signature = JSON.stringify([y, state.diagLoading, state.diagError]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
@@ -4936,6 +4986,7 @@
     $('cardDiagnostics').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   $('btnDiagnosticsAgain').addEventListener('click', runDiagnostics);
+  $('btnDiagnosticsFix').addEventListener('click', fixConnection);
   $('btnDiagnosticsClose').addEventListener('click', () => $('cardDiagnostics').classList.add('hidden'));
 
   $('btnCopy').addEventListener('click', () => {

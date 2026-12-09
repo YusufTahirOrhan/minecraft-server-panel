@@ -648,6 +648,18 @@ Check ($fwG.Contains("FromBase64String('" + (B64 'Java Server - Bedrock players 
          $fwG.Contains('-Action Block -Profile Domain,Public -Program $program | Out-Null') -and $fwG -notmatch 'LocalPort 19133') 'FW the Java target with Geyser: UDP and TCP 19132 from the local subnet only, still blocked on Domain+Public'
 $setupText = [IO.File]::ReadAllText([IO.Path]::Combine($Work0, 'setup.ps1'), [Text.Encoding]::UTF8)
 Check ($setupText.Contains("Rules = (`$JavaRules + `$GeyserRules)")) 'FW setup.ps1: the Java target creates the Geyser rules in the same prompt'
+# The connection check's fix (ServerPanel.cs BedrockRuleCreateScript) creates the Bedrock rules again: the same names and values as $ServerRules.
+Check ($ServerRules.Count -eq 3 -and
+         $cs.Contains('PsQuote("Bedrock Server - local network (UDP 19132, 19133, 7551)")') -and $ServerRules[0].Name -ceq 'Bedrock Server - local network (UDP 19132, 19133, 7551)' -and
+         $cs.Contains(' -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol UDP -LocalPort 19132,19133,7551 -RemoteAddress LocalSubnet | Out-Null') -and
+         $ServerRules[0].Action -ceq 'Allow' -and $ServerRules[0].Protocol -ceq 'UDP' -and ($ServerRules[0].Ports -join ',') -ceq '19132,19133,7551' -and $ServerRules[0].Profile -ceq 'Private' -and $ServerRules[0].Remote -ceq 'LocalSubnet' -and
+         $cs.Contains('PsQuote("Bedrock Server - local network (TCP 19132)")') -and $ServerRules[1].Name -ceq 'Bedrock Server - local network (TCP 19132)' -and
+         $ServerRules[1].Action -ceq 'Allow' -and $ServerRules[1].Protocol -ceq 'TCP' -and ($ServerRules[1].Ports -join ',') -ceq '19132' -and $ServerRules[1].Profile -ceq 'Private' -and $ServerRules[1].Remote -ceq 'LocalSubnet' -and
+         $cs.Contains('PsQuote("Bedrock Server - blocked on public and domain networks"), 19132)') -and $ServerRules[2].Name -ceq 'Bedrock Server - blocked on public and domain networks' -and
+         $ServerRules[2].Action -ceq 'Block' -and $ServerRules[2].Protocol -ceq 'Any' -and $ServerRules[2].Profile -ceq 'Domain,Public' -and $ServerRules[2].ProfileMask -eq 5) 'FW setup.ps1 $ServerRules (UDP 19132,19133,7551 and TCP 19132 Private LocalSubnet; block Domain+Public) match ServerPanel.cs BedrockRuleCreateScript (the connection fix creates the same rules)'
+$diagCs = [IO.File]::ReadAllText([IO.Path]::Combine($Work0, 'app\src\Diagnostics.cs'), [Text.Encoding]::UTF8)
+Check ($diagCs.Contains('bool privateLan = Same(p[1], "Allow") && p[3] == "2" && Same(p[6], "LocalSubnet");') -and $diagCs.Contains('Same(p[4], "UDP") && SamePorts(p[5], "19132,19133,7551")') -and
+         $diagCs.Contains('Same(p[4], "TCP") && p[5] == "19132"') -and $diagCs.Contains('Same(p[1], "Block") && p[3] == "5" && Same(p[4], "Any")')) 'FW the connection check (Diagnostics.cs IsBedrockRuleSetOk) expects exactly the $ServerRules values'
 
 # ------------------------------------------------------------------ K. ku-r2: install folders whose path contains [ or ]
 $KK = [IO.Path]::Combine($work, 'K')

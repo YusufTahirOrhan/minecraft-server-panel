@@ -142,6 +142,12 @@ changes nothing; it looks at:
 Every item says what to do. Things on the phone or the router (a guest network, client isolation, the Local
 Network permission on iPhone and iPad) cannot be seen from the computer; the card lists them as notes.
 
+When the network is set to Public or the server's firewall rules are missing, the panel on the computer offers
+**Fix it**: after one Windows permission prompt, networks with a default gateway that are set to Public become
+Private and the server's allow rules are created again (the same rules setup creates). Do this only on your home
+network, not on public networks such as cafes, schools or hotels. Block rules made by Windows and other security
+programs are never changed; the check explains how to turn them off.
+
 ### Opening the panel from a phone (optional)
 
 You can also use the panel from a phone's browser on the same home network, without going to the computer.
@@ -543,8 +549,9 @@ Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 Start with **Can't join? Run a check** in the panel's Status card; it finds most of the causes below.
 
 - The computer's network profile may be **Public**. Change it to **Private** under *Settings > Network &
-  internet > Wi-Fi (or Ethernet) > your network > Network profile type*. Setup offers to do this for you; if
-  you skipped that step, you can run setup again with the same folder.
+  internet > Wi-Fi (or Ethernet) > your network > Network profile type*, or use **Fix it** in the panel's
+  connection check. Setup offers to do this for you too; if you skipped that step, you can run setup again
+  with the same folder.
 - The phone and the computer may be on different networks: a guest network, the phone being on mobile data,
   or "client isolation / AP isolation" turned on in the router. Connect the phone to the Wi-Fi network the
   computer uses.

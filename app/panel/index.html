@@ -124,6 +124,8 @@
   <section class="card hidden" id="cardDiagnostics" aria-labelledby="hDiagnostics">
     <h2 id="hDiagnostics"><span data-i18n="diag.title">Bağlantı kontrolü</span> <span class="counter" id="diagTime"></span> <button type="button" class="link" id="btnDiagnosticsAgain" data-i18n="diag.again">Yeniden kontrol et</button> <button type="button" class="link" id="btnDiagnosticsClose" data-i18n="common.closeButton">Kapat</button></h2>
     <p class="note top-note" id="diagSummary" role="status"></p>
+    <div class="button-line diag-fix hidden" id="diagFix" data-local><button type="button" class="button primary small" id="btnDiagnosticsFix" data-i18n="diag.fixButton">Düzelt (Windows bir kez izin ister)</button></div>
+    <p class="note hidden" id="diagFixRemote" data-i18n="diag.fixRemote">Ağ türü ve güvenlik duvarı kuralları bilgisayardaki panelden düzeltilebilir.</p>
     <ul class="list diag-list" id="diagList"></ul>
     <ul class="note-list">
       <li data-i18n="diag.noteNetwork">Telefon ile bilgisayar aynı ağda olmalı. Misafir Wi-Fi ağları ve bazı modemlerdeki "istemci yalıtımı" (AP isolation) ayarı cihazların birbirini görmesini engeller; panel bunu göremez.</li>

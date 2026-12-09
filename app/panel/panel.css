@@ -346,6 +346,7 @@ body.java .grid > #cardAllowlist { grid-column: span 12; }
 .diag-list > li > .label { flex: none; min-width: 76px; text-align: center; }
 .diag-list .link { margin-top: 4px; }
 .diag-open { margin-top: 12px; }
+.diag-fix { margin: 0 0 10px; }
 .list > li.empty { color: var(--muted); justify-content: center; padding: 14px 0; text-align: center; }
 
 .body { flex: 1; min-width: 0; }

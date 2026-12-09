@@ -137,6 +137,12 @@ yalnızca okur, hiçbir şeyi değiştirmez; şunlara bakar:
 Her madde ne yapılacağını söyler. Telefondaki ya da modemdeki durumlar (misafir ağı, istemci yalıtımı, iPhone ve
 iPad'deki Yerel Ağ izni) bilgisayardan görülemez; kart bunları not olarak listeler.
 
+Ağ Ortak olarak ayarlıysa ya da sunucunun güvenlik duvarı kuralları eksikse bilgisayardaki panel **Düzelt**
+düğmesini gösterir: Windows bir kez izin istedikten sonra varsayılan ağ geçidi olan ve Ortak olarak ayarlı ağlar Özel
+yapılır, sunucunun izin kuralları yeniden oluşturulur (kurulumun oluşturduğu kuralların aynısı). Bunu yalnızca ev
+ağınızda yapın; kafe, okul, otel gibi herkese açık ağlarda yapmayın. Windows'un ya da başka güvenlik programlarının
+oluşturduğu engelleme kurallarına hiç dokunulmaz; kontrol bunların nasıl kapatılacağını anlatır.
+
 ### Paneli telefondan açma (isteğe bağlı)
 
 Paneli bilgisayara gitmeden, aynı ev ağındaki telefonun tarayıcısından da kullanabilirsiniz. Uygulama kurmak gerekmez.
@@ -535,8 +541,9 @@ Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 Önce paneldeki Durum kartında **Bağlanamıyor musun? Kontrol et** düğmesine basın; aşağıdaki nedenlerin çoğunu bulur.
 
 - Bilgisayarın ağ profili **Ortak** olabilir. *Ayarlar > Ağ ve İnternet > Wi-Fi (ya da Ethernet) > bağlı ağ >
-  Ağ profili türü* bölümünden **Özel** yapın. Kurulum bunu sizin yerinize yapmayı önerir; o adımı atladıysanız
-  kurulumu aynı klasörle yeniden çalıştırabilirsiniz.
+  Ağ profili türü* bölümünden **Özel** yapın ya da paneldeki bağlantı kontrolünde **Düzelt** düğmesini kullanın.
+  Kurulum da bunu sizin yerinize yapmayı önerir; o adımı atladıysanız kurulumu aynı klasörle yeniden
+  çalıştırabilirsiniz.
 - Telefon ile bilgisayar farklı ağlarda olabilir: misafir ağı, telefonun mobil veride olması ya da modemde
   "istemci yalıtımı / AP isolation" açık olması. Telefonu bilgisayarın bağlı olduğu Wi-Fi ağına bağlayın.
 - Bilgisayarda ya da telefonda açık bir **VPN** (Cloudflare WARP / 1.1.1.1 dahil) yerel ağ bağlantısını

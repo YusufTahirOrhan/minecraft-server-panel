@@ -61,7 +61,13 @@ else {
   for (const o of ['ok', 'warn', 'fail']) diagKeys.push('diag.overall.' + o);
   for (const k of new Set(diagKeys)) if (!(k in TEXTS.tr)) fail('connection check key missing: ' + k);
   if (!/t\('diag\.fix\.' \+ x\.fix\)/.test(js)) fail('connection check fix buttons not found');
-  for (const k of tr) if (k.startsWith('diag.fix.')) diagKeys.push(k);
+  // Fixes: every fix the panel can offer has a text (diag.fix.<fix>); network and firewall are posted only from the computer
+  // (the fix line is data-local and the request is local-only on the panel side).
+  const fixes = new Set([...fs.readFileSync(diagFile, 'utf8').matchAll(/Add\(items, "\w+", "\w+",[^\n]*, "(\w+)"\);/g)].map((m) => m[1]));
+  if (!fixes.has('network') || !fixes.has('firewall')) fail('connection check fixes network / firewall not found');
+  for (const x of fixes) { diagKeys.push('diag.fix.' + x); if (!(('diag.fix.' + x) in TEXTS.tr)) fail('connection check fix text missing: diag.fix.' + x); }
+  if (!/<div[^>]*id="diagFix"[^>]*\sdata-local[\s>]/.test(html)) fail('connection fix button not local-only');
+  if (!/action\('\/api\/diagnostics\/fix', \{ network: !!network, firewall \}\)/.test(js) || !/if \(!state\.local \|\| \(!network && !firewall\)/.test(js)) fail('connection fix not posted from the computer only');
 }
 // Unused keys (info)
 const used = new Set([...htmlKeys, ...jsKeys, ...diagKeys]);

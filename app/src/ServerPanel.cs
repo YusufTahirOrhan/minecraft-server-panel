@@ -2058,7 +2058,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth"
+            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/diagnostics/fix"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2162,6 +2162,7 @@ namespace ServerPanel
                     case "/api/edition": return JsonResponse(SwitchEdition(g));
                     case "/api/java/setup": return JsonResponse(SetupJava(g));
                     case "/api/java/firewall": return JsonResponse(SetupJavaFirewall());
+                    case "/api/diagnostics/fix": return JsonResponse(FixConnection(g));
                     case "/api/java/geyser": return JsonResponse(SetGeyser(g));
                     case "/api/open-folder": return JsonResponse(OpenFolder(Str(g, "which")));
                     case "/api/settings": return JsonResponse(SaveProperties(g));
@@ -7260,14 +7261,103 @@ namespace ServerPanel
         // java.exe stays blocked on Domain and Public networks by the block rule.
         static string JavaFirewallScript()
         {
-            const string end = "} catch { $code = 1 }\n";
-            var script = JavaRuleCreateScript();
             var extra = "";
             foreach (var protocol in new[] { "UDP", "TCP" })
                 extra += "  New-NetFirewallRule -DisplayName " + PsQuote("Java Server - Bedrock players via Geyser (" + protocol + " " + GeyserPort + ")") + " -Group $group -Description $description"
                     + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol " + protocol + " -LocalPort " + GeyserPort + " -RemoteAddress LocalSubnet | Out-Null\n";
+            return ElevatedScriptWith(JavaRuleCreateScript(), extra);
+        }
+
+        // Adds lines at the end of the try block of an elevated script in the RuleCreateScript form; without a script, an empty one.
+        static string ElevatedScriptWith(string script, string lines)
+        {
+            const string end = "} catch { $code = 1 }\n";
+            if (script == null) script = "$ErrorActionPreference = 'Stop'\n$code = 0\ntry {\n" + end + "exit $code\n";
             int at = script.IndexOf(end, StringComparison.Ordinal);
-            return script.Substring(0, at) + extra + script.Substring(at);
+            return script.Substring(0, at) + lines + script.Substring(at);
+        }
+
+        // ---- The Bedrock server's firewall rules, as setup.ps1 $ServerRules (the same names and values; the setup tests check that they
+        // agree): UDP 19132, 19133 and 7551 and TCP 19132 allowed only on Private networks from the local subnet, everything blocked on
+        // Domain and Public networks. Created again by the connection check's fix (POST /api/diagnostics/fix).
+
+        static string BedrockExe { get { return Path.Combine(BedrockRoot, "bedrock_server.exe"); } }
+
+        static string BedrockRuleCreateScript()
+        {
+            var udp = "  New-NetFirewallRule -DisplayName " + PsQuote("Bedrock Server - local network (UDP 19132, 19133, 7551)") + " -Group $group -Description $description"
+                + " -Direction Inbound -Action Allow -Profile Private -Program $program -Protocol UDP -LocalPort 19132,19133,7551 -RemoteAddress LocalSubnet | Out-Null\n";
+            return ElevatedScriptWith(RuleCreateScript(BedrockExe, "Minecraft Server Panel, Bedrock server: " + BedrockExe, PsQuote("Bedrock Server - local network (TCP 19132)"),
+                PsQuote("Bedrock Server - blocked on public and domain networks"), 19132), udp);
+        }
+
+        // ---- POST /api/diagnostics/fix (local only): the connection check's fixes with ONE administrator (UAC) prompt.
+        // network: the networks with a default gateway that are set to Public become Private (as setup does). firewall: the current
+        // server's rules in the group are created again (other rules, including block rules Windows made, are left alone). What to change
+        // is worked out here again from a fresh read-only check; the request only says which of the two fixes the user agreed to.
+
+        static readonly object connectionFixLock = new object();
+
+        static Dictionary<string, object> FixConnection(Dictionary<string, object> g)
+        {
+            object rn = ValueOf(g, "network"), rf = ValueOf(g, "firewall");
+            if ((rn != null && !(rn is bool)) || (rf != null && !(rf is bool))) return Result(false, InvalidRequest);
+            bool network = rn is bool && (bool)rn, firewall = rf is bool && (bool)rf;
+            if (!network && !firewall) return Result(false, InvalidRequest);
+            lock (connectionFixLock)
+            {
+                bool java = IsJava;
+                string output = null;
+                try { output = netCheckRunner(NetCheckScript()); }
+                catch (Exception e) { LogError(e); }
+                var net = Diag.NetCheck.Parse(output);
+                if (net == null || !net.Done)
+                    return Result(false, T("Ağ ve güvenlik duvarı durumu okunamadı; hiçbir şey değiştirilmedi.", "The network and firewall state could not be read; nothing was changed."));
+                var interfaces = new List<int>();
+                if (network)
+                {
+                    HashSet<int> gateways = null;
+                    try { gateways = gatewayReader(); }
+                    catch (Exception e) { LogError(e); }
+                    if (gateways != null)
+                        foreach (var p in net.Profiles)
+                            if (p.Category == "Public" && gateways.Contains(p.Index) && !interfaces.Contains(p.Index)) interfaces.Add(p.Index);
+                }
+                bool rules = firewall && File.Exists(java ? JavaExe : BedrockExe)
+                    && !(java ? Access.IsJavaRuleOutputOk(net.RuleOutput("java"), IsGeyserEnabled()) : Diag.NetCheck.IsBedrockRuleSetOk(net.RulesOf("bedrock")));
+                Dictionary<string, object> r;
+                if (!rules && interfaces.Count == 0)
+                {
+                    r = Result(true, T("Düzeltilecek bir şey kalmamış.", "There is nothing left to fix."));
+                    r["diagnostics"] = GetDiagnostics(true, true);
+                    return r;
+                }
+                var script = ElevatedScriptWith(rules ? (java ? JavaFirewallScript() : BedrockRuleCreateScript()) : null,
+                    string.Concat(interfaces.Select(x => "  Set-NetConnectionProfile -InterfaceIndex " + x.ToString(CultureInfo.InvariantCulture) + " -NetworkCategory Private\n")));
+                var error = elevatedRunner(script, T("Bilgisayardaki izin penceresine 'Evet' demeden düzeltme yapılamaz; hiçbir şey değiştirilmedi.",
+                    "Nothing can be fixed unless you answer 'Yes' in the permission prompt on the computer; nothing was changed."));
+                lock (javaFirewallLock) javaRulesCheckedAt = DateTime.MinValue;   // the Java banner reads the rules again
+                if (error != null)
+                {
+                    lock (diagnosticsLock) diagnosticsCache = null;
+                    return Result(false, error);
+                }
+                var after = GetDiagnostics(true, true);
+                bool ok = (!rules || DiagnosticsStatus(after, "firewallRules") == "ok") && (interfaces.Count == 0 || DiagnosticsStatus(after, "networkProfile") == "ok");
+                r = Result(ok, ok ? T("Düzeltildi. Oyuncular yeniden bağlanmayı deneyebilir.", "Fixed. Players can try to join again.")
+                    : T("Değişiklik yapıldı ama doğrulanamadı; aşağıdaki sonuçlara bakın.", "The change was made but could not be verified; see the results below."));
+                r["diagnostics"] = after;
+                return r;
+            }
+        }
+
+        static string DiagnosticsStatus(Dictionary<string, object> d, string id)
+        {
+            object items;
+            if (d == null || !d.TryGetValue("items", out items) || !(items is IEnumerable<object>)) return null;
+            foreach (var x in ((IEnumerable<object>)items).OfType<Dictionary<string, object>>())
+                if (Str(x, "id") == id) return Str(x, "status");
+            return null;
         }
 
 
@@ -7350,7 +7440,7 @@ namespace ServerPanel
         // them, the network profiles and the Private firewall profile (see Diag.NetCheckResult for the lines).
         static string NetCheckScript()
         {
-            var programs = new[] { new[] { "bedrock", Path.Combine(BedrockRoot, "bedrock_server.exe") }, new[] { "java", JavaExe } };
+            var programs = new[] { new[] { "bedrock", BedrockExe }, new[] { "java", JavaExe } };
             return "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }\n"
                 + "$ProgressPreference = 'SilentlyContinue'\n"
                 + "$group = " + PsQuote(FirewallGroup) + "\n"
