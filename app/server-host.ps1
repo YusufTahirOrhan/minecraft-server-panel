@@ -1140,6 +1140,32 @@ namespace MinecraftServerPanel {
 '@
 }
 
+# Starts the server program (bedrock_server.exe, or java.exe with Paper) with redirected input and output; returns the process.
+# The crash restart (CrashRestartEnabled) calls it again for the same host session.
+function Start-ServerProcess {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)
+  $psi.WorkingDirectory = $ServerDir   # the server reads server.properties and worlds from its working directory
+  # Java: memory from the JavaMemoryMB setting, Paper's recommended -XX flags from paper.json (others dropped), worlds in java\worlds.
+  if ($script:javaMode) { $psi.Arguments = Join-ProcessArguments (Get-JavaArguments ([int]$script:settings.JavaMemoryMB) $script:paperInfo.Flags) }
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.StandardOutputEncoding = $utf8
+  $psi.StandardErrorEncoding = $utf8
+  # .NET Framework opens the input stream with the console's input encoding and flushes it at once. If the console code page is 65001
+  # (Windows' "Beta: UTF-8" setting or chcp 65001) this writes a UTF-8 BOM to the server's input and the first command
+  # (e.g. "stop") is not recognized. UTF-8 without BOM is used during the start, then the old encoding is put back.
+  $oldInputEncoding = $null
+  try { $oldInputEncoding = [Console]::InputEncoding; [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $oldInputEncoding = $null }
+  try {
+    return [System.Diagnostics.Process]::Start($psi)
+  } finally {
+    if ($null -ne $oldInputEncoding) { try { [Console]::InputEncoding = $oldInputEncoding } catch { } }
+  }
+}
+
 # Is Windows shutting down / the user signing out (did the hidden window get WM_ENDSESSION)?
 function Test-SessionEnding {
   if (-not $script:sessionEnd) { return $false }
@@ -1843,27 +1869,7 @@ try {
     if (-not $script:sessionEnd) { Write-Log (Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı; bilgisayar kapatılmadan önce sunucuyu kapatın.' 'WARNING: could not set up the Windows shutdown notification; stop the server before shutting down the computer.') }
   } catch { Write-Log ((Get-LocalizedText 'WARNING: Windows kapanış bildirimi kurulamadı: ' 'WARNING: could not set up the Windows shutdown notification: ') + $_.Exception.Message) }
 
-  $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)
-  $psi.WorkingDirectory = $ServerDir   # the server reads server.properties and worlds from its working directory
-  # Java: memory from the JavaMemoryMB setting, Paper's recommended -XX flags from paper.json (others dropped), worlds in java\worlds.
-  if ($script:javaMode) { $psi.Arguments = Join-ProcessArguments (Get-JavaArguments ([int]$script:settings.JavaMemoryMB) $script:paperInfo.Flags) }
-  $psi.UseShellExecute = $false
-  $psi.CreateNoWindow = $true
-  $psi.RedirectStandardInput = $true
-  $psi.RedirectStandardOutput = $true
-  $psi.RedirectStandardError = $true
-  $psi.StandardOutputEncoding = $utf8
-  $psi.StandardErrorEncoding = $utf8
-  # .NET Framework opens the input stream with the console's input encoding and flushes it at once. If the console code page is 65001
-  # (Windows' "Beta: UTF-8" setting or chcp 65001) this writes a UTF-8 BOM to the server's input and the first command
-  # (e.g. "stop") is not recognized. UTF-8 without BOM is used during the start, then the old encoding is put back.
-  $oldInputEncoding = $null
-  try { $oldInputEncoding = [Console]::InputEncoding; [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $oldInputEncoding = $null }
-  try {
-    $p = [System.Diagnostics.Process]::Start($psi)
-  } finally {
-    if ($null -ne $oldInputEncoding) { try { [Console]::InputEncoding = $oldInputEncoding } catch { } }
-  }
+  $p = Start-ServerProcess
   $serverStarted = $true
   if ($script:sessionEnd) { try { [MinecraftServerPanel.SessionEnd]::SetServer($p) } catch { } }
   $status.ServerPid = $p.Id

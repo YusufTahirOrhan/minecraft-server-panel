@@ -40,7 +40,7 @@ $Balanced = [Guid]'381b4222-f694-41f0-9685-ff5bb260df2e'
 # The host's power block (from "$oldOne = Durum-Oku" up to the bedrock_server start), taken from the scratch copy.
 $hostSourceText = [IO.File]::ReadAllText((Join-Path $fakeApp 'server-host.ps1'), [Text.Encoding]::UTF8)
 $headBytes = $hostSourceText.IndexOf('  $old = Read-Status')
-$last = $hostSourceText.IndexOf('  $psi = New-Object System.Diagnostics.ProcessStartInfo($ServerExe)')
+$last = $hostSourceText.IndexOf('  $p = Start-ServerProcess')
 Check ($headBytes -gt 0 -and $last -gt $headBytes) 'host power block found in the scratch copy'
 $powerBlock = [scriptblock]::Create($hostSourceText.Substring($headBytes, $last - $headBytes))
 $e = $null; $t = $null
