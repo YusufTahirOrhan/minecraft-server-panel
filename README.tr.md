@@ -18,6 +18,8 @@ bir panelden yönetilir.
 - **İki dil.** Kurulum ve panel Türkçe ya da İngilizce kullanılabilir; dil kurulumda seçilir, sonra panelden değiştirilebilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
   - durum, telefonlar için bağlanma adresi, işlemci ve bellek kullanımı
+  - **bağlantı kontrolü** ("Bağlanamıyor musun?"): oyuncuların girmesini neyin engelleyebileceğine salt okunur bir
+    bakış ve disk dolmak üzereyken bir uyarı
   - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
   - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular;
     yakınlaşınca **3B** olur (dokular yalnızca oyunun kaynak paketinin kendi kopyanızdan)
@@ -121,6 +123,19 @@ Telefon ile bilgisayar **aynı ev ağında** olmalı.
    - Bağlantı noktası: `19132`
 
 Modem yeniden başlayınca IP adresi değişebilir; panelde her zaman güncel adres yazar.
+
+Bir telefon giremiyorsa paneldeki Durum kartında **Bağlanamıyor musun? Kontrol et** düğmesine basın. Kontrol
+yalnızca okur, hiçbir şeyi değiştirmez; şunlara bakar:
+
+- sunucu çalışıyor ve bağlantı noktasını dinliyor mu, o noktayı başka bir program (örneğin aynı bilgisayarda açık
+  Minecraft) tutuyor mu;
+- güvenlik duvarı: panelin izin kuralları, sunucu için oluşmuş engelleme kuralları (çoğunlukla Windows'un "erişime
+  izin verilsin mi" sorusunda İptal seçilince oluşur) ve özel ağlarda "Tüm gelen bağlantıları engelle" ayarı;
+- ağın Ortak olarak ayarlı olup olmadığı, bilgisayarın yerel adresleri, sunucu sürümünün en yeni sürümle
+  karşılaştırması, LAN görünürlüğü, izin listesi, sunucunun dolu olması ve boş disk alanı.
+
+Her madde ne yapılacağını söyler. Telefondaki ya da modemdeki durumlar (misafir ağı, istemci yalıtımı, iPhone ve
+iPad'deki Yerel Ağ izni) bilgisayardan görülemez; kart bunları not olarak listeler.
 
 ### Paneli telefondan açma (isteğe bağlı)
 
@@ -320,6 +335,9 @@ Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](http
 - Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
+- Yedekler kartı kurulum sürücüsündeki boş alanı gösterir. Boş alan en yeni yedeğin boyutuna göre azaldığında
+  (yaklaşık üç yedek artı 1 GB'tan, en az 5 GB'tan az) panel bir uyarı gösterir; bir sonraki yedek sığmayabilecek
+  kadar azaldığında (en az 1 GB) uyarı kırmızı olur. O sürücüde yer açın.
 
 ### Yedek klasörleri (isteğe bağlı)
 
@@ -513,6 +531,8 @@ Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 ## Sorun giderme
 
 **Telefonda sunucu görünmüyor ya da bağlanamıyor**
+
+Önce paneldeki Durum kartında **Bağlanamıyor musun? Kontrol et** düğmesine basın; aşağıdaki nedenlerin çoğunu bulur.
 
 - Bilgisayarın ağ profili **Ortak** olabilir. *Ayarlar > Ağ ve İnternet > Wi-Fi (ya da Ethernet) > bağlı ağ >
   Ağ profili türü* bölümünden **Özel** yapın. Kurulum bunu sizin yerinize yapmayı önerir; o adımı atladıysanız

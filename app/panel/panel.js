@@ -777,7 +777,97 @@
       'banner.javaFirewall': 'Güvenlik duvarında Java sunucusu için izin kuralı yok: yerel ağdaki oyuncular bağlanamaz. Kuralları eklemek için Windows bir kez izin ister.',
       'banner.javaFirewallRemote': 'Güvenlik duvarında Java sunucusu için izin kuralı yok: yerel ağdaki oyuncular bağlanamaz. Kurallar bilgisayardaki panelden eklenebilir.',
       'banner.javaFirewallButton': 'Kuralları ekle',
-      'banner.javaFirewallWaiting': 'Windows izni bekleniyor…'
+      'banner.javaFirewallWaiting': 'Windows izni bekleniyor…',
+      'diag.open': 'Bağlanamıyor musun? Kontrol et',
+      'diag.title': 'Bağlantı kontrolü',
+      'diag.again': 'Yeniden kontrol et',
+      'diag.checking': 'Kontrol ediliyor…',
+      'diag.checkedAt': '{time} itibarıyla',
+      'diag.error': 'Kontrol yapılamadı; biraz sonra yeniden deneyin.',
+      'diag.unknownProgram': 'bilinmeyen bir program',
+      'diag.overall.ok': 'Bu bilgisayarda bağlanmayı engelleyen bir şey bulunmadı. Sorun sürerse aşağıdaki notlara bakın.',
+      'diag.overall.warn': 'Bağlanmayı etkileyebilecek uyarılar var.',
+      'diag.overall.fail': 'Bağlanmayı engelleyen sorunlar bulundu.',
+      'diag.status.ok': 'Tamam',
+      'diag.status.warn': 'Uyarı',
+      'diag.status.fail': 'Sorun',
+      'diag.status.info': 'Bilgi',
+      'diag.status.skip': 'Atlandı',
+      'diag.status.unknown': 'Bilinmiyor',
+      'diag.noteNetwork': 'Telefon ile bilgisayar aynı ağda olmalı. Misafir Wi-Fi ağları ve bazı modemlerdeki "istemci yalıtımı" (AP isolation) ayarı cihazların birbirini görmesini engeller; panel bunu göremez.',
+      'diag.noteIos': 'iPhone ve iPad\'de Ayarlar > Minecraft > Yerel Ağ izni açık olmalı.',
+      'diag.noteSecurity': 'Başka bir güvenlik programının güvenlik duvarı da bağlantıları engelleyebilir; panel yalnızca Windows Güvenlik Duvarı\'nı denetler.',
+      'diag.noteReadOnly': 'Bu kontrol yalnızca okur, hiçbir ayarı değiştirmez.',
+      'diag.server': 'Sunucu',
+      'diag.server.ok': 'Sunucu çalışıyor.',
+      'diag.server.info': 'Sunucu açılıyor ya da kapanıyor; birkaç saniye sonra yeniden kontrol edin.',
+      'diag.server.fail': 'Panelin yönetmediği bir sunucu çalışıyor; önce onu durdurun (üstteki uyarıya bakın).',
+      'diag.server.skip': 'Sunucu kapalı: oyuncuların girebilmesi için başlatın. Diğer denetimler yine yapıldı.',
+      'diag.ports': 'Bağlantı noktası',
+      'diag.ports.ok': 'Sunucu {port} bağlantı noktasını dinliyor.',
+      'diag.ports.fail': '{protocol} {port} bağlantı noktasını başka bir program kullanıyor: {program}. Sunucu bu noktayı açamaz; o programı kapatın (örneğin bu bilgisayarda açık Minecraft ya da başka bir sunucu).',
+      'diag.ports.skip': 'Bağlantı noktası sunucu çalışırken denetlenir; şu an başka bir program onu tutmuyor.',
+      'diag.ports.unknown': 'Bağlantı noktaları okunamadı.',
+      'diag.portsClosed': 'Dinlenen bağlantı noktası',
+      'diag.portsClosed.fail': 'Sunucu çalışıyor ama {protocol} {port} bağlantı noktasını dinlemiyor. Sunucuyu yeniden başlatın; sorun sürerse sunucu günlüğüne bakın.',
+      'diag.portsClosed.warn': 'Sunucu IPv6 bağlantı noktasını ({protocol} {port}) dinlemiyor; IPv4 ile bağlanma etkilenmez.',
+      'diag.customPort': 'Değiştirilmiş bağlantı noktası',
+      'diag.customPort.warn': 'Sunucu {port} bağlantı noktasını kullanıyor; güvenlik duvarı kuralları yalnızca {default} için eklendi. Oyuncular giremiyorsa {default} değerine geri alın.',
+      'diag.firewallRules': 'Güvenlik duvarı kuralları',
+      'diag.firewallRules.ok': 'Sunucunun izin kuralları yerinde.',
+      'diag.firewallRules.warn': 'Panelin eklediği izin kuralları eksik ya da değişmiş. Kuralları elle eklemediyseniz yerel ağdaki oyuncular giremeyebilir.',
+      'diag.firewallRules.unknown': 'Güvenlik duvarı kuralları okunamadı.',
+      'diag.firewallBlock': 'Engelleme kuralları',
+      'diag.firewallBlock.ok': 'Sunucuyu özel ağda engelleyen bir kural yok.',
+      'diag.firewallBlock.fail': 'Güvenlik duvarında sunucuyu özel ağda engelleyen {n} kural var (çoğunlukla Windows\'un "erişime izin verilsin mi" sorusunda İptal seçilince oluşur). Windows Defender Güvenlik Duvarı > Gelişmiş ayarlar > Gelen Kuralları içinde bulup kapatın; panel bu kuralları silmez.',
+      'diag.firewallBlock.unknown': 'Engelleme kuralları okunamadı.',
+      'diag.firewallProfile': 'Özel ağ güvenlik duvarı',
+      'diag.firewallProfile.ok': 'Özel ağlarda izin kuralları geçerli.',
+      'diag.firewallProfile.fail': 'Özel ağlar için "Tüm gelen bağlantıları engelle" açık: izin kuralları işlemez. Windows Güvenliği > Güvenlik duvarı ve ağ koruması > Özel ağ içinde bu seçeneği kapatın.',
+      'diag.firewallProfile.unknown': 'Güvenlik duvarı ayarı okunamadı.',
+      'diag.networkProfile': 'Ağ türü',
+      'diag.networkProfile.ok': 'Bilgisayar özel ağda.',
+      'diag.networkProfile.fail': 'Ağ "Ortak" olarak ayarlı ({names}): güvenlik duvarı sunucuya gelen bağlantıları engeller. Ev ağınızsa "Özel" yapın (Ayarlar > Ağ ve İnternet > ağın özellikleri).',
+      'diag.networkProfile.warn': 'Bilgisayar bir etki alanı (iş) ağında ({names}): kuralları ağ yöneticisi belirler.',
+      'diag.networkProfile.skip': 'Varsayılan ağ geçidi olan bir ağ bağlantısı yok.',
+      'diag.networkProfile.unknown': 'Ağ türü okunamadı.',
+      'diag.addresses': 'Adres',
+      'diag.addresses.ok': 'Bu bilgisayarın yerel ağ adresi: {ip}',
+      'diag.addresses.info': 'Bilgisayarın birden çok adresi var ({ips}); telefonun bağlı olduğu ağdakini kullanın.',
+      'diag.addresses.warn': 'Bir bağlantı 169.254 ile başlayan bir adres almış ({ips}): o bağlantı modemden adres alamıyor.',
+      'diag.addresses.fail': 'Bilgisayar bir yerel ağa bağlı değil.',
+      'diag.javaVersion': 'Minecraft sürümü',
+      'diag.javaVersion.info': 'Java sunucusu Minecraft {version} sürümünde: Java oyuncuları aynı sürümü seçmeli.',
+      'diag.geyserVersion': 'Geyser',
+      'diag.geyserVersion.ok': 'Geyser güncel.',
+      'diag.geyserVersion.warn': 'Geyser\'in daha yeni bir sürümü var: oyunun yeni sürümündeki Bedrock oyuncuları giremeyebilir. Geyser kartından güncelleyin.',
+      'diag.geyserVersion.unknown': 'Geyser sürümü henüz denetlenmedi.',
+      'diag.version': 'Sunucu sürümü',
+      'diag.version.ok': 'Sunucu sürümü ({installed}) güncel.',
+      'diag.version.fail': 'Sunucu {installed} sürümünde, en yeni sürüm {latest}: güncellenmiş oyunlar eski sunucuya giremez. Sürüm kartından güncelleyin.',
+      'diag.version.unknown': 'En yeni sürüm son bir gün içinde denetlenmedi; Sürüm kartından denetleyin.',
+      'diag.joinBedrock': 'Nasıl girilir',
+      'diag.joinBedrock.info': 'Telefon aynı ağdayken Minecraft > Oyna > Arkadaşlar > LAN Oyunları altında "{name}" görünür. Görünmezse Sunucular > Sunucu Ekle: adres {ip}, bağlantı noktası {port}.',
+      'diag.joinJava': 'Java oyuncuları',
+      'diag.joinJava.info': 'Minecraft Java Edition > Çok Oyunculu > Sunucu Ekle: adres {ip}:{port}.',
+      'diag.joinGeyser': 'Bedrock oyuncuları',
+      'diag.joinGeyser.info': 'Telefon ve tabletler Oyna > Sunucular > Sunucu Ekle ile girer: adres {ip}, bağlantı noktası {port}. Java sunucusu LAN Oyunları altında görünmez.',
+      'diag.lanVisibility': 'LAN görünürlüğü',
+      'diag.lanVisibility.warn': 'server.properties içinde enable-lan-visibility=false: sunucu LAN Oyunları altında görünmez, oyuncular adresle eklemeli.',
+      'diag.allowlist': 'İzin listesi',
+      'diag.allowlist.info': 'İzin listesi açık: yalnızca listedeki oyuncular girebilir.',
+      'diag.full': 'Sunucu dolu',
+      'diag.full.warn': 'Sunucu dolu ({n}/{max}): yeni oyuncular giremez.',
+      'diag.disk': 'Boş disk alanı',
+      'diag.disk.ok': '{drive} sürücüsünde {free} boş.',
+      'diag.disk.warn': '{drive} sürücüsünde yalnızca {free} boş: yedekler yakında sığmayabilir. Yer açın.',
+      'diag.disk.fail': '{drive} sürücüsünde yalnızca {free} boş: bir sonraki yedek sığmayabilir ve dünya zarar görebilir. Hemen yer açın.',
+      'diag.disk.unknown': 'Boş alan okunamadı.',
+      'diag.fix.versionCard': 'Sürüm kartına git',
+      'diag.fix.geyserCard': 'Geyser kartına git',
+      'banner.diskWarn': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: yedekler yakında sığmayabilir.',
+      'banner.diskFail': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: bir sonraki yedek sığmayabilir. Hemen yer açın.',
+      'backup.diskFree': '{drive} sürücüsünde {free} boş'
     },
     en: {
       'page.title': 'Server Panel',
@@ -1550,7 +1640,97 @@
       'banner.javaFirewall': 'There is no firewall allow rule for the Java server: players on the local network cannot connect. Windows asks for permission once to add the rules.',
       'banner.javaFirewallRemote': 'There is no firewall allow rule for the Java server: players on the local network cannot connect. The rules can be added from the panel on the computer.',
       'banner.javaFirewallButton': 'Add the rules',
-      'banner.javaFirewallWaiting': 'Waiting for Windows permission…'
+      'banner.javaFirewallWaiting': 'Waiting for Windows permission…',
+      'diag.open': 'Can\'t join? Run a check',
+      'diag.title': 'Connection check',
+      'diag.again': 'Check again',
+      'diag.checking': 'Checking…',
+      'diag.checkedAt': 'as of {time}',
+      'diag.error': 'The check could not run; try again in a moment.',
+      'diag.unknownProgram': 'an unknown program',
+      'diag.overall.ok': 'Nothing on this computer that stops players from joining was found. If the problem continues, see the notes below.',
+      'diag.overall.warn': 'There are warnings that may affect joining.',
+      'diag.overall.fail': 'Problems that stop players from joining were found.',
+      'diag.status.ok': 'OK',
+      'diag.status.warn': 'Warning',
+      'diag.status.fail': 'Problem',
+      'diag.status.info': 'Info',
+      'diag.status.skip': 'Skipped',
+      'diag.status.unknown': 'Unknown',
+      'diag.noteNetwork': 'The phone and the computer must be on the same network. Guest Wi-Fi networks and the "client isolation" (AP isolation) setting of some routers stop devices from seeing each other; the panel cannot see this.',
+      'diag.noteIos': 'On iPhone and iPad, Settings > Minecraft > Local Network must be on.',
+      'diag.noteSecurity': 'The firewall of another security program can also block connections; the panel checks only Windows Firewall.',
+      'diag.noteReadOnly': 'This check only reads; it changes no setting.',
+      'diag.server': 'Server',
+      'diag.server.ok': 'The server is running.',
+      'diag.server.info': 'The server is starting or stopping; check again in a few seconds.',
+      'diag.server.fail': 'A server the panel does not manage is running; stop it first (see the warning at the top).',
+      'diag.server.skip': 'The server is off: start it so players can join. The other checks were still done.',
+      'diag.ports': 'Port',
+      'diag.ports.ok': 'The server is listening on port {port}.',
+      'diag.ports.fail': 'Another program is using {protocol} port {port}: {program}. The server cannot open it; close that program (for example Minecraft open on this computer, or another server).',
+      'diag.ports.skip': 'The port is checked while the server runs; no other program holds it now.',
+      'diag.ports.unknown': 'The ports could not be read.',
+      'diag.portsClosed': 'Listening port',
+      'diag.portsClosed.fail': 'The server is running but not listening on {protocol} port {port}. Restart the server; if the problem continues, check the server log.',
+      'diag.portsClosed.warn': 'The server is not listening on the IPv6 port ({protocol} {port}); joining over IPv4 is not affected.',
+      'diag.customPort': 'Changed port',
+      'diag.customPort.warn': 'The server uses port {port}; the firewall rules were added only for {default}. If players cannot join, set it back to {default}.',
+      'diag.firewallRules': 'Firewall rules',
+      'diag.firewallRules.ok': 'The server\'s allow rules are in place.',
+      'diag.firewallRules.warn': 'The allow rules the panel adds are missing or changed. Unless you added rules by hand, players on the local network may not be able to join.',
+      'diag.firewallRules.unknown': 'The firewall rules could not be read.',
+      'diag.firewallBlock': 'Block rules',
+      'diag.firewallBlock.ok': 'No rule blocks the server on private networks.',
+      'diag.firewallBlock.fail': 'There are {n} firewall rules that block the server on private networks (usually made when Cancel was chosen in the Windows "allow access" prompt). Find and turn them off in Windows Defender Firewall > Advanced settings > Inbound Rules; the panel does not delete them.',
+      'diag.firewallBlock.unknown': 'The block rules could not be read.',
+      'diag.firewallProfile': 'Private network firewall',
+      'diag.firewallProfile.ok': 'Allow rules apply on private networks.',
+      'diag.firewallProfile.fail': '"Block all incoming connections" is on for private networks: allow rules do not apply. Turn it off in Windows Security > Firewall & network protection > Private network.',
+      'diag.firewallProfile.unknown': 'The firewall setting could not be read.',
+      'diag.networkProfile': 'Network type',
+      'diag.networkProfile.ok': 'The computer is on a private network.',
+      'diag.networkProfile.fail': 'The network is set to "Public" ({names}): the firewall blocks connections to the server. If it is your home network, set it to "Private" (Settings > Network & internet > the network\'s properties).',
+      'diag.networkProfile.warn': 'The computer is on a domain (work) network ({names}): the network administrator sets the rules.',
+      'diag.networkProfile.skip': 'There is no network connection with a default gateway.',
+      'diag.networkProfile.unknown': 'The network type could not be read.',
+      'diag.addresses': 'Address',
+      'diag.addresses.ok': 'This computer\'s local network address: {ip}',
+      'diag.addresses.info': 'The computer has more than one address ({ips}); use the one on the network the phone is on.',
+      'diag.addresses.warn': 'A connection got an address starting with 169.254 ({ips}): it cannot get an address from the router.',
+      'diag.addresses.fail': 'The computer is not connected to a local network.',
+      'diag.javaVersion': 'Minecraft version',
+      'diag.javaVersion.info': 'The Java server runs Minecraft {version}: Java players must choose the same version.',
+      'diag.geyserVersion': 'Geyser',
+      'diag.geyserVersion.ok': 'Geyser is up to date.',
+      'diag.geyserVersion.warn': 'A newer Geyser is available: Bedrock players on a newer game version may not be able to join. Update it from the Geyser card.',
+      'diag.geyserVersion.unknown': 'The Geyser version has not been checked yet.',
+      'diag.version': 'Server version',
+      'diag.version.ok': 'The server version ({installed}) is up to date.',
+      'diag.version.fail': 'The server is on {installed} and the newest version is {latest}: updated games cannot join an older server. Update it from the Version card.',
+      'diag.version.unknown': 'The newest version was not checked in the last day; check it from the Version card.',
+      'diag.joinBedrock': 'How to join',
+      'diag.joinBedrock.info': 'With the phone on the same network, "{name}" appears under Minecraft > Play > Friends > LAN Games. If it does not, use Servers > Add Server: address {ip}, port {port}.',
+      'diag.joinJava': 'Java players',
+      'diag.joinJava.info': 'Minecraft Java Edition > Multiplayer > Add Server: address {ip}:{port}.',
+      'diag.joinGeyser': 'Bedrock players',
+      'diag.joinGeyser.info': 'Phones and tablets join with Play > Servers > Add Server: address {ip}, port {port}. The Java server does not appear under LAN Games.',
+      'diag.lanVisibility': 'LAN visibility',
+      'diag.lanVisibility.warn': 'enable-lan-visibility=false in server.properties: the server does not appear under LAN Games, players must add it by address.',
+      'diag.allowlist': 'Allowlist',
+      'diag.allowlist.info': 'The allowlist is on: only players on the list can join.',
+      'diag.full': 'Server full',
+      'diag.full.warn': 'The server is full ({n}/{max}): new players cannot join.',
+      'diag.disk': 'Free disk space',
+      'diag.disk.ok': '{free} free on drive {drive}.',
+      'diag.disk.warn': 'Only {free} free on drive {drive}: backups may soon not fit. Free up some space.',
+      'diag.disk.fail': 'Only {free} free on drive {drive}: the next backup may not fit and the world may be damaged. Free up space now.',
+      'diag.disk.unknown': 'The free space could not be read.',
+      'diag.fix.versionCard': 'Go to the Version card',
+      'diag.fix.geyserCard': 'Go to the Geyser card',
+      'banner.diskWarn': 'Only {free} of free space is left on drive {drive}: backups may soon not fit.',
+      'banner.diskFail': 'Only {free} of free space is left on drive {drive}: the next backup may not fit. Free up space now.',
+      'backup.diskFree': '{free} free on drive {drive}'
     }
   };
 
@@ -1585,6 +1765,9 @@
     backups: null,   // /api/backups
     disconnected: 0,         // consecutive unanswered status requests
     oldSession: 0,
+    diag: null,           // /api/diagnostics (connection check; loaded when its card is opened)
+    diagLoading: false,
+    diagError: false,
     busy: new Set(),
     log: { file: '', position: -1, empty: false },
     commands: [],
@@ -2012,6 +2195,8 @@
     $('overlay').classList.toggle('hidden', state.disconnected < 2);
     updateButtons();
     renderBanner();
+    renderDiskNote();
+    renderDiagnostics();
     renderOnline();
     renderHistory();
     mapPlayers();
@@ -2221,6 +2406,10 @@
       if (d.status === 'orphaned') {
         type = 'error';
         text = t(state.local === false ? 'banner.orphanedRemote' : 'banner.orphanedLocal');
+      } else if (d.disk && d.disk.level === 'fail') {
+        // Low disk space (GET /api/status disk; thresholds in Diagnostics.cs DiskSpace): the next backup may not fit.
+        type = 'error';
+        text = t('banner.diskFail', { free: sizeText(d.disk.free), drive: d.disk.drive || '' });
       } else if (autoUpdating(d)) {
         text = t('banner.autoUpdate');
       } else if (d.updateRunning) {
@@ -2237,6 +2426,8 @@
       } else if (state.oldSession >= 2) {
         text = t('banner.oldSession');
         button = el('button', { class: 'button secondary small', onclick: fixPower }, t('banner.fixPower'));
+      } else if (d.disk && d.disk.level === 'warn') {
+        text = t('banner.diskWarn', { free: sizeText(d.disk.free), drive: d.disk.drive || '' });
       }
     }
     if (!text) {
@@ -2270,6 +2461,82 @@
     e.currentTarget.disabled = true;
     await action('/api/stop', {});
     state.oldSession = 0;
+  }
+
+  // Free space on the server's drive under the backup list (from GET /api/status).
+  function renderDiskNote() {
+    const p = $('backupDisk');
+    const k = connected() && state.status ? state.status.disk : null;
+    p.className = 'note' + (k && k.level === 'fail' ? ' error-text' : k && k.level === 'warn' ? ' warning-text' : '');
+    p.classList.toggle('hidden', !k || k.free == null);
+    p.textContent = k && k.free != null ? t('backup.diskFree', { free: sizeText(k.free), drive: k.drive || '' }) : '';
+  }
+
+  // ------------------------------------------------------------ Connection check ("Can't join?")
+
+  // A read-only check of what can stop players from joining (GET /api/diagnostics; the items and their order come from the
+  // panel, Diagnostics.cs). The computer runs it afresh; a phone gets the panel's latest result (kept for 20 seconds).
+  // Texts: diag.<id> (title) and diag.<id>.<status>.
+  const DIAG_LABEL = { ok: 'on', warn: 'warning', fail: 'fail', info: 'new' };
+
+  async function runDiagnostics() {
+    $('cardDiagnostics').classList.remove('hidden');
+    if (state.diagLoading) return;
+    state.diagLoading = true;
+    state.diagError = false;
+    renderDiagnostics();
+    try {
+      const y = await apiGet('/api/diagnostics' + (state.local ? '?refresh=1' : ''));
+      if (y && y.done) state.diag = y;
+      else state.diagError = true;
+    } catch (e) {
+      state.diagError = true;
+    } finally {
+      state.diagLoading = false;
+      renderDiagnostics();
+    }
+  }
+
+  function diagParams(x) {
+    const p = Object.assign({}, x.params || {});
+    if (x.id === 'disk') p.free = sizeText(p.free);
+    if (x.id === 'ports' && x.status === 'fail' && !p.program) p.program = t('diag.unknownProgram');
+    if (x.id === 'networkProfile' && !p.names) p.names = '—';
+    return p;
+  }
+
+  function showCard(card) {
+    if (card && !card.classList.contains('hidden')) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderDiagnostics() {
+    if ($('cardDiagnostics').classList.contains('hidden')) return;
+    const y = state.diag;
+    const ul = $('diagList');
+    const signature = JSON.stringify([y, state.diagLoading, state.diagError]);
+    if (ul.dataset.signature === signature) return;
+    ul.dataset.signature = signature;
+    const again = $('btnDiagnosticsAgain');
+    again.disabled = state.diagLoading;
+    again.textContent = state.diagLoading ? t('diag.checking') : t('diag.again');
+    const time = y && y.checkedAt ? new Date(y.checkedAt) : null;
+    $('diagTime').textContent = time && !isNaN(time) ? t('diag.checkedAt', { time: timeFormat.format(time) }) : '';
+    const summary = $('diagSummary');
+    const fail = !state.diagLoading && (state.diagError || (y && y.overall === 'fail'));
+    summary.className = 'note top-note' + (fail ? ' error-text' : '');
+    summary.textContent = state.diagLoading ? t('diag.checking') : state.diagError ? t('diag.error')
+      : y ? t('diag.overall.' + (y.overall === 'fail' || y.overall === 'warn' ? y.overall : 'ok')) : '';
+    ul.textContent = '';
+    for (const x of array(y && y.items)) {
+      const key = 'diag.' + x.id;
+      const fix = x.fix === 'versionCard' ? $('cardVersion') : x.fix === 'geyserCard' ? $('cardGeyser') : null;
+      ul.append(el('li', null,
+        el('span', { class: 'label' + (DIAG_LABEL[x.status] ? ' ' + DIAG_LABEL[x.status] : '') }, t('diag.status.' + x.status)),
+        el('div', { class: 'body' },
+          el('div', { class: 'name' }, t(key)),
+          el('div', { class: 'alt' }, t(key + '.' + x.status, diagParams(x))),
+          fix ? el('button', { type: 'button', class: 'link', onclick: () => showCard(fix) }, t('diag.fix.' + x.fix)) : null)));
+    }
   }
 
   // ------------------------------------------------------------ Server type (Bedrock / Java)
@@ -4663,6 +4930,13 @@
       logTask.now();
     }
   });
+
+  $('btnDiagnostics').addEventListener('click', () => {
+    runDiagnostics();
+    $('cardDiagnostics').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('btnDiagnosticsAgain').addEventListener('click', runDiagnostics);
+  $('btnDiagnosticsClose').addEventListener('click', () => $('cardDiagnostics').classList.add('hidden'));
 
   $('btnCopy').addEventListener('click', () => {
     const ip = state.status && addressOrder(array(state.status.ip))[0];

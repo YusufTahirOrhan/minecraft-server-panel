@@ -111,7 +111,7 @@ foreach (`$lang in 'tr', 'en') {
     'cs' {
       $r = Invoke-Ps 'cs' 'cs\run-cs.ps1'
       $t = Get-Totals $r.Lines '^RESULT good=(\d+) bad=(\d+)'
-      $ok = $r.Code -eq 0 -and $t.Count -eq 6 -and $t.Failed -eq 0   # Probe, ProbeFeatures, ProbeMinimap, ProbeWorld3D, ProbeBackupFolders, ProbeCloud
+      $ok = $r.Code -eq 0 -and $t.Count -eq 7 -and $t.Failed -eq 0   # Probe, ProbeFeatures, ProbeMinimap, ProbeWorld3D, ProbeBackupFolders, ProbeCloud, ProbeDiagnostics
       $each = (@($r.Lines | Where-Object { $_ -match '^RESULT good=' }) -join ' / ')
       Add-Result 'cs' $ok ('{0} passed, {1} failed ({2})' -f $t.Passed, $t.Failed, $each) $r
     }

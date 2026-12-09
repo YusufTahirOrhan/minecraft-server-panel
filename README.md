@@ -18,6 +18,8 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 - **Two languages.** Setup and the panel are available in English and Turkish; you pick the language during setup and can change it later in the panel.
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
   - status, the address phones use to connect, CPU and memory usage
+  - **connection check** ("Can't join?"): a read-only check of what can stop players from joining, and a warning
+    when the disk is nearly full
   - connected players and players who joined before, player positions
   - **world map** (optional, off by default): a top-down view of the world with the players online that turns
     **3D** when you zoom in (textured only with your own copy of the game's resource pack)
@@ -126,6 +128,19 @@ The phone and the computer must be on the **same home network**.
    - Port: `19132`
 
 The IP address can change when the router restarts; the panel always shows the current address.
+
+If a phone cannot join, press **Can't join? Run a check** in the panel's Status card. The check only reads and
+changes nothing; it looks at:
+
+- whether the server is running and listening on its port, and whether another program (for example Minecraft
+  open on the same computer) holds that port;
+- the firewall: the panel's allow rules, block rules made for the server (usually when Cancel was chosen in the
+  Windows "allow access" prompt), and "Block all incoming connections" on private networks;
+- whether the network is set to Public, the computer's local addresses, the server version against the newest
+  one, LAN visibility, the allowlist, a full server, and the free disk space.
+
+Every item says what to do. Things on the phone or the router (a guest network, client isolation, the Local
+Network permission on iPhone and iPad) cannot be seen from the computer; the card lists them as notes.
 
 ### Opening the panel from a phone (optional)
 
@@ -331,6 +346,9 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
   backup (while the server is stopped). The current state of the world is backed up separately first; the
   restored world is selected for the next start. Server settings and the allowlist are not
   restored from backups.
+- The Backups card shows the free space on the install drive. When it gets low compared with the size of
+  the newest backup (less than about three backups plus 1 GB, and at least 5 GB), the panel shows a warning;
+  when the next backup may not fit (at least 1 GB), the warning turns red. Free up space on that drive.
 
 ### Backup folders (optional)
 
@@ -521,6 +539,8 @@ Remove-NetFirewallRule -Group 'Minecraft Server Panel'
 ## Troubleshooting
 
 **The server does not appear on the phone, or the phone cannot connect**
+
+Start with **Can't join? Run a check** in the panel's Status card; it finds most of the causes below.
 
 - The computer's network profile may be **Public**. Change it to **Private** under *Settings > Network &
   internet > Wi-Fi (or Ethernet) > your network > Network profile type*. Setup offers to do this for you; if

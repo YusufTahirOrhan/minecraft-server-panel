@@ -214,6 +214,8 @@ button, input, select { font: inherit; color: inherit; }
 /* Phone access (visible only on the server computer) is full width at the bottom; hidden on a phone, so it
    does not affect the layout of the other cards. */
 #cardPhone { grid-column: span 12; }
+/* Connection check ("Can't join?"): opened from the Status card, below the Players card. */
+#cardDiagnostics { grid-column: span 12; scroll-margin-top: 78px; }
 
 @media (max-width: 1100px) {
   #cardStatus, #cardPlayers, #cardWorld, #cardVersion, #cardCommands, #cardSettings,
@@ -340,6 +342,10 @@ body.java .grid > #cardAllowlist { grid-column: span 12; }
 .list.compact > li { padding: 7px 0; gap: 10px; }
 /* Seen versions: on a narrow screen (phone) the date wraps to the next line and the page does not scroll sideways. */
 #sHistory > li { flex-wrap: wrap; row-gap: 4px; }
+.diag-list > li { align-items: flex-start; }
+.diag-list > li > .label { flex: none; min-width: 76px; text-align: center; }
+.diag-list .link { margin-top: 4px; }
+.diag-open { margin-top: 12px; }
 .list > li.empty { color: var(--muted); justify-content: center; padding: 14px 0; text-align: center; }
 
 .body { flex: 1; min-width: 0; }
@@ -389,6 +395,7 @@ body.java .grid > #cardAllowlist { grid-column: span 12; }
 .label.on { background: var(--accent-light); border-color: transparent; color: var(--accent); }
 .label.warning { background: var(--warning-light); border-color: transparent; color: var(--warning); }
 .label.new { background: var(--info-light); border-color: transparent; color: var(--info); }
+.label.fail { background: var(--danger-light); border-color: transparent; color: var(--danger); }
 .label.size0 { background: var(--accent-light); border-color: transparent; color: var(--accent); }
 .label.size1 { background: var(--danger-light); border-color: transparent; color: var(--danger); }
 .label.size2 { background: #efe7fb; border-color: transparent; color: #6a3fb5; }
