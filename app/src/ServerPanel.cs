@@ -8525,7 +8525,7 @@ namespace ServerPanel
         static readonly string[] ReleaseTopFiles = { "Setup.cmd", "setup.ps1", "Uninstall.cmd", "README.md", "README.tr.md", "PRIVACY.md", "LICENSE", "LICENSE.md", "LICENSE.txt" };
         // setup.ps1 $RequiredFiles (tests\release\test-release.ps1 keeps the two lists equal).
         internal static readonly string[] ReleaseRequiredFiles = {
-            "common.ps1", "server-host.ps1", "start.ps1", "stop.ps1", "update.ps1", "auto-update.ps1", "restore.ps1", "internet.ps1", "migrate.ps1", "uninstall.ps1", "java.ps1", "java-update.ps1", "live-backup.ps1", "app-update.ps1",
+            "common.ps1", "server-host.ps1", "start.ps1", "stop.ps1", "update.ps1", "auto-update.ps1", "restore.ps1", "internet.ps1", "migrate.ps1", "uninstall.ps1", "java.ps1", "java-update.ps1", "app-update.ps1", "live-backup.ps1",
             @"panel\index.html", @"panel\panel.js", @"panel\panel.css", @"panel\world3d.js", @"panel\world3d-mesh.js", @"panel\world3d-worker.js", @"panel\manifest.webmanifest",
             @"src\Minimap.cs", @"src\World3D.cs", @"src\BackupFolders.cs", @"src\Cloud.cs", @"src\CloudGoogle.cs", @"src\CloudMicrosoft.cs", @"src\Diagnostics.cs", @"src\MutexNames.cs", @"src\Stats.cs", @"src\ServerPanel.cs", @"src\build.ps1", "VERSION" };
         static readonly string AppUpdateWorkDir = Path.Combine(AppDir, "app-update");
