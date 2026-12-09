@@ -73,7 +73,7 @@ $commitTime = [DateTimeOffset]::FromUnixTimeSeconds([long](@(Invoke-Git @('log',
 Write-Host ('Commit: ' + $commit + ' (' + $commitTime.ToString('yyyy-MM-dd HH:mm:ss') + ' UTC)')
 
 $files = Get-ReleaseFileList
-foreach ($must in @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'app\VERSION', 'app\src\ServerPanel.cs', 'app\src\Minimap.cs', 'app\src\World3D.cs', 'app\src\BackupFolders.cs', 'app\src\Cloud.cs', 'app\src\CloudGoogle.cs', 'app\src\CloudMicrosoft.cs', 'app\src\MutexNames.cs', 'app\src\build.ps1', 'app\panel\world3d.js', 'app\panel\world3d-mesh.js', 'app\panel\world3d-worker.js')) {
+foreach ($must in @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'app\VERSION', 'app\src\ServerPanel.cs', 'app\src\Minimap.cs', 'app\src\World3D.cs', 'app\src\BackupFolders.cs', 'app\src\Cloud.cs', 'app\src\CloudGoogle.cs', 'app\src\CloudMicrosoft.cs', 'app\src\MutexNames.cs', 'app\src\Stats.cs', 'app\src\build.ps1', 'app\panel\world3d.js', 'app\panel\world3d-mesh.js', 'app\panel\world3d-worker.js')) {
   if ($files -cnotcontains $must) { Stop-Release ('required file is not tracked by git: ' + $must) }
 }
 # Everything setup.ps1 requires must be in the ZIP (its own list, read without running setup).

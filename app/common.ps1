@@ -18,6 +18,7 @@ $ServerExe   = Join-Path $BedrockDir 'bedrock_server.exe'
 $PropertiesFile     = Join-Path $BedrockDir 'server.properties'
 $PlayersFile = Join-Path $AppDir 'players.json'   # history of players who have connected before
 $PositionsFile  = Join-Path $AppDir 'positions.json'    # last positions of connected players (for the panel)
+$StatsDir       = Join-Path $AppDir 'stats'             # player statistics: sessions.jsonl, open-sessions.json (Use-Edition)
 $WorldSettingsFile = Join-Path $AppDir 'world-settings.json'   # per-world settings kept by the panel
 $ServerDir = $BedrockDir   # root of the server of the current edition (see Use-Edition)
 # Java Edition (Paper) layout: <root>\java (paper.jar, worlds, settings, backups); created only by the Java setup.
@@ -370,7 +371,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 22 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 23 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -400,6 +401,7 @@ function Get-ManagementSettings([switch]$Strict) {
     AutoUpdateEnabled    = $false                # before each start, install a newer stable server version first (auto-update.ps1; off if missing)
     AutoUpdateRestartEnabled = $false            # while AutoUpdateEnabled is on: restart a running, empty server to update it (off if missing)
     AutoUpdateRestartMinutes = 10                # minutes with nobody online before that restart: 5, 10 or 30 (10 if missing or invalid)
+    PlayerStatsEnabled   = $true                 # player statistics: the host logs each session (stats\sessions.jsonl; on if missing)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -429,6 +431,7 @@ function Use-Edition([string]$Name) {
     $script:PlayersFile = Join-Path $JavaStateDir 'players.json'
     $script:PositionsFile = Join-Path $JavaStateDir 'positions.json'
     $script:WorldSettingsFile = Join-Path $JavaStateDir 'world-settings.json'
+    $script:StatsDir = Join-Path $JavaStateDir 'stats'
   } else {
     $script:Edition = 'bedrock'
     $script:ServerDir = $BedrockDir
@@ -439,6 +442,7 @@ function Use-Edition([string]$Name) {
     $script:PlayersFile = Join-Path $AppDir 'players.json'
     $script:PositionsFile = Join-Path $AppDir 'positions.json'
     $script:WorldSettingsFile = Join-Path $AppDir 'world-settings.json'
+    $script:StatsDir = Join-Path $AppDir 'stats'
   }
 }
 
@@ -565,6 +569,8 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
       $d = [double]$p.Value
       if ($d -ge 1 -and $d -le 60 -and $d -eq [math]::Floor($d) -and $AutoUpdateRestartOptions -contains [int]$d) { $a.AutoUpdateRestartMinutes = [int]$d }
     }
+    $p = $o['PlayerStatsEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.PlayerStatsEnabled = [bool]$p.Value }
   } catch { }
   return $a
 }

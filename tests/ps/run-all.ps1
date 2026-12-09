@@ -19,7 +19,7 @@ $totalElapsed = 0; $totalRemaining = 0
 foreach ($x in @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'app') -Filter '*.ps1' -File | ForEach-Object { $_.Name })) {
   if ($liveScripts -notcontains $x) { $totalRemaining++; Write-Host ('FAIL  app\' + $x + ' is missing from the parse list in run-all.ps1') -ForegroundColor Red }
 }
-foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.ps1', 'test-host.ps1', 'test-host-notloaded.ps1', 'test-fake-playitd.ps1', 'test-power.ps1', 'test-session-job.ps1', 'test-maintenance.ps1', 'test-language.ps1', 'test-schedule.ps1', 'test-uninstall.ps1', 'test-second-backup.ps1', 'test-app-update.ps1', 'test-minimap-host.ps1', 'test-java-pure.ps1', 'test-host-java.ps1', 'test-java-update.ps1', 'test-mutex-names.ps1', 'test-auto-update.ps1', 'test-idle-restart.ps1') {
+foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.ps1', 'test-host.ps1', 'test-host-notloaded.ps1', 'test-fake-playitd.ps1', 'test-power.ps1', 'test-session-job.ps1', 'test-maintenance.ps1', 'test-language.ps1', 'test-schedule.ps1', 'test-uninstall.ps1', 'test-second-backup.ps1', 'test-app-update.ps1', 'test-minimap-host.ps1', 'test-java-pure.ps1', 'test-host-java.ps1', 'test-java-update.ps1', 'test-mutex-names.ps1', 'test-auto-update.ps1', 'test-idle-restart.ps1', 'test-stats.ps1') {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   # A child's stderr line must not abort the whole run ($ErrorActionPreference = 'Stop' turns it into an error).
   $ErrorActionPreference = 'Continue'

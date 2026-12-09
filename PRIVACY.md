@@ -26,6 +26,13 @@ Only if you sign in under **Backups** → **Cloud accounts**:
 
 Google's and Microsoft's own privacy policies apply to the data stored in your accounts.
 
+## Player statistics
+
+On by default; it can be turned off under **Management** on the server computer. The server manager records when
+each player joins and leaves (world, name, Xbox user ID or Java UUID, start and end time) in pp\stats (pp\java\stats
+for the Java server). The records stay on your computer: they are not uploaded, not put into backups, and phones
+signed in to the panel see only totals per player, without IDs. **Reset statistics** in the panel deletes them.
+
 ## Other network use
 
 - **Update notice** (can be turned off): at most once a day the panel asks GitHub for the latest release of this
@@ -54,6 +61,12 @@ klasöründe tutulur; panelde gösterilmez, telefonlara gönderilmez. **Oturumu 
 Google'da erişimi kaldırır; Microsoft'ta izni https://account.live.com/consent/Manage (kişisel hesap) ya da
 https://myapps.microsoft.com (iş ya da okul hesabı) adresinden kaldırın. Kaldırma da oturumları kapatır. Yüklenmiş
 yedekler siz silene kadar hesabınızda kalır.
+
+**Oyuncu istatistikleri** (varsayılan açık; sunucu bilgisayarında **Yönetim** altından kapatılabilir): yönetim süreci her
+oyuncunun giriş ve çıkışını (dünya, ad, Xbox kullanıcı kimliği ya da Java UUID, başlangıç ve bitiş zamanı) pp\stats
+klasörüne (Java sunucusunda pp\java\stats) kaydeder. Kayıtlar bilgisayarınızda kalır: hiçbir yere yüklenmez, yedeklere
+girmez; panele giriş yapmış telefonlar yalnızca oyuncu başına toplamları kimlikler olmadan görür. Paneldeki
+**İstatistikleri sıfırla** bunları siler.
 
 **Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
 göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve

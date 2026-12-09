@@ -19,6 +19,7 @@ managed from a panel available in English and Turkish (the Turkish interface cal
 - **Panel** (on this computer; optionally also from phones on the same Wi-Fi, with a PIN):
   - status, the address phones use to connect, CPU and memory usage
   - connected players and players who joined before, player positions
+  - **player statistics** (on by default): hours played per day or week and by hour of the day, per player and world
   - **world map** (optional, off by default): a top-down view of the world with the players online that turns
     **3D** when you zoom in (textured only with your own copy of the game's resource pack)
   - quick commands (time, weather, difficulty, heal everyone) and game rules
@@ -385,6 +386,22 @@ newest backup is also uploaded to that account in the background.
 - iCloud Drive has no sign-in here: install iCloud for Windows and tick its folder under **Backup folders**.
 - If a provider shows **not configured in this build**, that build was made without its app registration
   (maintainers: see [docs/cloud-setup.md](docs/cloud-setup.md)). Backup folders work either way.
+
+## Player statistics
+
+The **Player statistics** card shows who played when and for how long: hours per day (per week over 90 days) stacked
+by player, the hours of the day when people play, and for each player the time and sessions in the chosen period, the
+longest session, first and last seen and the total of all time. Pick the world, the period (7, 30 or 90 days) and a
+player at the top; clicking a player in the list does the same.
+
+- Statistics are on by default; turn them off under **Management** → *Collect player statistics* (server computer
+  only). The server manager writes one line per session (world, name, Xbox user ID or Java UUID, start and end) to
+  pp\stats\sessions.jsonl (pp\java\stats for the Java server). The records are kept until you delete them with
+  **Reset statistics** (server computer only); the Players card's totals and the worlds are not touched.
+- Daily records start when this version is installed; earlier play time is only in the all-time total. If the computer
+  loses power while players are online, their sessions are closed at their last minute the next time the server
+  starts.
+- Phones signed in to the panel see the card too. Player IDs never leave the computer.
 
 ## World map (optional)
 

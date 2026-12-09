@@ -19,6 +19,7 @@ bir panelden yönetilir.
 - **Panel** (bu bilgisayardan; istenirse aynı Wi-Fi'daki telefonlardan da, PIN ile):
   - durum, telefonlar için bağlanma adresi, işlemci ve bellek kullanımı
   - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
+  - **oyuncu istatistikleri** (varsayılan açık): oyuncu ve dünya başına günlük ya da haftalık oynama süresi, günün saatlerine göre dağılım
   - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular;
     yakınlaşınca **3B** olur (dokular yalnızca oyunun kaynak paketinin kendi kopyanızdan)
   - hızlı komutlar (zaman, hava, zorluk, herkesi iyileştir) ve oyun kuralları
@@ -374,6 +375,22 @@ kapandığında en yeni yedek arka planda o hesaba da yüklenir.
   altında işaretleyin.
 - Bir hizmet **bu sürümde ayarlanmamış** görünüyorsa o sürüm uygulama kaydı olmadan hazırlanmıştır (yayımlayanlar
   için: [docs/cloud-setup.tr.md](docs/cloud-setup.tr.md)). Yedek klasörleri her durumda çalışır.
+
+## Oyuncu istatistikleri
+
+**Oyuncu istatistikleri** kartı kimin ne zaman, ne kadar oynadığını gösterir: oyunculara göre bölünmüş günlük (90 günde
+haftalık) oynama süresi, günün hangi saatlerinde oynandığı ve her oyuncu için seçilen süredeki süre ve oturum sayısı, en
+uzun oturum, ilk ve son görülme ile tüm zamanların toplamı. Üstten dünyayı, süreyi (7, 30 ya da 90 gün) ve oyuncuyu
+seçin; listede bir oyuncuya tıklamak da onu seçer.
+
+- İstatistikler varsayılan olarak açıktır; **Yönetim** → *Oyuncu istatistiklerini topla* ile kapatılabilir (yalnızca
+  sunucu bilgisayarından). Yönetim süreci her oturum için bir satır (dünya, ad, Xbox kullanıcı kimliği ya da Java UUID,
+  başlangıç ve bitiş) pp\stats\sessions.jsonl dosyasına yazar (Java sunucusunda pp\java\stats). Kayıtlar siz
+  **İstatistikleri sıfırla** ile silene kadar kalır (yalnızca sunucu bilgisayarından); Oyuncular kartındaki toplamlar ve
+  dünyalar etkilenmez.
+- Günlük kayıtlar bu sürüm kurulduğunda başlar; daha önceki oynama süreleri yalnızca tüm zamanların toplamında görünür.
+  Oyuncular bağlıyken elektrik kesilirse oturumları, sunucu bir sonraki açılışta son dakikalarında kapatılır.
+- Panele giriş yapmış telefonlar da kartı görür. Oyuncu kimlikleri bilgisayardan çıkmaz.
 
 ## Dünya haritası (isteğe bağlı)
 

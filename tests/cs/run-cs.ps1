@@ -35,7 +35,7 @@ foreach ($d in (Join-Path $w 'k2'), (Join-Path $w 'k2-work')) { if (Test-Path -L
 [void](New-Item -ItemType Directory -Path $k2)
 Copy-Item -LiteralPath (Join-Path $b 'app\ServerPanel.exe') -Destination $k2
 Copy-Item -LiteralPath (Join-Path $b 'app\panel') -Destination $k2 -Recurse   # the page (index.html: map card)
-& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'LevelDbFixture.cs')
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeFeatures.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $t 'ProbeFeatures.cs') (Join-Path $t 'ProbeAppUpdate.cs') (Join-Path $t 'ProbeStatsApi.cs') (Join-Path $t 'ProbeMinimapApi.cs') (Join-Path $t 'ProbeWorld3DApi.cs') (Join-Path $t 'ProbeJava.cs') (Join-Path $t 'ProbeCloudFake.cs') (Join-Path $t 'LevelDbFixture.cs')
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
@@ -55,6 +55,12 @@ if ($LASTEXITCODE -ne 0) { throw 'backup folders probe compile failed' }
 & (Join-Path $w 'ProbeBackupFolders.exe')
 $fifth = $LASTEXITCODE
 
+# Player statistics (app\src\Stats.cs): synthetic sessions and a fixed clock only.
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeStats.exe')) /r:System.Web.Extensions.dll (Join-Path $src 'src\Stats.cs') (Join-Path $t 'ProbeStats.cs')
+if ($LASTEXITCODE -ne 0) { throw 'stats probe compile failed' }
+& (Join-Path $w 'ProbeStats.exe')
+$seventh = $LASTEXITCODE
+
 # Cloud upload worker (app\src\Cloud.cs and the provider files): fake providers on loopback only; never a real Google or Microsoft
 # address. Writes only below cloud-work.
 $cloudSources = @(@(Get-ChildItem -LiteralPath (Join-Path $src 'src') -File -Filter 'Cloud*.cs' | Sort-Object Name | ForEach-Object { $_.FullName }) + (Join-Path $src 'src\MutexNames.cs'))
@@ -63,10 +69,11 @@ $cloudProbes = @(Get-ChildItem -LiteralPath $t -File -Filter 'ProbeCloud*.cs' | 
 if ($LASTEXITCODE -ne 0) { throw 'cloud probe compile failed' }
 & (Join-Path $w 'ProbeCloud.exe') (Join-Path $w 'cloud-work')
 $sixth = $LASTEXITCODE
-Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth + ', ProbeCloud exit ' + $sixth)
+Write-Host ('PROBES: Probe exit ' + $first + ', ProbeFeatures exit ' + $second + ', ProbeMinimap exit ' + $third + ', ProbeWorld3D exit ' + $fourth + ', ProbeBackupFolders exit ' + $fifth + ', ProbeCloud exit ' + $sixth + ', ProbeStats exit ' + $seventh)
 if ($first -ne 0) { exit $first }
 if ($second -ne 0) { exit $second }
 if ($third -ne 0) { exit $third }
 if ($fourth -ne 0) { exit $fourth }
 if ($fifth -ne 0) { exit $fifth }
-exit $sixth
+if ($sixth -ne 0) { exit $sixth }
+exit $seventh

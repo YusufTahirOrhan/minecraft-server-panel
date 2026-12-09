@@ -136,6 +136,45 @@
       'banner.fixPower': 'Güç ayarlarını düzelt',
 
       'player.title': 'Oyuncular',
+    'stats.title': 'Oyuncu istatistikleri',
+    'stats.world': 'Dünya',
+    'stats.range': 'Süre',
+    'stats.days7': '7 gün',
+    'stats.days30': '30 gün',
+    'stats.days90': '90 gün',
+    'stats.player': 'Oyuncu',
+    'stats.everyone': 'Herkes',
+    'stats.empty': 'Henüz istatistik yok; oyuncular girip çıktıkça dolacak.',
+    'stats.off': 'İstatistik toplama kapalı; Yönetim kartından açabilirsiniz.',
+    'stats.perDay': 'Günlük oynama süresi',
+    'stats.perWeek': 'Haftalık oynama süresi',
+    'stats.chartLabel': 'Son {days} günde günlük oynama süresi; toplam {total}',
+    'stats.chartLabelWeeks': 'Son {days} günde haftalık oynama süresi; toplam {total}',
+    'stats.weekOf': '{date} haftası',
+    'stats.byHour': 'Günün saatlerine göre',
+    'stats.byHourLabel': 'En çok {from}–{to} arasında oynanmış',
+    'stats.noTime': 'Bu sürede kimse oynamadı.',
+    'stats.byPlayer': 'Oyunculara göre',
+    'stats.lastSeen': 'Son görülme',
+    'stats.online': 'Şu an bağlı',
+    'stats.inRange': 'Son {days} gün',
+    'stats.sessionCount': '{n} oturum',
+    'stats.longest': 'En uzun oturum',
+    'stats.average': 'ortalama {time}',
+    'stats.lifetime': 'Tüm zamanlar',
+    'stats.firstSeen': 'İlk görülme',
+    'stats.activeDays': 'Oynanan gün',
+    'stats.activeDaysValue': '{n} / {days}',
+    'stats.peak': 'Aynı anda en çok',
+    'stats.peakValue': '{n} oyuncu',
+    'stats.players': 'Oyuncu sayısı',
+    'stats.rowText': '{time} · {n} oturum',
+    'stats.lastSeenText': 'son görülme {when}',
+    'stats.since': 'Günlük kayıtlar {date} tarihinden beri tutuluyor; daha önceki süreler yalnızca "Tüm zamanlar" toplamında.',
+    'stats.reset': 'İstatistikleri sıfırla',
+    'stats.resetQuestion': 'İstatistikler sıfırlansın mı?',
+    'stats.resetText': 'Bu sunucu türünün tüm oturum kayıtları silinir; bu geri alınamaz. Oyuncular kartındaki toplam süreler ve dünyalar olduğu gibi kalır.',
+    'stats.resetYes': 'Sıfırla',
       'player.connected': 'Şu an bağlı',
       'player.offline': 'Bağlı olmayanlar',
       'player.heal': 'İyileştir ve doyur',
@@ -366,6 +405,8 @@
     'management.autoUpdateTurnOn': 'Aç',
     'management.autoUpdateRestart': 'Sunucu açıkken yeni sürüm çıkarsa, kimse bağlı değilken güncelleyip yeniden başlat',
     'management.autoUpdateRestartMinutes': 'Kimse bağlı değilken bekleme süresi',
+    'management.playerStats': 'Oyuncu istatistiklerini topla (kim, ne zaman, ne kadar oynadı)',
+    'management.playerStatsNote': 'Kayıtlar yalnızca bu bilgisayarda tutulur, hiçbir yere gönderilmez ve yedeklere girmez; telefondan da görülebilir.',
     'management.autoUpdateRestartNote': 'Sunucu açıkken iki saatte bir yeni sürüm denetlenir. Yeni bir kararlı sürüm varsa ve seçilen süre boyunca kimse bağlı değilse sunucu kapatılır (yedek alınır), güncellenir ve kendiliğinden yeniden açılır; bu sırada biri bağlanırsa iptal edilir. Planlı ya da otomatik kapanış yarım saat içindeyse yapılmaz; güncelleme bir sonraki açılışta olur. En fazla 6 saatte bir yapılır.',
     'management.min10': '10 dk',
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
@@ -906,6 +947,45 @@
       'banner.fixPower': 'Fix power settings',
 
       'player.title': 'Players',
+    'stats.title': 'Player statistics',
+    'stats.world': 'World',
+    'stats.range': 'Period',
+    'stats.days7': '7 days',
+    'stats.days30': '30 days',
+    'stats.days90': '90 days',
+    'stats.player': 'Player',
+    'stats.everyone': 'Everyone',
+    'stats.empty': 'No statistics yet; they fill in as players join and leave.',
+    'stats.off': 'Collecting statistics is off; you can turn it on in the Management card.',
+    'stats.perDay': 'Play time per day',
+    'stats.perWeek': 'Play time per week',
+    'stats.chartLabel': 'Play time per day over the last {days} days; {total} in total',
+    'stats.chartLabelWeeks': 'Play time per week over the last {days} days; {total} in total',
+    'stats.weekOf': 'Week of {date}',
+    'stats.byHour': 'By hour of the day',
+    'stats.byHourLabel': 'Most play time between {from} and {to}',
+    'stats.noTime': 'Nobody played in this period.',
+    'stats.byPlayer': 'By player',
+    'stats.lastSeen': 'Last seen',
+    'stats.online': 'Online now',
+    'stats.inRange': 'Last {days} days',
+    'stats.sessionCount': '{n} sessions',
+    'stats.longest': 'Longest session',
+    'stats.average': 'average {time}',
+    'stats.lifetime': 'All time',
+    'stats.firstSeen': 'First seen',
+    'stats.activeDays': 'Days played',
+    'stats.activeDaysValue': '{n} / {days}',
+    'stats.peak': 'Most at once',
+    'stats.peakValue': '{n} players',
+    'stats.players': 'Players',
+    'stats.rowText': '{time} · {n} sessions',
+    'stats.lastSeenText': 'last seen {when}',
+    'stats.since': 'Daily records start on {date}; earlier play time is only in the "All time" totals.',
+    'stats.reset': 'Reset statistics',
+    'stats.resetQuestion': 'Reset the statistics?',
+    'stats.resetText': 'All session records of this server type are deleted; this cannot be undone. The total times in the Players card and the worlds stay as they are.',
+    'stats.resetYes': 'Reset',
       'player.connected': 'Online now',
       'player.offline': 'Offline',
       'player.heal': 'Heal and feed',
@@ -1136,6 +1216,8 @@
     'management.autoUpdateTurnOn': 'Turn on',
     'management.autoUpdateRestart': 'If a new version comes out while the server is running, update and restart it while nobody is online',
     'management.autoUpdateRestartMinutes': 'Wait with nobody online',
+    'management.playerStats': 'Collect player statistics (who played, when and for how long)',
+    'management.playerStatsNote': 'The records are kept only on this computer, never sent anywhere and not put into backups; they can be viewed from phones too.',
     'management.autoUpdateRestartNote': 'While the server runs, it checks for a new version every two hours. If there is a newer stable version and nobody has been online for the chosen time, the server is stopped (a backup is made), updated and started again by itself; if someone joins meanwhile, it is cancelled. It is not done when a scheduled or automatic stop is due within half an hour; the update then happens at the next start. At most once every 6 hours.',
     'management.min10': '10 min',
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
@@ -2811,6 +2893,7 @@
       f.namedItem('autoUpdateEnabled').checked = a.autoUpdateEnabled === true;
       f.namedItem('autoUpdateRestartEnabled').checked = a.autoUpdateRestartEnabled === true;
       f.namedItem('autoUpdateRestartMinutes').value = String(a.autoUpdateRestartMinutes || 10);
+      f.namedItem('playerStatsEnabled').checked = a.playerStatsEnabled !== false;
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
@@ -4988,6 +5071,8 @@
         newValue.autoUpdateRestartMinutes = Number(f.namedItem('autoUpdateRestartMinutes').value);
       }
     }
+    // Player statistics (server computer only: whether this computer records who plays when).
+    if (state.local && settingExists(old, 'playerStatsEnabled')) newValue.playerStatsEnabled = f.namedItem('playerStatsEnabled').checked;
     // The world map settings too (server computer only).
     if (state.local && settingExists(old, 'minimapEnabled')) {
       newValue.minimapEnabled = f.namedItem('minimapEnabled').checked;
@@ -5691,6 +5776,274 @@
     });
   })();
 
+  // ------------------------------------------------------------ Player statistics
+  // GET /api/stats: minutes per day and per hour of the day, per player (opaque keys; a player's colour follows the player, never
+  // the rank). Drawn as SVG sized to the card (1 unit = 1 pixel) with CSS classes for the colours (strict CSP: no inline styles).
+  // Refreshed every minute, only while the card is on screen and the page is visible.
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const stats = { data: null, days: 7, world: '', player: '', visible: false };
+
+  function svgEl(name, attrs, text) {
+    const e = document.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs || {})) if (v != null) e.setAttribute(k, String(v));
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  const svgTitle = (text) => svgEl('title', null, text);
+  const statsColor = (c) => 'p' + (c >= 1 && c <= 8 ? c : 0);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const num = (n) => Math.round(n * 10) / 10;
+
+  function statsDay(s) {
+    const [y, m, d] = String(s).split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  // Bars: one per day (7 and 30 days) or per week starting on Monday (90 days).
+  function statsBuckets(d) {
+    const series = array(d.series);
+    const dayText = new Intl.DateTimeFormat(localName(), { day: 'numeric', month: 'short' });
+    const weekdayText = new Intl.DateTimeFormat(localName(), { weekday: 'short' });
+    if (d.days !== 90) {
+      const last = series.length - 1;
+      return series.map((s, i) => {
+        const day = statsDay(s.date);
+        const label = d.days === 7 ? weekdayText.format(day) : (i % 5 === last % 5 ? dayText.format(day) : '');
+        return { title: dayText.format(day), label, byPlayer: s.byPlayer || {} };
+      });
+    }
+    const weeks = [];
+    for (const s of series) {
+      const day = statsDay(s.date);
+      const monday = new Date(day);
+      monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
+      let w = weeks[weeks.length - 1];
+      if (!w || w.key !== monday.getTime()) {
+        w = { key: monday.getTime(), title: t('stats.weekOf', { date: dayText.format(monday) }), label: dayText.format(monday), byPlayer: {} };
+        weeks.push(w);
+      }
+      for (const [k, v] of Object.entries(s.byPlayer || {})) w.byPlayer[k] = (w.byPlayer[k] || 0) + Number(v || 0);
+    }
+    weeks.forEach((w, i) => { if (i % 2 !== (weeks.length - 1) % 2) w.label = ''; });
+    return weeks;
+  }
+
+  // Axis step in hours: at most four grid lines.
+  function statsStep(maxHours) {
+    for (const s of [0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 24, 48, 96, 168]) if (maxHours / s <= 4) return s;
+    return Math.ceil(maxHours / 4);
+  }
+  const statsTick = (hours) => (hours < 1 ? t('duration.minutes', { n: Math.round(hours * 60) }) : t('duration.hours', { n: count(hours) }));
+
+  // A bar whose top corners are rounded (the data end); the bottom stays on the baseline.
+  function roundedTop(x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h));
+    return 'M' + num(x) + ',' + num(y + h) + 'V' + num(y + r) + 'Q' + num(x) + ',' + num(y) + ' ' + num(x + r) + ',' + num(y) +
+      'H' + num(x + w - r) + 'Q' + num(x + w) + ',' + num(y) + ' ' + num(x + w) + ',' + num(y + r) + 'V' + num(y + h) + 'Z';
+  }
+
+  function renderStatsChart(d, shown) {
+    const box = $('statsDays');
+    box.textContent = '';
+    const buckets = statsBuckets(d);
+    if (!buckets.length) return;
+    const W = Math.max(280, Math.round(box.clientWidth || 600)), H = 200, left = 48, right = 4, top = 8, bottom = 24;
+    const plotW = W - left - right, plotH = H - top - bottom;
+    const totals = buckets.map((b) => shown.reduce((a, p) => a + Number(b.byPlayer[p.key] || 0), 0));
+    const total = totals.reduce((a, b) => a + b, 0);
+    const step = statsStep(Math.max(Math.max(...totals) / 60, 0.25));
+    const ceiling = Math.max(step, Math.ceil(Math.max(...totals) / 60 / step) * step);
+    const y = (minutes) => top + plotH - (minutes / 60 / ceiling) * plotH;
+    const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, class: 'stats-svg', role: 'img',
+      'aria-label': t(d.days === 90 ? 'stats.chartLabelWeeks' : 'stats.chartLabel', { days: d.days, total: duration(total) }) });
+    for (let v = 0; v <= ceiling + 1e-9; v += step) {
+      const yy = num(y(v * 60)) + 0.5;
+      svg.append(svgEl('line', { x1: left, x2: W - right, y1: yy, y2: yy, class: v === 0 ? 'stats-axis' : 'stats-grid' }));
+      svg.append(svgEl('text', { x: left - 6, y: yy + 4, class: 'stats-tick', 'text-anchor': 'end' }, v === 0 ? '0' : statsTick(v)));
+    }
+    const slot = plotW / buckets.length;
+    const barW = Math.max(2, Math.min(32, slot - Math.max(2, slot * 0.3)));
+    buckets.forEach((b, i) => {
+      const x = left + slot * i + (slot - barW) / 2;
+      const g = svgEl('g', { class: 'stats-bar' });
+      const lines = shown.filter((p) => b.byPlayer[p.key] > 0).map((p) => p.name + ': ' + duration(b.byPlayer[p.key]));
+      const hit = svgEl('rect', { x: num(left + slot * i), y: top, width: num(slot), height: plotH, class: 'stats-hit' });
+      hit.append(svgTitle([b.title + ' · ' + duration(totals[i])].concat(lines).join('\n')));
+      g.append(hit);
+      const parts = shown.filter((p) => b.byPlayer[p.key] > 0);
+      let sum = 0;
+      parts.forEach((p, j) => {
+        const m = Number(b.byPlayer[p.key]);
+        const y0 = y(sum), y1 = y(sum + m);
+        sum += m;
+        // 2 px gap between stacked parts (the card colour shows through)
+        const h = Math.max(1, y0 - y1 - (j > 0 ? 2 : 0));
+        const mark = j === parts.length - 1
+          ? svgEl('path', { d: roundedTop(x, y1, barW, h, 4), class: 'stats-seg ' + statsColor(p.color) })
+          : svgEl('rect', { x: num(x), y: num(y1), width: num(barW), height: num(h), class: 'stats-seg ' + statsColor(p.color) });
+        mark.append(svgTitle(p.name + ' · ' + duration(m) + ' · ' + b.title));
+        g.append(mark);
+      });
+      svg.append(g);
+      if (b.label) svg.append(svgEl('text', { x: num(left + slot * i + slot / 2), y: H - 6, class: 'stats-tick', 'text-anchor': 'middle' }, b.label));
+    });
+    box.append(svg);
+  }
+
+  // Hours of the day: one cell per hour, a single hue from light (little) to dark (much); 0 = nobody played then.
+  function renderStatsHours(hours) {
+    const box = $('statsHours');
+    box.textContent = '';
+    const max = Math.max(0, ...hours);
+    const W = Math.max(280, Math.round(box.clientWidth || 600)), H = 46, left = 48, right = 4;
+    const slot = (W - left - right) / 24;
+    const busiest = hours.indexOf(max);
+    const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, class: 'stats-svg', role: 'img',
+      'aria-label': max > 0 ? t('stats.byHourLabel', { from: pad2(busiest) + ':00', to: pad2((busiest + 1) % 24) + ':00' }) : t('stats.noTime') });
+    hours.forEach((m, h) => {
+      const level = max <= 0 || m < 0.05 ? 0 : Math.min(4, 1 + Math.floor((m / max) * 3.999));
+      const r = svgEl('rect', { x: num(left + slot * h + 1), y: 2, width: num(Math.max(1, slot - 2)), height: 24, rx: 3, class: 'stats-heat h' + level });
+      r.append(svgTitle(pad2(h) + ':00–' + pad2((h + 1) % 24) + ':00 · ' + duration(m)));
+      svg.append(r);
+      if (h % 3 === 0) svg.append(svgEl('text', { x: num(left + slot * h + slot / 2), y: H - 4, class: 'stats-tick', 'text-anchor': 'middle' }, pad2(h)));
+    });
+    box.append(svg);
+  }
+
+  function statsTile(label, value, note) {
+    return el('div', { class: 'stats-tile' }, el('span', { class: 'stats-tile-label' }, label), el('strong', { class: 'stats-tile-value' }, value),
+      note ? el('span', { class: 'alt' }, note) : null);
+  }
+
+  function renderStatsTiles(d, p) {
+    const box = $('statsTiles');
+    box.textContent = '';
+    if (p) {
+      box.append(
+        statsTile(t('stats.lastSeen'), p.online ? t('stats.online') : relative(p.lastSeen)),
+        statsTile(t('stats.inRange', { days: d.days }), duration(p.rangeMinutes), t('stats.sessionCount', { n: p.rangeSessions })),
+        statsTile(t('stats.longest'), duration(p.longestSessionMinutes), p.rangeSessions ? t('stats.average', { time: duration(p.avgSessionMinutes) }) : null),
+        statsTile(t('stats.lifetime'), duration(p.lifetimeMinutes), t('stats.sessionCount', { n: p.lifetimeSessions })),
+        statsTile(t('stats.firstSeen'), p.firstSeen ? yearFormat.format(date(p.firstSeen)) : '—'));
+      return;
+    }
+    const peakAt = date(d.peakAt);
+    box.append(
+      statsTile(t('stats.inRange', { days: d.days }), duration(d.totalMinutes)),
+      statsTile(t('stats.activeDays'), t('stats.activeDaysValue', { n: d.activeDays, days: d.days })),
+      statsTile(t('stats.peak'), t('stats.peakValue', { n: d.peakPlayers || 0 }), peakAt ? relative(d.peakAt) : null),
+      statsTile(t('stats.players'), String(array(d.players).length)));
+  }
+
+  function renderStatsLegend(shown) {
+    const box = $('statsLegend');
+    box.textContent = '';
+    const withTime = shown.filter((p) => p.rangeMinutes > 0);
+    box.classList.toggle('hidden', withTime.length < 2);
+    for (const p of withTime) box.append(el('span', { class: 'stats-key' }, el('span', { class: 'stats-swatch ' + statsColor(p.color), 'aria-hidden': 'true' }), p.name));
+  }
+
+  function renderStatsPlayers(players) {
+    const list = $('statsPlayers');
+    list.textContent = '';
+    const max = Math.max(0, ...players.map((p) => p.rangeMinutes));
+    for (const p of players) {
+      const bar = el('span', { class: 'stats-row-bar', 'aria-hidden': 'true' });
+      const svg = svgEl('svg', { viewBox: '0 0 100 8', preserveAspectRatio: 'none', class: 'stats-row-svg' });
+      if (max > 0 && p.rangeMinutes > 0) svg.append(svgEl('rect', { x: 0, y: 0, width: num(Math.max(1, (p.rangeMinutes / max) * 100)), height: 8, class: statsColor(p.color) }));
+      bar.append(svg);
+      const button = el('button', { type: 'button', class: 'stats-row-button', 'aria-pressed': String(stats.player === p.key) },
+        el('span', { class: 'stats-swatch ' + statsColor(p.color), 'aria-hidden': 'true' }),
+        el('span', { class: 'stats-name' }, p.name),
+        p.online ? el('span', { class: 'stats-online' }, t('stats.online')) : null,
+        el('span', { class: 'stats-row-text' }, t('stats.rowText', { time: duration(p.rangeMinutes), n: p.rangeSessions }) +
+          (p.online ? '' : ' · ' + t('stats.lastSeenText', { when: relative(p.lastSeen) }))),
+        bar);
+      button.addEventListener('click', () => {
+        stats.player = stats.player === p.key ? '' : p.key;
+        renderStats();
+      });
+      list.append(el('li', null, button));
+    }
+  }
+
+  function renderStats() {
+    const d = stats.data;
+    const players = array(d && d.players);
+    const has = players.length > 0;
+    $('statsEmpty').classList.toggle('hidden', has);
+    $('statsOff').classList.toggle('hidden', !d || d.enabled !== false);
+    $('statsBody').classList.toggle('hidden', !has);
+    const worlds = array(d && d.worlds);
+    const ws = $('statsWorldSelect');
+    ws.textContent = '';
+    for (const w of worlds) ws.append(el('option', { value: w }, w || '—'));
+    if (d) ws.value = d.world;
+    $('statsWorldLine').classList.toggle('hidden', worlds.length < 2);
+    for (const b of document.querySelectorAll('#statsRange button')) b.setAttribute('aria-pressed', String(Number(b.dataset.days) === stats.days));
+    if (!has) return;
+    if (stats.player && !players.some((p) => p.key === stats.player)) stats.player = '';
+    const ps = $('statsPlayer');
+    ps.textContent = '';
+    ps.append(el('option', { value: '' }, t('stats.everyone')));
+    for (const p of players) ps.append(el('option', { value: p.key }, p.name));
+    ps.value = stats.player;
+    const selected = players.find((p) => p.key === stats.player) || null;
+    const shown = selected ? [selected] : players;
+    renderStatsTiles(d, selected);
+    $('statsChartTitle').textContent = t(d.days === 90 ? 'stats.perWeek' : 'stats.perDay');
+    renderStatsChart(d, shown);
+    renderStatsLegend(shown);
+    renderStatsHours(array(selected ? selected.hours : d.hours).map(Number));
+    renderStatsPlayers(players);
+    $('statsSince').textContent = d.since ? t('stats.since', { date: yearFormat.format(statsDay(d.since)) }) : '';
+  }
+
+  const statsTask = task(async () => {
+    if (document.hidden || !stats.visible) return;
+    stats.data = await apiGet('/api/stats?days=' + stats.days + (stats.world ? '&world=' + encodeURIComponent(stats.world) : ''));
+    renderStats();
+  }, () => 60000);
+
+  (function () {
+    const card = $('cardStats');
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((entries) => {
+        const visible = entries.some((e) => e.isIntersecting);
+        const appeared = visible && !stats.visible;
+        stats.visible = visible;
+        if (appeared) statsTask.now();
+      }).observe(card);
+    } else {
+      stats.visible = true;
+    }
+    for (const b of document.querySelectorAll('#statsRange button')) {
+      b.addEventListener('click', () => {
+        stats.days = Number(b.dataset.days) || 7;
+        statsTask.now();
+      });
+    }
+    $('statsWorldSelect').addEventListener('change', (e) => {
+      stats.world = e.target.value;
+      stats.player = '';
+      statsTask.now();
+    });
+    $('statsPlayer').addEventListener('change', (e) => {
+      stats.player = e.target.value;
+      renderStats();
+    });
+    $('btnStatsReset').addEventListener('click', async () => {
+      if (!await ask(t('stats.resetQuestion'), t('stats.resetText'), t('stats.resetYes'), true)) return;
+      await action('/api/stats/reset', {});
+      statsTask.now();
+    });
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { if (stats.data && stats.visible) renderStats(); }, 200);
+    });
+  })();
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || state.local == null) return;
     statusTask.now();
@@ -5698,6 +6051,7 @@
     positionTask.now();
     mapTask.now();
     internetTask.now();
+    statsTask.now();
     if (state.local) phoneTask.now();
   });
 

@@ -2050,7 +2050,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth"
+            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/stats/reset"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2108,6 +2108,7 @@ namespace ServerPanel
                     case "/api/ping": return JsonResponse(Result(true, "panel " + PanelVersion));
                     case "/api/status": return JsonResponse(GetStatus());
                     case "/api/players": return JsonResponse(GetPlayerHistory());
+                case "/api/stats": return JsonResponse(GetStats(i.Param("world"), i.Param("days")));
                     case "/api/log": return JsonResponse(ReadLogChunk(i.Param("file"), i.Param("position")));
                     case "/api/worlds": return JsonResponse(GetWorlds());
                     case "/api/version": return JsonResponse(GetVersionStatus(i.Param("refresh") == "1"));
@@ -2161,6 +2162,7 @@ namespace ServerPanel
                     case "/api/allowlist/remove": return JsonResponse(RemoveFromAllowlist(Str(g, "name")));
                     case "/api/allowlist/enable": return JsonResponse(EnableAllowlist(g));
                     case "/api/operator": return JsonResponse(SetOperator(g));
+                case "/api/stats/reset": return JsonResponse(ResetStats());
                     case "/api/backup/restore": return JsonResponse(Restore(Str(g, "name"), Str(g, "world")));
                     case "/api/login": return Login(i, g);
                     case "/api/phone": return JsonResponse(SetPhone(g));
@@ -2897,6 +2899,66 @@ namespace ServerPanel
                 }
             }
             catch { return null; }
+        }
+
+        // ---------------------------------------------------------------- Player statistics (Stats.cs)
+
+        static string StatsDir { get { return Path.Combine(IsJava ? JavaStateDir : AppDir, "stats"); } }
+
+        static string StatsLocalOnly
+        {
+            get { return T("Oyuncu istatistikleri ayarı yalnızca sunucu bilgisayarından değiştirilebilir.", "The player statistics setting can only be changed on the server computer."); }
+        }
+
+        // GET /api/stats?world=&days=7|30|90 (phones too, like /api/players). Read-only; the files are opened shared because the
+        // server manager appends to them.
+        static Dictionary<string, object> GetStats(string world, string daysText)
+        {
+            int days;
+            if (!int.TryParse(daysText ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out days)) days = 7;
+            var now = DateTime.Now;
+            var sessions = MinecraftServerPanel.Stats.PlayerStats.ParseLog(MinecraftServerPanel.Stats.PlayerStats.ReadShared(Path.Combine(StatsDir, "sessions.jsonl")));
+            sessions.AddRange(MinecraftServerPanel.Stats.PlayerStats.ParseOpen(MinecraftServerPanel.Stats.PlayerStats.ReadShared(Path.Combine(StatsDir, "open-sessions.json")), IsHostRunning(), now));
+            var known = new List<MinecraftServerPanel.Stats.KnownPlayer>();
+            var root = ReadJson(PlayersFile);
+            var data = root as object[];
+            if (data == null && root is Dictionary<string, object>) data = new object[] { root };
+            if (data != null)
+                foreach (var o in data)
+                {
+                    var k = o as Dictionary<string, object>;
+                    if (k == null) continue;
+                    double minutes;
+                    int count;
+                    double.TryParse(Str(k, "TotalMinutes") ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture, out minutes);
+                    int.TryParse(Str(k, "SessionCount") ?? "0", out count);
+                    known.Add(new MinecraftServerPanel.Stats.KnownPlayer
+                    {
+                        Id = Str(k, IsJava ? "Uuid" : "Xuid"), Name = Str(k, "Name"), TotalMinutes = minutes, Sessions = count,
+                        FirstJoin = MinecraftServerPanel.Stats.PlayerStats.ParseTime(Str(k, "FirstJoin")), LastLeave = MinecraftServerPanel.Stats.PlayerStats.ParseTime(Str(k, "LastLeave"))
+                    });
+                }
+            var r = MinecraftServerPanel.Stats.PlayerStats.Build(sessions, known, world, ReadProperty("level-name"), days, now);
+            r["edition"] = IsJava ? "java" : "bedrock";
+            r["enabled"] = (bool)ReadManagementSettings()["PlayerStatsEnabled"];
+            return r;
+        }
+
+        // POST /api/stats/reset (server computer only; the panel asks first): deletes this edition's statistics files. players.json
+        // (the Players card) and the worlds are not touched.
+        static Dictionary<string, object> ResetStats()
+        {
+            try
+            {
+                if (Directory.Exists(StatsDir))
+                    foreach (var f in Directory.GetFiles(StatsDir))
+                    {
+                        var n = Path.GetFileName(f).ToLowerInvariant();
+                        if (n.EndsWith(".jsonl") || n.EndsWith(".json") || n.EndsWith(".tmp")) File.Delete(f);
+                    }
+                return Result(true, T("İstatistikler silindi.", "Statistics deleted."));
+            }
+            catch (Exception e) { return Result(false, T("İstatistikler silinemedi: ", "Could not delete the statistics: ") + e.Message); }
         }
 
         // ---------------------------------------------------------------- Players
@@ -5140,7 +5202,7 @@ namespace ServerPanel
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
             "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled",
-            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes"
+            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled"
         };
         // Minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; the same list as common.ps1
         // $AutoUpdateRestartOptions); 10 if missing or invalid.
@@ -6110,6 +6172,9 @@ namespace ServerPanel
             var restartRaw = ValueOf(raw, "AutoUpdateRestartMinutes");
             int? restartMinutes = restartRaw is string ? null : ToIntOrNull(restartRaw);   // a number only, like common.ps1
             a["AutoUpdateRestartMinutes"] = restartMinutes.HasValue && AutoUpdateRestartOptions.Contains(restartMinutes.Value) ? restartMinutes.Value : DefaultAutoUpdateRestart;
+            // Player statistics (the server manager logs each session): on if missing or invalid (the same rule as common.ps1).
+            o = ValueOf(raw, "PlayerStatsEnabled");
+            a["PlayerStatsEnabled"] = !(o is bool) || (bool)o;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -6157,6 +6222,7 @@ namespace ServerPanel
             d["autoUpdateEnabled"] = a["AutoUpdateEnabled"];
             d["autoUpdateRestartEnabled"] = a["AutoUpdateRestartEnabled"];
             d["autoUpdateRestartMinutes"] = a["AutoUpdateRestartMinutes"];
+            d["playerStatsEnabled"] = a["PlayerStatsEnabled"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6307,6 +6373,15 @@ namespace ServerPanel
                                 int? minutes = ToIntOrNull(kv.Value);
                                 if (!minutes.HasValue || !AutoUpdateRestartOptions.Contains(minutes.Value)) return Result(false, InvalidValue);
                                 a["AutoUpdateRestartMinutes"] = minutes.Value;
+                                break;
+                            }
+                        case "playerStatsEnabled":
+                            {
+                                // Only from the server computer: whether this computer records who plays when.
+                                if (!local) return Result(false, StatsLocalOnly);
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["PlayerStatsEnabled"] = on.Value;
                                 break;
                             }
                         case "updateCheckEnabled":

@@ -163,6 +163,105 @@ function Write-PlayerHistory {
   try { Write-FileAtomic $PlayersFile (ConvertTo-Json -InputObject (ConvertTo-ObjectList $script:history.Values).ToArray() -Depth 3) } catch { }
 }
 
+# --- Player statistics ($StatsDir: sessions.jsonl, open-sessions.json; the panel's statistics card reads them) ---
+# Each finished session is one line of sessions.jsonl (UTF-8, append only, kept forever):
+#   {"W":"<world>","Id":"<xuid|uuid|''>","N":"<name>","S":"<start>","E":"<end>","How":"leave|stop|recovered"}
+# Sessions in progress are in open-sessions.json, whose LastSeen is refreshed every minute: after a power cut or a crash the
+# next start closes them at LastSeen ('recovered'). Statistics never affect the server: a failed write is only logged, once.
+$script:statsOpen = [ordered]@{}             # player name -> @{ W; Id; N; S; LastSeen }
+$script:statsHeartbeat = [datetime]::MinValue
+$script:statsWarned = $false
+
+function Write-StatsWarning([string]$message) {
+  if ($script:statsWarned) { return }
+  $script:statsWarned = $true
+  Write-Log ((Get-LocalizedText 'WARNING: oyuncu istatistikleri yazılamadı: ' 'WARNING: could not write the player statistics: ') + $message)
+}
+
+function ConvertTo-StatsLine([string]$world, [string]$id, [string]$name, [string]$start, [string]$end, [string]$how) {
+  ConvertTo-Json -Compress -InputObject ([ordered]@{ W = $world; Id = $id; N = $name; S = $start; E = $end; How = $how })
+}
+
+function Add-StatsSessionLine([string]$line) {
+  if (-not (Test-Path -LiteralPath $StatsDir)) { [void](New-Item -ItemType Directory -Path $StatsDir -Force) }
+  [IO.File]::AppendAllText((Join-Path $StatsDir 'sessions.jsonl'), $line + "`n", (New-Object Text.UTF8Encoding($false)))
+}
+
+function Write-OpenStatsSessions {
+  $path = Join-Path $StatsDir 'open-sessions.json'
+  if ($script:statsOpen.Count -eq 0) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; return }
+  if (-not (Test-Path -LiteralPath $StatsDir)) { [void](New-Item -ItemType Directory -Path $StatsDir -Force) }
+  Write-FileAtomic $path (ConvertTo-Json -InputObject (ConvertTo-ObjectList $script:statsOpen.Values).ToArray() -Depth 3)
+}
+
+# Parses a time written by this script ('s' format, local time); $null if it is not one.
+function ConvertFrom-StatsTime($text) {
+  $t = [datetime]::MinValue
+  if ($text -and [datetime]::TryParseExact([string]$text, 's', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$t)) { return $t }
+  return $null
+}
+
+function Open-StatsSession([string]$name, [string]$id, [datetime]$now) {
+  if (-not $script:settings.PlayerStatsEnabled -or $script:statsOpen.Contains($name)) { return }
+  try {
+    $t = $now.ToString('s')
+    $script:statsOpen[$name] = [ordered]@{ W = [string]$status.World; Id = $id; N = $name; S = $t; LastSeen = $t }
+    Write-OpenStatsSessions
+  } catch { Write-StatsWarning $_.Exception.Message }
+}
+
+function Close-StatsSession([string]$name, [string]$how, [datetime]$now) {
+  if (-not $script:statsOpen.Contains($name)) { return }
+  $o = $script:statsOpen[$name]
+  $script:statsOpen.Remove($name)
+  try {
+    $start = ConvertFrom-StatsTime $o.S
+    $end = $now
+    if ($start -and $end -lt $start) { $end = $start }   # the clock moved backwards
+    Add-StatsSessionLine (ConvertTo-StatsLine $o.W $o.Id $o.N $o.S $end.ToString('s') $how)
+    Write-OpenStatsSessions
+  } catch { Write-StatsWarning $_.Exception.Message }
+}
+
+# Called from the main loop: while someone is online, LastSeen of the open sessions is written once a minute.
+function Update-StatsHeartbeat([datetime]$now) {
+  if ($script:statsOpen.Count -eq 0 -or [math]::Abs(($now - $script:statsHeartbeat).TotalSeconds) -lt 60) { return }
+  $script:statsHeartbeat = $now
+  $t = $now.ToString('s')
+  foreach ($o in $script:statsOpen.Values) { $o.LastSeen = $t }
+  try { Write-OpenStatsSessions } catch { Write-StatsWarning $_.Exception.Message }
+}
+
+# At start (after Read-PlayerHistory): sessions left open by a host that did not finish are closed at their LastSeen, and
+# their minutes are added to players.json too (Set-PlayerLeft could not do that then).
+function Restore-OpenStatsSessions([datetime]$now) {
+  $path = Join-Path $StatsDir 'open-sessions.json'
+  if (-not (Test-Path -LiteralPath $path)) { return }
+  try {
+    $data = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8))
+    $changed = $false
+    foreach ($o in @($data)) {
+      if (-not $o -or -not $o.N) { continue }
+      $start = ConvertFrom-StatsTime $o.S
+      if (-not $start -or $start -gt $now) { continue }
+      $end = ConvertFrom-StatsTime $o.LastSeen
+      if (-not $end -or $end -lt $start) { $end = $start }
+      if ($end -gt $now) { $end = $now }
+      Add-StatsSessionLine (ConvertTo-StatsLine ([string]$o.W) ([string]$o.Id) ([string]$o.N) $start.ToString('s') $end.ToString('s') 'recovered')
+      $id = [string]$o.Id
+      if ($id -and $script:history[$id]) {
+        $k = $script:history[$id]
+        $k.TotalMinutes = [math]::Round([double]$k.TotalMinutes + ($end - $start).TotalMinutes, 1)
+        $last = ConvertFrom-StatsTime $k.LastLeave
+        if (-not $last -or $last -lt $end) { $k.LastLeave = $end.ToString('s') }
+        $changed = $true
+      }
+    }
+    if ($changed) { Write-PlayerHistory }
+    Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+  } catch { Write-StatsWarning $_.Exception.Message }
+}
+
 # --- Automatic shutdown when nobody is online ---
 function Get-AutoShutdownDescription([int]$minutes) {
   if ($minutes -le 0) { return (Get-LocalizedText 'Kimse yokken otomatik kapanma kapalı.' 'Automatic shutdown when nobody is online is off.') }
@@ -383,10 +482,13 @@ function Set-PlayerJoined([string]$name, [string]$xuid) {
     $k.Name = $name; $k.LastJoin = $now; $k.SessionCount = [int]$k.SessionCount + 1
     Write-PlayerHistory
   }
+  Open-StatsSession $name $xuid ([datetime]$now)   # players without an id (an empty xuid) are logged by name
   Write-StatusPlayers
 }
 
-function Set-PlayerLeft([string]$name) {
+# $how: 'leave', or 'stop' for the players still online when the server stops (the statistics log records it).
+function Set-PlayerLeft([string]$name, [string]$how = 'leave') {
+  Close-StatsSession $name $how (Get-Date)
   $d = $playerDetails[$name]
   $id = $null
   if ($d) { $id = [string]$d[$script:playerIdKey] }
@@ -1649,6 +1751,7 @@ try {
 
   Initialize-PowerApi
   Read-PlayerHistory
+  Restore-OpenStatsSessions (Get-Date)
   Remove-Item -LiteralPath $PositionsFile -Force -ErrorAction SilentlyContinue
   $old = Read-Status
   $status = [ordered]@{
@@ -1835,6 +1938,7 @@ try {
       }
       if (-not $shutdown) { $shutdown = Invoke-UpdateRestartCheck (Get-Date) }   # after the automatic shutdown: that one wins
       if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }
+      Update-StatsHeartbeat (Get-Date)
       if (-not $shutdown) { $shutdown = Invoke-ScheduledStopCheck (Get-Date) }
       if ($shutdown) {
         Step-ServerShutdown $shutdown
@@ -1899,7 +2003,7 @@ try {
   }
   if ($status) {
     # Sessions of players still shown as connected at shutdown are written to the history.
-    foreach ($name in @($playerDetails.Keys)) { try { Set-PlayerLeft $name } catch { } }
+    foreach ($name in @($playerDetails.Keys)) { try { Set-PlayerLeft $name 'stop' } catch { } }
   }
   Remove-Item -LiteralPath $PositionsFile -Force -ErrorAction SilentlyContinue
   $readyBecame = [bool]($status -and $status.Ready)
