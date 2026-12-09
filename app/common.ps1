@@ -54,6 +54,13 @@ $AutoUpdateCheckFile  = Join-Path $AppDir 'auto-update-check.json'   # newest ch
 $CrashRestartLimit = 3
 $CrashRestartWindowMinutes = 30
 $CrashRestartDelaySeconds = 10
+# Backups while the server runs (RunningBackupHours; server-host.ps1 drives the save pause, live-backup.ps1 copies and zips).
+$RunningBackupHoursOptions = @(0, 1, 2, 4, 6)   # hours between backups while the server runs; 0 = off (also when missing or invalid)
+$RunningBackupKeep = 3                         # backups made while running or after a crash: the newest 3 are kept (inside the cap of 10)
+$BackupKinds = @('stop', 'running', 'crash')   # New-Backup -Kind ('stop': a stop, an update or a restore; kept only by the cap of 10)
+$BackupStagingDir = Join-Path $AppDir 'backup-staging'   # live-backup.ps1 copies the world here before zipping it; emptied at host start
+$LiveBackupScript = Join-Path $AppDir 'live-backup.ps1'
+$LiveBackupSpareBytes = 512MB                  # free space needed on the drive on top of twice the world's size
 $AutoUpdateRestartOptions = @(5, 10, 30)   # minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; 10 if missing or invalid)
 $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
@@ -375,7 +382,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 24 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 25 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -407,6 +414,7 @@ function Get-ManagementSettings([switch]$Strict) {
     AutoUpdateRestartMinutes = 10                # minutes with nobody online before that restart: 5, 10 or 30 (10 if missing or invalid)
     PlayerStatsEnabled   = $true                 # player statistics: the host logs each session (stats\sessions.jsonl; on if missing)
     CrashRestartEnabled  = $false                # start the server again if it stops unexpectedly (at most $CrashRestartLimit times in $CrashRestartWindowMinutes minutes; off if missing)
+    RunningBackupHours   = 0                     # back up while the server runs every 1, 2, 4 or 6 hours; 0 = off (if missing or invalid; a number only, never a string)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -578,6 +586,11 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [bool]) { $a.PlayerStatsEnabled = [bool]$p.Value }
     $p = $o['CrashRestartEnabled']
     if ($p -and $p.Value -is [bool]) { $a.CrashRestartEnabled = [bool]$p.Value }
+    $p = $o['RunningBackupHours']
+    if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
+      $d = [double]$p.Value
+      if ($d -ge 0 -and $d -le 24 -and $d -eq [math]::Floor($d) -and $RunningBackupHoursOptions -contains [int]$d) { $a.RunningBackupHours = [int]$d }
+    }
   } catch { }
   return $a
 }
@@ -785,10 +798,20 @@ function Restore-PowerSettings($status, $counter = $null) {
 
 # Backs up the worlds and the settings files of the current edition; the newest $BackupCount backups are kept. -Keep <zip name>: that backup
 # (e.g. the one being restored) is not deleted even if its turn comes; until the next backup one more than the limit may remain (Kept is set).
-function New-Backup([string]$Keep) {
+# -WorldsSource: the folder whose contents go into the zip's worlds/ ($WorldsDir if not given; live-backup.ps1 gives its staging copy).
+# -Kind: 'stop' (the default: a stop, an update or a restore; the zip is exactly as before), 'running' (made while the server runs) or
+# 'crash' (made after the server stopped unexpectedly). A running or crash backup gets a backup-info.json entry {Kind, Edition, Time};
+# of those only the newest $RunningBackupKeep are kept (found through that entry), inside the cap of $BackupCount, so they never push
+# the stop backups out. 'running' is zipped with CompressionLevel Fastest to keep the CPU load low while the server runs.
+# -NoTempCleanup: leftover backup_*.zip.tmp files are left alone (live-backup.ps1; the next stop backup removes them).
+function New-Backup([string]$Keep, [string]$WorldsSource, [string]$Kind = 'stop', [switch]$NoTempCleanup) {
+  if ($BackupKinds -cnotcontains $Kind) { throw ('New-Backup: unknown kind ' + $Kind) }
+  if (-not $WorldsSource) { $WorldsSource = $WorldsDir }
   Initialize-Folders
   Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-  Get-ChildItem -LiteralPath $BackupsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'backup_*.zip.tmp' } | Remove-Item -Force -ErrorAction SilentlyContinue
+  if (-not $NoTempCleanup) { Get-ChildItem -LiteralPath $BackupsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'backup_*.zip.tmp' } | Remove-Item -Force -ErrorAction SilentlyContinue }
+  $level = [IO.Compression.CompressionLevel]::Optimal
+  if ($Kind -ceq 'running') { $level = [IO.Compression.CompressionLevel]::Fastest }
   # Backup names have one-second resolution (other code expects exactly this form): a backup made in the same second as
   # the previous one (e.g. a shutdown backup right before an update's backup) waits for the next second instead of failing.
   $target = Join-Path $BackupsDir ('backup_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.zip')
@@ -800,13 +823,18 @@ function New-Backup([string]$Keep) {
   $count = 0
   $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
   try {
-    $worlds = $WorldsDir
+    $worlds = $WorldsSource.TrimEnd('\')
     if (Test-Path -LiteralPath $worlds) {
       foreach ($f in @(Get-ChildItem -LiteralPath $worlds -Recurse -File -Force)) {
         $inner = 'worlds/' + $f.FullName.Substring($worlds.Length + 1).Replace('\', '/')
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $inner, [IO.Compression.CompressionLevel]::Optimal)
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $inner, $level)
         $count++
       }
+    }
+    if ($Kind -cne 'stop') {
+      $info = '{"Kind":"' + $Kind + '","Edition":"' + $Edition + '","Time":"' + (Get-Date).ToString('s') + '"}'
+      $w = New-Object IO.StreamWriter(($zip.CreateEntry('backup-info.json', $level)).Open(), (New-Object Text.UTF8Encoding($false)))
+      try { $w.Write($info) } finally { $w.Dispose() }
     }
     $names = @('server.properties', 'allowlist.json', 'permissions.json')
     if ($Edition -ceq 'java') {
@@ -816,17 +844,29 @@ function New-Backup([string]$Keep) {
     }
     foreach ($n in $names) {
       $f = Join-Path $ServerDir $n.Replace('/', '\')
-      if (Test-Path -LiteralPath $f) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n, [IO.Compression.CompressionLevel]::Optimal); $count++ }
+      if (Test-Path -LiteralPath $f) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n, $level); $count++ }
     }
   } finally { $zip.Dispose() }
   Move-Item -LiteralPath $temp -Destination $target
-  $all = @(Get-ChildItem -LiteralPath $BackupsDir -File | Where-Object { $_.Name -like 'backup_*.zip' } | Sort-Object Name -Descending)
   $deleted = @()
   $kept = $null
+  if ($Kind -cne 'stop') {
+    # Running and crash backups beyond the newest $RunningBackupKeep (the new one included) go first.
+    $own = 0
+    foreach ($old in @(Get-ChildItem -LiteralPath $BackupsDir -File | Where-Object { $_.Name -like 'backup_*.zip' } | Sort-Object Name -Descending)) {
+      if ((Get-BackupKind $old.FullName) -ceq 'stop') { continue }
+      $own++
+      if ($own -le $RunningBackupKeep) { continue }
+      if ($Keep -and $old.Name -ieq $Keep) { $kept = $old.Name; continue }
+      Remove-Item -LiteralPath $old.FullName -Force; $deleted += $old.Name
+    }
+  }
+  $all = @(Get-ChildItem -LiteralPath $BackupsDir -File | Where-Object { $_.Name -like 'backup_*.zip' } | Sort-Object Name -Descending)
+  $capped = 0
   if ($all.Count -gt $BackupCount) {
     foreach ($old in $all[$BackupCount..($all.Count - 1)]) {
       if ($Keep -and $old.Name -ieq $Keep) { $kept = $old.Name; continue }
-      Remove-Item -LiteralPath $old.FullName -Force; $deleted += $old.Name
+      Remove-Item -LiteralPath $old.FullName -Force; $deleted += $old.Name; $capped++
     }
   }
   [pscustomobject]@{
@@ -835,8 +875,50 @@ function New-Backup([string]$Keep) {
     File   = $count
     Deleted = $deleted
     Kept = $kept
-    Total  = $all.Count - $deleted.Count
+    Total  = $all.Count - $capped
+    Kind = $Kind
   }
+}
+
+# Kind of a backup zip: 'running' or 'crash' from its backup-info.json entry; 'stop' for every other backup (stop, update and restore
+# backups have no such entry) and for a zip that cannot be read. Reads only the table of contents and that small entry.
+function Get-BackupKind([string]$Path) {
+  $kind = 'stop'
+  try {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $z = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+      $e = $z.GetEntry('backup-info.json')
+      if ($e -and $e.Length -le 65536) {
+        $r = New-Object IO.StreamReader($e.Open(), [Text.Encoding]::UTF8)
+        try { $j = ConvertFrom-Json -InputObject $r.ReadToEnd() } finally { $r.Dispose() }
+        $k = [string]$j.Kind
+        if ($k -ceq 'running' -or $k -ceq 'crash') { $kind = $k }
+      }
+    } finally { $z.Dispose() }
+  } catch { }
+  return $kind
+}
+
+# Total size in bytes of the files below a folder (0 if it does not exist); never throws.
+function Get-FolderBytes([string]$Path) {
+  try {
+    if (-not [IO.Directory]::Exists($Path)) { return [long]0 }
+    $sum = [long]0
+    foreach ($f in (New-Object IO.DirectoryInfo $Path).EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) { $sum += $f.Length }
+    return $sum
+  } catch { return [long]0 }
+}
+
+# Is there room for a backup while the server runs? The drive of $Folder needs twice the world's size (the staging copy and the zip)
+# plus $Spare free. $null if there is, otherwise the reason to show.
+function Get-LiveBackupSpaceProblem([long]$WorldBytes, [string]$Folder, [long]$Spare = $LiveBackupSpareBytes) {
+  $free = $null
+  try { $d = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Folder))); if ($d.IsReady) { $free = [long]$d.AvailableFreeSpace } } catch { }
+  if ($null -eq $free) { return (Get-LocalizedText 'Diskteki boş yer okunamadı.' 'Could not read the free disk space.') }
+  $needed = $WorldBytes * 2 + $Spare
+  if ($free -ge $needed) { return $null }
+  return ((Get-LocalizedText 'Diskte yeterli boş yer yok ({0} MB gerekli, {1} MB boş).' 'Not enough free disk space ({0} MB needed, {1} MB free).') -f [math]::Ceiling($needed / 1MB), [math]::Floor($free / 1MB))
 }
 
 # Name of a backup made by New-Backup (backup_yyyy-MM-dd_HH-mm-ss.zip): only files with exactly this name are ever deleted from the second folder.

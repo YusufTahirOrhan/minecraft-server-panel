@@ -45,7 +45,7 @@ Check ($headBytes -gt 0 -and $last -gt $headBytes) 'host power block found in th
 $powerBlock = [scriptblock]::Create($hostSourceText.Substring($headBytes, $last - $headBytes))
 $e = $null; $t = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $fakeApp 'server-host.ps1'), [ref]$t, [ref]$e)
-foreach ($f in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Initialize-HelperTypes', 'Test-SessionEnding', 'Get-AutoShutdownDescription', 'New-InternetStatus' }, $false)) { . ([scriptblock]::Create($f.Extent.Text)) }
+foreach ($f in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Initialize-HelperTypes', 'Test-SessionEnding', 'Get-AutoShutdownDescription', 'New-InternetStatus', 'New-LiveBackupStatus' }, $false)) { . ([scriptblock]::Create($f.Extent.Text)) }
 $script:logBook = New-Object System.Collections.Generic.List[string]
 function Write-Log([string]$m) { $script:logBook.Add($m) }
 [IO.File]::WriteAllBytes($ServerExe, [byte[]](1, 2, 3))

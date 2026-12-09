@@ -16,7 +16,7 @@ $fakeRoot = Join-Path $work 'fake'
 $fakeApp = Join-Path $fakeRoot 'app'
 $dataPath = Join-Path $work 'data'
 New-Item -ItemType Directory -Path $fakeApp -Force | Out-Null
-foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'start.ps1', 'update.ps1', 'auto-update.ps1', 'restore.ps1', 'java.ps1') { Copy-Item -LiteralPath (Join-Path $Live $f) -Destination (Join-Path $fakeApp $f) }
+foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'start.ps1', 'update.ps1', 'auto-update.ps1', 'restore.ps1', 'java.ps1', 'live-backup.ps1') { Copy-Item -LiteralPath (Join-Path $Live $f) -Destination (Join-Path $fakeApp $f) }
 
 # a port that is closed right now (bind to 0, read the port, release it)
 $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $l.Start(); $closedPort = $l.LocalEndpoint.Port; $l.Stop()

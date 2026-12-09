@@ -122,7 +122,9 @@ bilgisayardan) sunucu kendiliğinden kapanırsa (örneğin çökerse) sunucu yö
 içerideki oyuncuların oturumu o an biter. Panelden ya da kısayoldan kapatma, gece kapanışı, otomatik kapanma, oyunda ya
 da konsolda yazılan `/stop` ve Windows'un kapanması bunu tetiklemez; ilk açılışında hiç hazır olmayan bir sunucu (ayar
 ya da dünya sorunu) yeniden başlatılmaz. Sunucuyu Görev Yöneticisi'nden sonlandırmak çökme sayılır: bunun yerine
-**Sunucuyu Kapat** düğmesini kullanın. Bu düğme bekleyen bir yeniden başlatmayı da iptal eder.
+**Sunucuyu Kapat** düğmesini kullanın. Bu düğme bekleyen bir yeniden başlatmayı da iptal eder. Sunucu çökmeden önce
+hazır olduysa dünyası beklemeden önce hemen yedeklenir (Yedekler kartında *çökme sonrası* olarak görünür); yeniden
+başlatma sonra iptal edilirse bu yedek o kapanışın yedeği olur ve ikinci bir yedek alınmaz.
 
 ### Telefonlardan bağlanma
 
@@ -369,6 +371,24 @@ Switch) giremez, çünkü Sunucular listesine kendi sunucularını ekleyemezler.
 - Yedekler kartı kurulum sürücüsündeki boş alanı gösterir. Boş alan en yeni yedeğin boyutuna göre azaldığında
   (yaklaşık üç yedek artı 1 GB'tan, en az 5 GB'tan az) panel bir uyarı gösterir; bir sonraki yedek sığmayabilecek
   kadar azaldığında (en az 1 GB) uyarı kırmızı olur. O sürücüde yer açın.
+
+### Sunucu açıkken yedek (isteğe bağlı)
+
+Varsayılan olarak kapalıdır. **Yönetim** bölümündeki (yalnızca sunucu bilgisayarında) **Sunucu açıkken düzenli yedek
+al** ayarı sunucuyu kapatmadan 1, 2, 4 ya da 6 saatte bir yedek alır; Yedekler kartındaki **Şimdi yedek al** (yine
+yalnızca sunucu bilgisayarında) hemen bir yedek alır.
+
+- Sunucu açık kalır; dosyalar kopyalanırken dünyanın kaydı yalnızca birkaç saniye bekletilir (Bedrock: `save hold` /
+  `save resume`, Java: `save-off` / `save-all flush` / `save-on`), sonra kopya arka planda düşük öncelikle sıkıştırılır.
+  Oyuncular etkilenmez.
+- Düzenli yedek yalnızca son yedekten beri biri oynadıysa alınır; kapanış sırasında, gece kapanışına 15 dakikadan az
+  kala (o kapanış zaten yedek alır), dünya haritası çekilirken ya da kayıt konsoldan durdurulmuşken alınmaz. Kurulum
+  sürücüsünde dünyanın yaklaşık iki katı artı 512 MB boş yer gerekir.
+- Bu yedekler Yedekler kartında *çalışırken alındı* olarak görünür. Çökme sonrası yedeklerle birlikte bunların en yeni
+  3'ü tutulur (toplam 10'un içinde); böylece kapanışta alınan yedekleri hiçbir zaman silmezler.
+- Bu bilgisayarda kalırlar: yedek klasörlerine kopyalanmaz, buluta yüklenmez (sunucu kapanınca alınan yedek yine
+  kopyalanır ve yüklenir). Geri yükleme bunlarla da diğer yedekler gibi çalışır.
+- Bir sunucu sürümü açıkken dünya dosyalarını kilitli tutarsa panel bunu söyler ve yedek eskisi gibi kapanışta alınır.
 
 ### Yedek klasörleri (isteğe bağlı)
 

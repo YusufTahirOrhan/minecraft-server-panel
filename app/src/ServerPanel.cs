@@ -119,6 +119,7 @@ namespace ServerPanel
         public long Time;
         public List<string> WorldsDir = new List<string>();
         public string ActiveWorld;
+        public string Kind = "stop";   // "running" or "crash" from the zip's backup-info.json; "stop" for every other backup
     }
 
     // Session opened by a phone sign-in (sessions.json). The token itself is not stored, only its SHA-256 hash.
@@ -2058,7 +2059,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/stats/reset", "/api/diagnostics/fix"
+            "/api/backup-folders", "/api/backup/now", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/stats/reset", "/api/diagnostics/fix"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2175,6 +2176,7 @@ namespace ServerPanel
                     case "/api/operator": return JsonResponse(SetOperator(g));
                 case "/api/stats/reset": return JsonResponse(ResetStats());
                     case "/api/backup/restore": return JsonResponse(Restore(Str(g, "name"), Str(g, "world")));
+                    case "/api/backup/now": return JsonResponse(BackupNow());
                     case "/api/login": return Login(i, g);
                     case "/api/phone": return JsonResponse(SetPhone(g));
                     case "/api/phone/close-sessions": return JsonResponse(CloseAllPhoneSessions());
@@ -2769,6 +2771,8 @@ namespace ServerPanel
             // Crash auto-restart in this session: how many times, and the last crash (time, exit code).
             s["restarts"] = host ? ToIntOrNull(ValueOf(d, "Restarts")) ?? 0 : 0;
             s["lastCrash"] = host ? ValueOf(d, "LastCrash") : null;
+            // Backups while the server runs: { State (null | holding | zipping), Next, Last, LastOk, LastMessage, Locked } (only while the server manager runs).
+            s["liveBackup"] = host ? ValueOf(d, "LiveBackup") as Dictionary<string, object> : null;
             s["now"] = DateTime.Now.ToString("s");
 
             var mgmtSettings = ReadManagementSettings();
@@ -3526,6 +3530,17 @@ namespace ServerPanel
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             WriteCommandFile("kick " + name);
             return Result(true, T(name + " sunucudan çıkarıldı. İsterse yeniden girebilir.", name + " was kicked from the server. They can rejoin if they want."));
+        }
+
+        // "Back up now" (server computer only): the server manager backs the world up without stopping the server (server-host.ps1
+        // __BACKUP_NOW__; it stays on this computer, like the scheduled backups while running). The result shows in the status and the log.
+        static Dictionary<string, object> BackupNow()
+        {
+            if (!IsServerReady()) return Result(false, ServerNotRunning);
+            var live = ValueOf(ReadStatus(), "LiveBackup") as Dictionary<string, object>;
+            if (live != null && Str(live, "State") != null) return Result(false, T("Bir yedek zaten alınıyor.", "A backup is already being made."));
+            WriteCommandFile("__BACKUP_NOW__");
+            return Result(true, T("Yedek alınıyor; sunucu açık kalır. Bitince yedek listesinde görünür.", "Making a backup; the server keeps running. It shows in the backup list when it is done."));
         }
 
         // ---------------------------------------------------------------- Console
@@ -5218,8 +5233,11 @@ namespace ServerPanel
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
             "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled",
-            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled", "CrashRestartEnabled"
+            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled", "CrashRestartEnabled", "RunningBackupHours"
         };
+        // Hours between backups while the server runs (RunningBackupHours; the same list as common.ps1 $RunningBackupHoursOptions);
+        // 0 = off, also when missing or invalid (a number only, never a string).
+        internal static readonly int[] RunningBackupHoursOptions = { 0, 1, 2, 4, 6 };
         // Minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; the same list as common.ps1
         // $AutoUpdateRestartOptions); 10 if missing or invalid.
         internal static readonly int[] AutoUpdateRestartOptions = { 5, 10, 30 };
@@ -6078,6 +6096,14 @@ namespace ServerPanel
             return n.HasValue && MinimapIntervalOptions.Contains(n.Value) ? n : null;
         }
 
+        // A JSON number that is one of RunningBackupHoursOptions (a string is not accepted, as in common.ps1); 0 (off) otherwise.
+        static int RunningBackupHoursOrZero(object o)
+        {
+            if (o is string) return 0;
+            int? n = ToIntOrNull(o);
+            return n.HasValue && RunningBackupHoursOptions.Contains(n.Value) ? n.Value : 0;
+        }
+
         static string MinimapLocalOnly
         {
             get { return T("Dünya haritası ayarları yalnızca sunucu bilgisayarından değiştirilebilir.", "The world map settings can only be changed on the server computer."); }
@@ -6202,6 +6228,8 @@ namespace ServerPanel
             // Crash auto-restart: off if missing or invalid (a feature never starts the server unless the user turned it on).
             o = ValueOf(raw, "CrashRestartEnabled");
             a["CrashRestartEnabled"] = o is bool && (bool)o;
+            // Backups while the server runs: off (0) if missing or invalid (the same rule as common.ps1).
+            a["RunningBackupHours"] = RunningBackupHoursOrZero(ValueOf(raw, "RunningBackupHours"));
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -6251,6 +6279,7 @@ namespace ServerPanel
             d["autoUpdateRestartMinutes"] = a["AutoUpdateRestartMinutes"];
             d["playerStatsEnabled"] = a["PlayerStatsEnabled"];
             d["crashRestartEnabled"] = a["CrashRestartEnabled"];
+            d["runningBackupHours"] = a["RunningBackupHours"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6419,6 +6448,15 @@ namespace ServerPanel
                                 bool? on = ToBoolOrNull(kv.Value);
                                 if (!on.HasValue) return Result(false, InvalidValue);
                                 a["CrashRestartEnabled"] = on.Value;
+                                break;
+                            }
+                        case "runningBackupHours":
+                            {
+                                // Only from the server computer: it pauses the world saves and uses disk space on this computer.
+                                if (!local) return Result(false, T("Çalışırken yedek ayarı yalnızca sunucu bilgisayarından değiştirilebilir.", "Backups while running can only be changed on the server computer."));
+                                int? hours = kv.Value is string ? null : ToIntOrNull(kv.Value);   // a number only, like common.ps1
+                                if (!hours.HasValue || !RunningBackupHoursOptions.Contains(hours.Value)) return Result(false, InvalidValue);
+                                a["RunningBackupHours"] = hours.Value;
                                 break;
                             }
                         case "updateCheckEnabled":
@@ -8175,6 +8213,7 @@ namespace ServerPanel
                     var summary = BackupNamePattern.IsMatch(f.Name) ? GetBackupSummary(f) : null;
                     r["worlds"] = RestorableWorlds(summary);
                     r["activeWorld"] = summary != null ? summary.ActiveWorld : null;
+                    r["kind"] = summary != null ? summary.Kind : "stop";   // stop | running (made while the server ran) | crash (made after a crash)
                     names.Add(f.Name);
                     list.Add(r);
                 }
@@ -8289,8 +8328,9 @@ namespace ServerPanel
             return summary;
         }
 
-        // Only the zip's table of contents is read: world folders that contain worlds/<folder>/level.dat and
-        // the level-name in the backup's server.properties (the world selected at the time).
+        // Only the zip's table of contents is read: world folders that contain worlds/<folder>/level.dat,
+        // the level-name in the backup's server.properties (the world selected at the time) and the kind in backup-info.json
+        // (common.ps1 New-Backup -Kind running | crash; a backup without it is a stop backup).
         static BackupSummary ReadBackupContents(string path)
         {
             var summary = new BackupSummary();
@@ -8315,6 +8355,18 @@ namespace ServerPanel
                             {
                                 var v = PropertyValue(sr.ReadToEnd(), "level-name");
                                 summary.ActiveWorld = string.IsNullOrEmpty(v) ? null : v;
+                            }
+                        }
+                        else if (name == "backup-info.json" && e.Length <= 65536)
+                        {
+                            using (var sr = new StreamReader(e.Open(), Encoding.UTF8, true))
+                            {
+                                Dictionary<string, object> info = null;
+                                try { info = new JavaScriptSerializer().DeserializeObject(sr.ReadToEnd()) as Dictionary<string, object>; }
+                                catch (ArgumentException) { }   // not JSON: a stop backup
+                                catch (InvalidOperationException) { }
+                                var kind = Str(info, "Kind");
+                                if (kind == "running" || kind == "crash") summary.Kind = kind;
                             }
                         }
                     }

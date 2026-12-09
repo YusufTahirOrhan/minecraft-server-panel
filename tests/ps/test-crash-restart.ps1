@@ -1,7 +1,8 @@
 ﻿# Crash auto-restart (CrashRestartEnabled): the pure verdict and stop-line checks of server-host.ps1, then the host run for real
 # in Java mode with the FAKE java.exe (tests\ps\fake-java.cs): a crash with the setting off, a crash that is restarted (players,
 # statistics, status 'restarting'), the server's own stop, a stop request during the wait, the limit, a first start that never
-# became ready, and a typed 'stop'. The scratch common.ps1 copy uses unique mutex names and a short restart delay.
+# became ready, and a typed 'stop'; the backup made after a crash of a ready server (Kind crash; no second one when the restart
+# is cancelled). The scratch common.ps1 copy uses unique mutex names and a short restart delay.
 . (Join-Path $PSScriptRoot 'setup-env.ps1') -TestName 'crash-restart'
 $commonText = [IO.File]::ReadAllText($commonPath, [Text.Encoding]::UTF8)
 $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10)
@@ -98,6 +99,7 @@ function Stop-Run($h, [string]$label) {
   Check $ok ($label + ': host exits')
 }
 $backups = { @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip' -ErrorAction SilentlyContinue).Count }
+$crashBackups = { @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip' -ErrorAction SilentlyContinue | Where-Object { (Get-BackupKind $_.FullName) -ceq 'crash' }).Count }
 
 # ================= A: setting off -> not restarted (today's behaviour) =================
 $before = & $backups
@@ -115,6 +117,7 @@ Check ((Get-HostLog).Contains('WARNING: the server stopped without a shutdown re
 
 # ================= B: crash restarted; then the server's own stop =================
 $before = & $backups
+$crashBefore = & $crashBackups
 $h = Start-Run $true 'B'
 try {
   $pid1 = (Read-StatusNow).ServerPid
@@ -136,14 +139,17 @@ $r = Get-RecordText
 $ls = Read-LastShutdown
 Check ((Get-Count $r 'START=ok') -eq 2) 'B: the server was started twice (the own stop was not restarted)'
 Check (@($ls.Crashes).Count -eq 1 -and @($ls.Crashes)[0].ExitCode -eq 7 -and -not $ls.RestartGaveUp -and $ls.Backup -and @($ls.Errors).Count -eq 0) ('B: last-shutdown: one crash, backup made: ' + ($ls | ConvertTo-Json -Compress -Depth 4))
-Check ((& $backups) -eq $before + 1) 'B: one backup (none at the crash)'
+Check ((& $backups) -eq $before + 2 -and (& $crashBackups) -eq $crashBefore + 1) 'B: two backups: one after the crash (Kind crash), one at the stop'
+Check ((Get-BackupKind ([string]$ls.Backup)) -ceq 'stop') 'B: the stop backup (the server was ready again) is a normal one'
 $log = Get-HostLog
+Check ($log -match 'Backup made after the crash: .*backup_[0-9_-]+\.zip' -and $log.IndexOf('Backup made after the crash') -lt $log.IndexOf('The server was started again')) 'B: log: the crash backup is made before the restart'
 Check ($log.Contains('The server stopped unexpectedly (exit code 7); restarting in 3 seconds (1/3).') -and $log -match 'The server was started again \(PID \d+\)\.') 'B: log: crash and restart lines'
 Check (-not $log.Contains('without a shutdown request') -and $log.Contains('The server stopped by its own stop command (/stop in the game or on the console).')) 'B: the own stop (op /stop) is not called a crash'
 Check (-not [IO.File]::Exists($StatusFile) -and -not [IO.File]::Exists($PositionsFile)) 'B: status.json and positions.json removed'
 
 # ================= C: a stop request during the wait cancels the restart =================
 $before = & $backups
+$crashBefore = & $crashBackups
 $h = Start-Run $true 'C'
 try {
   Write-CommandFile 'test-crash'
@@ -156,10 +162,12 @@ $ls = Read-LastShutdown
 $log = Get-HostLog
 Check ((Get-Count $r 'START=ok') -eq 1 -and -not $r.Contains('IN=say hello')) 'C: not started again; the command was not sent'
 Check ($log.Contains('A stop was requested; the server was not restarted.') -and $log.Contains('The server is waiting to restart; command not sent: say hello')) 'C: log: cancelled, command not sent'
-Check (@($ls.Crashes).Count -eq 1 -and $ls.Backup -and ((& $backups) -eq $before + 1)) ('C: the crashed world (it had been ready) is backed up: ' + ($ls | ConvertTo-Json -Compress -Depth 4))
+Check (@($ls.Crashes).Count -eq 1 -and $ls.Backup -and ((& $backups) -eq $before + 1) -and (& $crashBackups) -eq $crashBefore + 1) ('C: the crashed world (it had been ready) is backed up once, after the crash: ' + ($ls | ConvertTo-Json -Compress -Depth 4))
+Check ((Get-BackupKind ([string]$ls.Backup)) -ceq 'crash' -and $log.Contains('The backup made after the crash is the backup of this stop; no second backup was made.')) 'C: the stop request made no second backup; last-shutdown names the crash backup'
 
 # ================= D: the limit (3 restarts in 30 minutes) =================
 $before = & $backups
+$crashBefore = & $crashBackups
 $h = Start-Run $true 'D'
 try {
   [IO.File]::WriteAllText($crashFile, 'x')   # every restart now crashes before it is ready
@@ -169,9 +177,9 @@ try {
 $r = Get-RecordText
 $ls = Read-LastShutdown
 Check ((Get-Count $r 'START=ok') -eq 1 -and (Get-Count $r 'START=crash') -eq 3) ('D: 1 good start, 3 restarts that crashed: ' + (($r -split "`n" | Where-Object { $_ -like 'START=*' }) -join ','))
-Check ($ls.RestartGaveUp -eq $true -and @($ls.Crashes).Count -eq 4 -and -not $ls.Backup) ('D: last-shutdown: gave up after 4 crashes, no backup of a world that does not open: ' + ($ls | ConvertTo-Json -Compress -Depth 4))
+Check ($ls.RestartGaveUp -eq $true -and @($ls.Crashes).Count -eq 4 -and $ls.Backup -and (Get-BackupKind ([string]$ls.Backup)) -ceq 'crash') ('D: last-shutdown: gave up after 4 crashes; the only backup is the one made after the first crash (the world was ready then), none of a world that does not open: ' + ($ls | ConvertTo-Json -Compress -Depth 4))
 Check ((@($ls.Errors) -join ' ') -like '*restarted 3 times in 30 minutes and stopped again*') 'D: error explains the limit'
-Check ((& $backups) -eq $before) 'D: existing backups kept'
+Check ((& $backups) -eq $before + 1 -and (& $crashBackups) -eq $crashBefore + 1) 'D: existing backups kept; one crash backup added'
 
 # ================= E: the first start never became ready -> not restarted =================
 [IO.File]::WriteAllText($crashFile, 'x')

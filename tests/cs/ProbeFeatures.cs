@@ -61,7 +61,7 @@ static partial class ProbeFeatures
         P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
         P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, CrashRestartTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, CrashRestartTests, LiveBackupTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }

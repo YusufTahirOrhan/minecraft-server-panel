@@ -5,7 +5,7 @@
 //   java.exe -version                                         prints a version line
 //   java.exe ... -jar paper.jar --nogui ...                   a tiny "server": Paper-like log lines, answers list, data get entity,
 //                                                             stop, and test commands (test-join, test-join-floodgate, test-leave,
-//                                                             test-chat, ...)
+//                                                             test-chat, ...), save-off / save-all flush / save-on
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -17,6 +17,7 @@ public static class FakeJava
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
     static StreamWriter output;
     static readonly List<string> players = new List<string>();
+    static bool savingOff;
 
     static void Record(string s)
     {
@@ -97,6 +98,29 @@ public static class FakeJava
             {
                 Say("Stopping the server");
                 return 0;
+            }
+            // Saving control (backups while running). FAKE_JAVA_SAVE=hang: no answer to save-off (the host's hold cap must resume);
+            // FAKE_JAVA_SAVE=fail: save-all fails.
+            if (line == "save-off" || line == "save-on" || line == "save-all flush" || line == "save-all")
+            {
+                var saveMode = Environment.GetEnvironmentVariable("FAKE_JAVA_SAVE") ?? "ok";
+                if (line == "save-off")
+                {
+                    if (saveMode == "hang") continue;
+                    Say(savingOff ? "System chat: Saving is already turned off" : "System chat: Automatic saving is now disabled");
+                    savingOff = true;
+                }
+                else if (line == "save-on")
+                {
+                    Say(savingOff ? "System chat: Automatic saving is now enabled" : "System chat: Saving is already turned on");
+                    savingOff = false;
+                }
+                else
+                {
+                    Say("System chat: Saving the game (this may take a moment!)");
+                    Say(saveMode == "fail" ? "System chat: Unable to save the game (is there enough disk space?)" : "System chat: Saved the game");
+                }
+                continue;
             }
             if (line == "list")
             {

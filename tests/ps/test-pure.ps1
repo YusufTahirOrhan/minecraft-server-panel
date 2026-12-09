@@ -268,6 +268,21 @@ foreach ($v in 2048, 3072, 4096, 6144, 8192) {
   [IO.File]::WriteAllText($ManagementSettingsFile, '{"JavaMemoryMB":' + $v + '}', $utf8e)
   Check ((Get-ManagementSettings).JavaMemoryMB -eq $v) ('edition: memory option ' + $v)
 }
+# Backups while running (RunningBackupHours): off by default; only the numbers 0/1/2/4/6 (the same rule as ServerPanel.cs).
+Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue
+Check ((Get-ManagementSettings).RunningBackupHours -eq 0) 'running backups: off (0) by default'
+foreach ($v in 0, 1, 2, 4, 6) {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"RunningBackupHours":' + $v + '}', $utf8e)
+  $h = (Get-ManagementSettings).RunningBackupHours
+  Check ($h -is [int] -and $h -eq $v) ('running backups: option ' + $v)
+}
+[IO.File]::WriteAllText($ManagementSettingsFile, '{"RunningBackupHours":2.0}', $utf8e)
+Check ((Get-ManagementSettings).RunningBackupHours -eq 2) 'running backups: 2.0 -> 2'
+foreach ($v in @('"1"', '"2"', 'true', 'null', '3', '-1', '1.5', '12', '24', '1e30', '[1]', '{"a":1}')) {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"RunningBackupHours":' + $v + ',"AutoShutdownMinutes":30}', $utf8e)
+  $a = Get-ManagementSettings
+  Check ($a.RunningBackupHours -eq 0 -and $a.AutoShutdownMinutes -eq 30) ('running backups: invalid ' + $v + ' -> 0 (off); other settings kept')
+}
 [IO.File]::WriteAllText($ManagementSettingsFile, '{"ServerEdition":"java"', $utf8e)
 Check ((Get-ServerEdition) -ceq 'bedrock') 'edition: unreadable settings -> bedrock'
 Remove-Item -LiteralPath $ManagementSettingsFile -Force

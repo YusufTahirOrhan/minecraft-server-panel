@@ -445,6 +445,10 @@ function Update-ManagementSettings {
   if ([bool]$new.ChangePowerPlan -ne [bool]$script:settings.ChangePowerPlan) {
     Write-Log (Get-LocalizedText 'Güç planı ayarı değişti; sunucu bir sonraki açılışında geçerli olacak.' 'Power plan setting changed; it takes effect the next time the server starts.')
   }
+  if ([int]$new.RunningBackupHours -ne [int]$script:settings.RunningBackupHours) {
+    if ([int]$new.RunningBackupHours -gt 0) { Write-Log ((Get-LocalizedText 'Çalışırken yedek ayarı değişti: {0} saatte bir (yalnızca biri oynadıysa).' 'Backups while running changed: every {0} hour(s) (only if someone played).') -f [int]$new.RunningBackupHours) }
+    else { Write-Log (Get-LocalizedText 'Çalışırken yedek kapatıldı.' 'Backups while running turned off.') }
+  }
   $scheduledChanged = ([bool]$new.ScheduledStopEnabled -ne [bool]$script:settings.ScheduledStopEnabled) -or ([bool]$new.ScheduledStopEnabled -and [string]$new.ScheduledStopTime -cne [string]$script:settings.ScheduledStopTime)
   $oldInternet = [bool]$script:settings.InternetEnabled
   $script:settings = $new
@@ -467,6 +471,7 @@ function Write-StatusPlayers {
 function Set-PlayerJoined([string]$name, [string]$xuid) {
   $now = (Get-Date).ToString('s')
   $script:idleSince = $null
+  $script:playedSinceBackup = $true   # a backup while running is made only if someone played since the last one
   $d = [ordered]@{ Name = $name }
   $d[$script:playerIdKey] = $xuid   # Bedrock: Xuid; Java: Uuid
   $d.Joined = $now
@@ -654,7 +659,9 @@ function Test-BdsText([string]$s, $texts) {
 # (paths relative to the worlds folder; an optional "[time INFO]" prefix and an optional "worlds/" in front are accepted).
 # Returns $null if the line is not such a list, else @{ Files = list of @{ Name; Length } (only <world>/db/ files with a
 # database file name); Rejected = number of entries refused (backslash, "..", rooted path) }.
-function ConvertFrom-SaveQueryList([string]$line, [string]$world) {
+# -AllFiles (backups while the server runs): every <world>/... file, Name = its path inside the world folder ('db/CURRENT',
+# 'level.dat'), with the same safety rules (an empty or '.' part is refused too).
+function ConvertFrom-SaveQueryList([string]$line, [string]$world, [switch]$AllFiles) {
   $text = ($line -replace '^\s*\[[^\]]*\]\s*', '').Trim()
   if (-not $text) { return $null }
   $found = [regex]::Matches($text, '(?<p>[^,]+?):(?<n>[0-9]{1,15})(?:\s*,\s*|\s*$)')
@@ -667,6 +674,14 @@ function ConvertFrom-SaveQueryList([string]$line, [string]$world) {
     $path = $m.Groups['p'].Value.Trim()
     if ($path.Contains('\') -or $path.Contains('..') -or $path.StartsWith('/') -or $path -match '^[A-Za-z]:') { $rejected++; continue }
     $parts = @($path.Split('/'))
+    if ($AllFiles) {
+      if ($parts.Count -ge 3 -and $parts[0] -ceq 'worlds' -and $parts[1] -eq $world -and $parts[0] -ne $world) { $parts = @($parts[1..($parts.Count - 1)]) }
+      if ($parts.Count -lt 2 -or $parts[0] -ne $world) { continue }
+      $inner = @($parts[1..($parts.Count - 1)])
+      if (@($inner | Where-Object { $_ -eq '' -or $_ -eq '.' }).Count -gt 0) { $rejected++; continue }
+      $files.Add(@{ Name = ($inner -join '/'); Length = [long]$m.Groups['n'].Value })
+      continue
+    }
     if ($parts.Count -eq 4 -and $parts[0] -ceq 'worlds') { $parts = @($parts[1], $parts[2], $parts[3]) }
     if ($parts.Count -ne 3 -or $parts[0] -ne $world -or $parts[1] -cne 'db') { continue }
     if ($parts[2] -cnotmatch '^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(log|ldb|sst))$') { continue }
@@ -734,7 +749,7 @@ function Get-MinimapRefusal([datetime]$now) {
   if ([string]$status.Status -ne 'running') { return 'not running' }
   if (-not $status.World) { return 'no world' }
   if ($script:userSaveHold) { return 'user save hold' }
-  if ($script:minimap) { return 'busy' }
+  if ($script:minimap -or $script:liveBackup) { return 'busy' }   # one save pause at a time: a backup while running excludes the map
   if (($now - $script:minimapLastHold).TotalSeconds -lt $MinimapHoldGapSeconds) { return 'too soon' }
   return $null
 }
@@ -855,13 +870,366 @@ function Receive-MinimapLine([string]$s) {
   return $false
 }
 
-# A console command typed by the user (from the panel): 'save hold' / 'save resume' are tracked (no map snapshot while the user
-# holds saving); any 'save ...' command first ends a snapshot in progress (with its 'save resume'), then goes to the server.
+# A console command typed by the user (from the panel): 'save hold' / 'save resume' (Java: 'save-off' / 'save-on') are tracked (no map
+# snapshot or backup while running while the user holds saving); any save command (Bedrock 'save ...', Java 'save-on|off|all') first
+# ends a snapshot or a backup while running in progress (with its resume), then goes to the server.
 function Register-ConsoleCommand([string]$line, [datetime]$now) {
+  $typed = Get-LocalizedText 'konsoldan save komutu geldi' 'a save command was typed on the console'
+  if ($script:javaMode) {
+    if ($line -notmatch '^\s*/?save-(on|off|all)\b') { return }
+    if ($script:liveBackup) { Stop-LiveBackup $typed $now }
+    if ($line -match '^\s*/?save-off\b') { $script:userSaveHold = $true }
+    elseif ($line -match '^\s*/?save-on\b') { $script:userSaveHold = $false }
+    return
+  }
   if ($line -notmatch '^\s*/?save(\s|$)') { return }
-  if ($script:minimap) { Stop-MinimapSnapshot (Get-LocalizedText 'konsoldan save komutu geldi' 'a save command was typed on the console') $now }
+  if ($script:liveBackup) { Stop-LiveBackup $typed $now }
+  if ($script:minimap) { Stop-MinimapSnapshot $typed $now }
   if ($line -match '^\s*/?save\s+hold\b') { $script:userSaveHold = $true }
   elseif ($line -match '^\s*/?save\s+resume\b') { $script:userSaveHold = $false }
+}
+
+# --- Backups while the server runs (RunningBackupHours; the panel's "Back up now" sends __BACKUP_NOW__) ---
+# Every RunningBackupHours hours (counted from the moment the server became ready, then from the last backup) and only if someone
+# played since the last one, the world is backed up without stopping the server. The host pauses the world saves and never blocks
+# its loop: Bedrock 'save hold' -> 'save query' every second until BDS lists the files; Java 'save-off' -> 'save-all flush'. Then
+# app\live-backup.ps1 (hidden, below-normal priority) copies the files to app\backup-staging\<id> and writes copied.json; saving is
+# resumed right then ('save resume' / 'save-on'), and the worker zips the copy as a 'running' backup (the newest 3 of those are kept,
+# inside the cap of 10). Once the pause was sent, the resume is ALWAYS sent exactly once (Stop-LiveBackup): after the copy, after
+# $LiveBackupHoldCapSeconds at the latest, when the worker ends without copied.json, when a command cannot be sent, before a
+# shutdown goes on, when a save command is typed on the console, in the outer catch and finally, and after a crash. One save pause
+# at a time: the map snapshot and this backup exclude each other (a scheduled backup waits for the map). Not made during a
+# shutdown, while the user holds saving, within $LiveBackupQuietMinutes of the scheduled stop (its backup comes anyway), or without
+# twice the world's size plus 512 MB free on the drive. The worker's exchange lines are kept out of the log. Running backups stay
+# on this computer (no backup folder copies, no cloud upload); the shutdown backup still goes everywhere.
+$LiveBackupHoldCapSeconds = 300     # saving is resumed at the latest this long after the pause (file list or copy too slow)
+$LiveBackupZipCapMinutes = 60       # a worker still zipping after this long is stopped
+$LiveBackupQuietMinutes = 15        # no scheduled backup this close to the scheduled stop
+$LiveBackupLockedRetryHours = 24    # Bedrock kept its files locked: scheduled backups are tried again after this long
+$LiveBackupLockFile = Join-Path $AppDir 'live-backup-locked.txt'   # time of the last "files locked" result (Bedrock)
+$script:liveBackup = $null                     # the backup in progress (one at a time)
+$script:liveBackupLast = $null                 # the last backup (or attempt); starts when the server becomes ready
+$script:liveBackupRequested = $false           # __BACKUP_NOW__ waiting for its turn (e.g. while a map snapshot runs)
+$script:liveBackupSwallowUntil = [datetime]::MinValue
+$script:liveBackupLockedAt = $null
+$script:playedSinceBackup = $false             # someone joined since the last backup (set in Set-PlayerJoined)
+$script:crashBackup = $null                    # the backup made after a crash in this session (New-Backup result)
+
+# Is a scheduled backup due? No side effects. $busy: another save pause (map, user hold) or Windows shutting down.
+function Test-LiveBackupDue([int]$hours, $last, [bool]$played, [string]$statusName, [bool]$shutdown, [bool]$busy, $scheduledAt, [datetime]$now) {
+  if ($hours -le 0 -or $statusName -ne 'running' -or $shutdown -or $busy -or -not $played -or $null -eq $last) { return $false }
+  $age = ($now - [datetime]$last).TotalHours
+  if ($age -ge 0 -and $age -lt $hours) { return $false }   # a clock that moved backwards makes it due
+  if ($null -ne $scheduledAt) {
+    $left = ([datetime]$scheduledAt - $now).TotalMinutes
+    if ($left -ge 0 -and $left -lt $LiveBackupQuietMinutes) { return $false }
+  }
+  return $true
+}
+
+function New-LiveBackupStatus { [ordered]@{ State = $null; Next = $null; Last = $null; LastOk = $null; LastMessage = $null; Locked = $false } }
+
+# status.json LiveBackup: State $null | 'holding' (saving paused, files being copied) | 'zipping'; written only on a change.
+function Set-LiveBackupState($state) {
+  if (-not $status) { return }
+  if ($null -eq $status.LiveBackup) { $status.LiveBackup = New-LiveBackupStatus }
+  if ([string]$status.LiveBackup.State -ceq [string]$state) { return }
+  $status.LiveBackup.State = $state
+  try { Write-Status $status } catch { }
+}
+
+function Set-LiveBackupResult([bool]$ok, $message) {
+  if (-not $status) { return }
+  if ($null -eq $status.LiveBackup) { $status.LiveBackup = New-LiveBackupStatus }
+  $l = $status.LiveBackup
+  $l.State = $null; $l.Last = (Get-Date).ToString('s'); $l.LastOk = $ok; $l.LastMessage = $message
+  $l.Locked = $null -ne $script:liveBackupLockedAt
+  try { Write-Status $status } catch { }
+}
+
+# Next scheduled backup for the panel ($null: off, not running, or due as soon as someone plays).
+function Update-LiveBackupNext([datetime]$now) {
+  if (-not $status -or $null -eq $status.LiveBackup) { return }
+  $next = $null
+  $hours = [int]$script:settings.RunningBackupHours
+  if ($hours -gt 0 -and $null -ne $script:liveBackupLast -and [string]$status.Status -eq 'running' -and $null -eq $script:liveBackupLockedAt) {
+    $at = ([datetime]$script:liveBackupLast).AddHours($hours)
+    if ($at -gt $now -or $script:playedSinceBackup) { $next = $at.ToString('s') }
+  }
+  if ([string]$status.LiveBackup.Next -cne [string]$next) { $status.LiveBackup.Next = $next; try { Write-Status $status } catch { } }
+}
+
+function Get-LiveBackupLockedText { Get-LocalizedText 'Bu sunucu sürümü dosyaları kilitli tutuyor; çalışırken yedek alınamıyor, yedek kapanışta alınır.' 'This server version keeps the world files locked; backups while running are not possible, the backup is made at shutdown.' }
+
+# A Bedrock "files locked" result within the last 24 hours (also from an earlier session) stops the scheduled attempts.
+function Read-LiveBackupLock([datetime]$now) {
+  $script:liveBackupLockedAt = $null
+  try {
+    if (-not [IO.File]::Exists($LiveBackupLockFile)) { return }
+    $t = ConvertFrom-StatsTime ([IO.File]::ReadAllText($LiveBackupLockFile).Trim())
+    if ($t -and $t -le $now -and ($now - $t).TotalHours -lt $LiveBackupLockedRetryHours) { $script:liveBackupLockedAt = $t }
+  } catch { }
+}
+
+# Starts the worker (hidden, below-normal priority); returns the process. Tests replace it.
+function Start-LiveBackupProcess([string]$manifest) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo((Join-Path $PSHOME 'powershell.exe'))
+  $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $LiveBackupScript + '" -ManifestPath "' + $manifest + '"'
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WorkingDirectory = $AppDir
+  $w = [System.Diagnostics.Process]::Start($psi)
+  try { $w.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }
+  return $w
+}
+
+function Read-LiveBackupJson([string]$path) {
+  try { if ([IO.File]::Exists($path)) { return (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8))) } } catch { }
+  return $null
+}
+
+# The panel's "Back up now" (__BACKUP_NOW__): refused while stopping, before the server is ready, while one runs or while the user
+# holds saving; otherwise it starts as soon as no map snapshot runs (no interval, no "someone played" rule).
+function Request-LiveBackup([datetime]$now) {
+  $why = $null
+  if ($shutdown) { $why = Get-LocalizedText 'sunucu kapanıyor' 'the server is shutting down' }
+  elseif ([string]$status.Status -ne 'running') { $why = Get-LocalizedText 'sunucu henüz hazır değil' 'the server is not ready yet' }
+  elseif ($script:liveBackup -or $script:liveBackupRequested) { $why = Get-LocalizedText 'bir yedek zaten alınıyor' 'a backup is already being made' }
+  elseif ($script:userSaveHold) { $why = Get-LocalizedText 'kayıt konsoldan durdurulmuş (save hold / save-off)' 'saving was paused on the console (save hold / save-off)' }
+  if ($why) { Write-Log ((Get-LocalizedText 'Şimdi yedek alınamadı: ' 'Could not back up now: ') + $why); return }
+  $script:liveBackupRequested = $true
+}
+
+# Starts a backup while running: the free space check, the staging folder, then the save pause.
+function Start-LiveBackup([bool]$manual, [datetime]$now) {
+  $script:liveBackupRequested = $false
+  $script:liveBackupLast = $now
+  $world = [string]$status.World
+  $mode = 'bedrock'
+  $bytes = [long]0
+  if ($script:javaMode) { $mode = 'java'; $bytes = Get-FolderBytes $WorldsDir }
+  elseif ($world) { $bytes = Get-FolderBytes (Join-Path $WorldsDir $world) }
+  $reason = $null
+  if (-not $script:javaMode -and -not $world) { $reason = Get-LocalizedText 'dünya adı bilinmiyor' 'the world name is not known' }
+  if (-not $reason) { $reason = Get-LiveBackupSpaceProblem $bytes $BackupStagingDir }
+  $id = $now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)
+  $dir = Join-Path $BackupStagingDir $id
+  if (-not $reason) { try { [void][IO.Directory]::CreateDirectory($dir) } catch { $reason = $_.Exception.Message } }
+  if ($reason) {
+    Write-Log ((Get-LocalizedText 'WARNING: çalışırken yedek alınamadı (kayıt sürdürüldü): {0}' 'WARNING: the backup while running failed (saving was resumed): {0}') -f $reason)
+    Set-LiveBackupResult $false $reason
+    return
+  }
+  $b = @{ Id = $id; Mode = $mode; World = $world; Dir = $dir; Manual = $manual; Start = $now; HoldSent = $null; ResumeSent = $null; Stage = 'hold'
+          NextQuery = $now.AddMilliseconds($MinimapQueryFirstMs); Queries = 0; Ready = $false; List = $null; OffAck = $false; Flushed = $false
+          FlushFailed = $false; Worker = $null; ZipStart = $null }
+  $script:liveBackup = $b
+  Write-Log (Get-LocalizedText 'Çalışırken yedek başlıyor.' 'Starting a backup while the server runs.')
+  Set-LiveBackupState 'holding'
+  try {
+    if ($script:javaMode) { $b.Stage = 'off'; Send-ServerInputRaw $LiveBackupJava.Off }
+    else { Send-ServerInputRaw $MinimapBds.Hold }
+    $b.HoldSent = $now
+  } catch { Stop-LiveBackup ((Get-LocalizedText 'kayıt duraklatılamadı: ' 'could not pause saving: ') + $_.Exception.Message) $now }
+}
+
+# Resumes saving once ('save resume' / 'save-on'); nothing if the pause was never sent or the server program has ended.
+function Resume-LiveBackupSaving($b, [datetime]$now) {
+  if (-not $b.HoldSent -or $b.ResumeSent) { return }
+  $b.ResumeSent = $now
+  $script:liveBackupSwallowUntil = $now.AddSeconds($MinimapSwallowSeconds)
+  if ($p -and $p.HasExited) { return }
+  $command = $MinimapBds.Resume
+  if ($b.Mode -ceq 'java') { $command = $LiveBackupJava.On }
+  try { Send-ServerInputRaw $command }
+  catch { Write-Log ((Get-LocalizedText 'WARNING: çalışırken yedek için kayıt sürdürülemedi: ' 'WARNING: could not resume saving after the backup while running: ') + $_.Exception.Message) }
+}
+
+# Ends the backup in progress early: resume (once), then a worker still copying or zipping is stopped (the shutdown or crash backup
+# replaces it) and the staging folder removed. $reason is logged as a warning.
+function Stop-LiveBackup([string]$reason, [datetime]$now = (Get-Date)) {
+  $b = $script:liveBackup
+  if (-not $b) { return }
+  $script:liveBackup = $null
+  try { Resume-LiveBackupSaving $b $now }
+  finally {
+    if ($b.Worker) {
+      try { if (-not $b.Worker.HasExited) { $b.Worker.Kill(); [void]$b.Worker.WaitForExit(5000) } } catch { }
+      try { $b.Worker.Dispose() } catch { }
+    }
+    Remove-Item -LiteralPath $b.Dir -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $reason) { $reason = Get-LocalizedText 'durduruldu' 'stopped' }
+    Write-Log ((Get-LocalizedText 'WARNING: çalışırken yedek alınamadı (kayıt sürdürüldü): {0}' 'WARNING: the backup while running failed (saving was resumed): {0}') -f $reason)
+    Set-LiveBackupResult $false $reason
+  }
+}
+
+# The files can be copied: manifest.json for the worker, then the worker.
+function Start-LiveBackupCopy($b, [datetime]$now) {
+  try {
+    $files = New-Object 'System.Collections.Generic.List[object]'
+    if ($b.Mode -ceq 'bedrock') { foreach ($f in $b.List.Files) { $files.Add([ordered]@{ Name = [string]$f.Name; Length = [long]$f.Length }) } }
+    $manifest = [ordered]@{ Id = $b.Id; Edition = $Edition; Mode = $b.Mode; World = $b.World; SpareBytes = [long]$LiveBackupSpareBytes }
+    $manifest['Files'] = [object[]]$files.ToArray()
+    $path = Join-Path $b.Dir 'manifest.json'
+    Write-FileAtomic $path (ConvertTo-Json -InputObject $manifest -Depth 4)
+    $b.Worker = Start-LiveBackupProcess $path
+    $b.Stage = 'copying'
+  } catch { Stop-LiveBackup ((Get-LocalizedText 'kopyalama başlatılamadı: ' 'could not start the copy: ') + $_.Exception.Message) $now }
+}
+
+# The worker has finished zipping: result.json, the log lines, the staging folder removed.
+function Complete-LiveBackup($b, [datetime]$now) {
+  $script:liveBackup = $null
+  $code = $null
+  try { $code = $b.Worker.ExitCode } catch { }
+  try { $b.Worker.Dispose() } catch { }
+  $r = Read-LiveBackupJson (Join-Path $b.Dir 'result.json')
+  Remove-Item -LiteralPath $b.Dir -Recurse -Force -ErrorAction SilentlyContinue
+  if ($r -and $r.Ok -eq $true -and $code -eq 0) {
+    $seconds = 0
+    if ($b.HoldSent -and $b.ResumeSent) { $seconds = [math]::Round(($b.ResumeSent - $b.HoldSent).TotalSeconds, 1) }
+    Write-Log ((Get-LocalizedText 'Çalışırken yedek alındı: {0} ({1} MB); kayıt {2} sn bekletildi.' 'Backup made while running: {0} ({1} MB); saving was paused for {2} s.') -f [string]$r.Path, $r.MB, $seconds)
+    foreach ($s in @($r.Deleted)) { if ($s) { Write-Log ((Get-LocalizedText 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) } }
+    $script:playedSinceBackup = $playerDetails.Count -gt 0
+    if ($b.Mode -ceq 'bedrock' -and $null -ne $script:liveBackupLockedAt) { $script:liveBackupLockedAt = $null; Remove-Item -LiteralPath $LiveBackupLockFile -Force -ErrorAction SilentlyContinue }
+    Set-LiveBackupResult $true $null
+    return
+  }
+  $message = $null
+  if ($r -and $r.Message) { $message = [string]$r.Message } else { $message = (Get-LocalizedText 'yedekleme işlemi bitmedi (çıkış kodu {0})' 'the backup process did not finish (exit code {0})') -f $code }
+  Write-Log ((Get-LocalizedText 'WARNING: çalışırken yedek alınamadı (kayıt sürdürüldü): {0}' 'WARNING: the backup while running failed (saving was resumed): {0}') -f $message)
+  Set-LiveBackupResult $false $message
+}
+
+# Called on every loop round while a backup is in progress.
+function Step-LiveBackup([datetime]$now) {
+  $b = $script:liveBackup
+  if (-not $b) { return }
+  if ($b.Stage -ne 'zipping' -and ($now - $b.Start).TotalSeconds -ge $LiveBackupHoldCapSeconds) {
+    Stop-LiveBackup ((Get-LocalizedText 'dosyalar {0} saniyede kopyalanamadı' 'the files could not be copied within {0} seconds') -f $LiveBackupHoldCapSeconds) $now
+    return
+  }
+  switch ($b.Stage) {
+    'hold' {
+      if ($null -ne $b.List) {
+        if ($b.List.Files.Count -eq 0) { Stop-LiveBackup (Get-LocalizedText 'listede dosya yok' 'the list has no files') $now }
+        else { Start-LiveBackupCopy $b $now }
+        return
+      }
+      if ($now -ge $b.NextQuery) {
+        $b.NextQuery = $now.AddMilliseconds($MinimapQueryEveryMs)
+        $b.Queries++
+        try { Send-ServerInputRaw $MinimapBds.Query }
+        catch { Stop-LiveBackup ((Get-LocalizedText 'save query gönderilemedi: ' 'could not send save query: ') + $_.Exception.Message) $now }
+      }
+    }
+    'off' {
+      if ($b.OffAck) {
+        try { $b.Stage = 'flush'; Send-ServerInputRaw $LiveBackupJava.Flush }
+        catch { Stop-LiveBackup ((Get-LocalizedText 'save-all gönderilemedi: ' 'could not send save-all: ') + $_.Exception.Message) $now }
+      }
+    }
+    'flush' {
+      if ($b.FlushFailed) { Stop-LiveBackup (Get-LocalizedText 'sunucu dünyayı kaydedemedi' 'the server could not save the world') $now }
+      elseif ($b.Flushed) { Start-LiveBackupCopy $b $now }
+    }
+    'copying' {
+      $exited = $b.Worker.HasExited
+      $c = Read-LiveBackupJson (Join-Path $b.Dir 'copied.json')
+      if ($c) {
+        Resume-LiveBackupSaving $b $now
+        if ($c.Ok -eq $true) { $b.Stage = 'zipping'; $b.ZipStart = $now; Set-LiveBackupState 'zipping'; return }
+        $reason = [string]$c.Message
+        if ($c.Locked -eq $true -and $b.Mode -ceq 'bedrock') {
+          $script:liveBackupLockedAt = $now
+          try { [IO.File]::WriteAllText($LiveBackupLockFile, $now.ToString('s')) } catch { }
+          $reason = Get-LiveBackupLockedText
+        }
+        if (-not $reason) { $reason = Get-LocalizedText 'dosyalar kopyalanamadı' 'could not copy the files' }
+        Stop-LiveBackup $reason $now
+      } elseif ($exited) {
+        $code = $null
+        try { $code = $b.Worker.ExitCode } catch { }
+        Stop-LiveBackup ((Get-LocalizedText 'kopyalama işlemi bitti ama dosyaları kopyalamadı (çıkış kodu {0})' 'the copy process ended without copying the files (exit code {0})') -f $code) $now
+      }
+    }
+    'zipping' {
+      if ($b.Worker.HasExited) { Complete-LiveBackup $b $now }
+      elseif (($now - $b.ZipStart).TotalMinutes -ge $LiveBackupZipCapMinutes) { Stop-LiveBackup ((Get-LocalizedText 'yedek {0} dakikada sıkıştırılamadı' 'the backup could not be zipped within {0} minutes') -f $LiveBackupZipCapMinutes) $now }
+    }
+  }
+}
+
+# If a server output line belongs to the backup's save exchange, takes it and returns $true (such lines are not logged).
+function Receive-LiveBackupLine([string]$s) {
+  $b = $script:liveBackup
+  if (-not $b -and $script:minimap) { return $false }   # a map snapshot started right after a backup: its answers are its own
+  if ($script:javaMode) {
+    if (-not $b -and (Get-Date) -gt $script:liveBackupSwallowUntil) { return $false }
+    $k = Get-JavaSaveAnswer $s
+    if (-not $k) { return $false }
+    if (-not $b) { return $true }   # 'save-on' answered shortly after the resume
+    if ($k -ceq 'OffAck' -and $b.Stage -eq 'off') { $b.OffAck = $true }
+    elseif ($k -ceq 'FlushAck' -and $b.Stage -eq 'flush') { $b.Flushed = $true }
+    elseif ($k -ceq 'Failed' -and $b.Stage -eq 'flush') { $b.FlushFailed = $true }
+    return $true
+  }
+  if (-not $b) {
+    if ((Get-Date) -gt $script:liveBackupSwallowUntil) { return $false }
+    if ((Test-BdsText $s $MinimapBds.Resumed) -or (Test-BdsText $s $MinimapBds.NotReady) -or (Test-BdsText $s $MinimapBds.Ready)) { return $true }
+    if ($s.Contains('/db/') -and $null -ne (ConvertFrom-SaveQueryList $s '' -AllFiles)) { return $true }
+    return $false
+  }
+  if ((Test-BdsText $s $MinimapBds.HoldAck) -or (Test-BdsText $s $MinimapBds.Already) -or (Test-BdsText $s $MinimapBds.NotReady) -or (Test-BdsText $s $MinimapBds.Resumed)) { return $true }
+  foreach ($t in @($MinimapBds.Ready)) {
+    $i = $s.IndexOf([string]$t, [StringComparison]::OrdinalIgnoreCase)
+    if ($i -ge 0) {
+      $b.Ready = $true
+      $rest = $s.Substring($i + ([string]$t).Length).TrimStart('.', ' ', ':')
+      if ($rest -and $null -eq $b.List) { $b.List = ConvertFrom-SaveQueryList $rest $b.World -AllFiles }
+      return $true
+    }
+  }
+  if ($b.Ready -or $s.Contains('/db/')) {
+    $list = ConvertFrom-SaveQueryList $s $b.World -AllFiles
+    if ($null -ne $list) {
+      if ($null -eq $b.List) { $b.List = $list }   # a later answer (a query that crossed the list) is only swallowed
+      return $true
+    }
+  }
+  return $false
+}
+
+# Main loop, while the server program runs: drives the backup in progress, or starts one that is due or was asked for.
+function Invoke-LiveBackupCheck([datetime]$now) {
+  if ($script:liveBackup) { Step-LiveBackup $now; return }
+  Update-LiveBackupNext $now
+  $busy = [bool]($script:minimap -or $script:userSaveHold -or (Test-SessionEnding))
+  if ($script:liveBackupRequested) {
+    if ($shutdown -or [string]$status.Status -ne 'running') { $script:liveBackupRequested = $false }
+    elseif (-not $busy) { Start-LiveBackup $true $now }
+    return
+  }
+  if ($null -ne $script:liveBackupLockedAt -and -not $script:javaMode) {
+    if (($now - $script:liveBackupLockedAt).TotalHours -lt $LiveBackupLockedRetryHours -and $now -ge $script:liveBackupLockedAt) { return }
+    $script:liveBackupLockedAt = $null
+  }
+  if (Test-LiveBackupDue ([int]$script:settings.RunningBackupHours) $script:liveBackupLast $script:playedSinceBackup ([string]$status.Status) ([bool]$shutdown) $busy $script:scheduledStopAt $now) {
+    Start-LiveBackup $false $now
+  }
+}
+
+# After a crash (the server program is gone, nothing reads its output now): the world of an instance that had been ready is backed
+# up on the host thread. It counts toward the newest 3 running/crash backups, so good stop backups are not pushed out.
+function Invoke-CrashBackup {
+  try {
+    $made = New-Backup -Kind crash
+    $script:crashBackup = $made
+    $script:playedSinceBackup = $false
+    Write-Log ((Get-LocalizedText 'Çökme sonrası yedek alındı: {0} ({1} MB).' 'Backup made after the crash: {0} ({1} MB).') -f $made.Path, $made.MB)
+    foreach ($s in $made.Deleted) { Write-Log ((Get-LocalizedText 'Eski yedek silindi: ' 'Old backup deleted: ') + $s) }
+  } catch { Write-Log ((Get-LocalizedText 'WARNING: çökme sonrası yedek alınamadı: ' 'WARNING: could not make the backup after the crash: ') + $_.Exception.Message) }
 }
 
 # Texts sent to the game are inside JSON: ConvertTo-JsonEscaped (common.ps1) escapes non-ASCII characters as \uXXXX.
@@ -1216,7 +1584,10 @@ function Invoke-CrashRestart {
   $n = @($times | Where-Object { $null -ne $_ -and ($now - $_).TotalMinutes -lt $CrashRestartWindowMinutes }).Count + 1
   Write-Log ('WARNING: ' + ((Get-LocalizedText 'Sunucu beklenmedik şekilde kapandı (çıkış kodu {0}); {1} saniye sonra yeniden başlatılıyor ({2}/{3}).' 'The server stopped unexpectedly (exit code {0}); restarting in {1} seconds ({2}/{3}).') -f $code, $CrashRestartDelaySeconds, $n, $CrashRestartLimit))
   # Close this run: the map snapshot ('save resume' is not needed, the server is gone), online play (the tunnel points at a dead
-  # port; it starts again when the server is ready), connected players (their sessions end now) and the positions.
+  # port; it starts again when the server is ready), connected players (their sessions end now) and the positions. A backup while
+  # running in progress ends first (its worker is stopped; the crash backup below replaces it).
+  if ($script:liveBackup) { try { Stop-LiveBackup (Get-LocalizedText 'sunucu kapandı' 'the server stopped') $now } catch { } }
+  $script:liveBackupRequested = $false
   if ($script:minimap) { try { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu kapandı' 'the server stopped') $now } catch { } }
   try { Stop-Internet } catch { }
   foreach ($name in @($playerDetails.Keys)) { try { Set-PlayerLeft $name 'crash' } catch { } }
@@ -1236,6 +1607,8 @@ function Invoke-CrashRestart {
   $status.Restarts = $script:crashes.Count
   $status.LastCrash = [ordered]@{ Time = $now.ToString('s'); ExitCode = $code }
   try { Write-Status $status } catch { }
+  # The world of an instance that had been ready is backed up before the wait (a stop request during the wait then makes no second backup).
+  if ($wasReady) { Invoke-CrashBackup }
   # The wait: a stop request (the panel, the shortcut, Windows shutting down) cancels the restart; other commands are not sent.
   $until = $now.AddSeconds($CrashRestartDelaySeconds)
   while ((Get-Date) -lt $until) {
@@ -1246,7 +1619,7 @@ function Invoke-CrashRestart {
       Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
       foreach ($line in ($content -split "`r?`n")) {
         $line = $line.Trim()
-        if (-not $line -or $line -eq '__POSITION__' -or $line -eq '__INTERNET_RETRY__') { continue }
+        if (-not $line -or $line -eq '__POSITION__' -or $line -eq '__INTERNET_RETRY__' -or $line -eq '__BACKUP_NOW__') { continue }
         if ($line -like '__MINIMAP_SNAPSHOT__:*') { Start-MinimapSnapshot $line.Substring(21) (Get-Date); continue }   # refused: not running
         if ($line -like '__STOP__*' -or $line -match '^/?(stop|restart)\s*$') {
           $script:restartCancelledReady = $wasReady
@@ -1704,6 +2077,7 @@ function Set-ServerReady {
     Write-Log ((Get-LocalizedText 'Güncelleme için yeniden başlatıldı; boşta kalma süresi {0} saatinden sayılıyor.' 'Restarted for an update; idle time counts from {0}.') -f $script:idleSince.ToString('HH:mm'))
   }
   $script:updateCheckAt = (Get-Date).AddMinutes($UpdateCheckFirstMinutes)
+  $script:liveBackupLast = Get-Date   # backups while running count their interval from here
   [void](Update-AutoShutdownFields)
   Write-Status $status
 }
@@ -1741,7 +2115,10 @@ function Receive-JavaServerLine([string]$s) {
 # if a manual shutdown is requested meanwhile (ManualRequest), it is no longer cancelled.
 # Scheduled = the scheduled nightly stop: not cancelled when someone joins (players online get the countdown).
 function Start-ServerShutdown([bool]$forceCountdown, [bool]$automatic = $false, [bool]$scheduled = $false) {
-  # A map snapshot in progress ends first: 'save resume' goes out before the shutdown goes on.
+  # A map snapshot or a backup while running in progress ends first: the resume goes out before the shutdown goes on (the
+  # shutdown backup replaces a backup that was still being zipped).
+  $script:liveBackupRequested = $false
+  if ($script:liveBackup) { Stop-LiveBackup (Get-LocalizedText 'sunucu kapatılıyor' 'the server is shutting down') (Get-Date) }
   if ($script:minimap) { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu kapatılıyor' 'the server is shutting down') (Get-Date) }
   $status.Status = 'stopping'
   Write-Status $status
@@ -1821,6 +2198,8 @@ function Step-ServerShutdown($k) {
 try {
   Initialize-Folders
   Remove-Item -LiteralPath $HostErrorFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $BackupStagingDir -Recurse -Force -ErrorAction SilentlyContinue   # copies left by a backup while running that did not finish
+  Read-LiveBackupLock (Get-Date)
   Get-ChildItem -LiteralPath $CommandsDir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
   $logPath = Join-Path $LogsDir ('server_' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '.log')
@@ -1900,8 +2279,10 @@ try {
     LidPlan       = $null   # id of the plan if the lid setting was changed on a plan other than High performance
     Restarts      = 0       # crash auto-restarts in this session
     LastCrash     = $null   # { Time; ExitCode } of the last crash
+    LiveBackup    = (New-LiveBackupStatus)   # backups while running: State, Next, Last, LastOk, LastMessage, Locked
   }
   Write-Log (Get-AutoShutdownDescription $script:settings.AutoShutdownMinutes)
+  $status.LiveBackup.Locked = $null -ne $script:liveBackupLockedAt -and -not $script:javaMode
   # ChangePowerPlan (management setting; off if missing) is read once at startup: while off, the power plan and lid setting are
   # never read or changed. Blocking sleep does not depend on this setting (always).
   $changePower = [bool]$script:settings.ChangePowerPlan
@@ -1991,7 +2372,7 @@ try {
       $s = $outputTask.Result
       if ($null -eq $s) { $outputTask = $null; break }
       $jobExists = $true
-      if (-not (Receive-MinimapLine $s) -and -not (Receive-PositionLine $s)) {
+      if (-not (Receive-LiveBackupLine $s) -and -not (Receive-MinimapLine $s) -and -not (Receive-PositionLine $s)) {
         $script:writer.WriteLine($s)
         Receive-ServerLine $s
       }
@@ -2031,6 +2412,8 @@ try {
             Reset-InternetRetry   # not forwarded to the server
           } elseif ($line -like '__MINIMAP_SNAPSHOT__:*') {
             Start-MinimapSnapshot $line.Substring(21) (Get-Date)   # refused (with a result for the worker) during a shutdown
+          } elseif ($line -eq '__BACKUP_NOW__') {
+            Request-LiveBackup (Get-Date)   # the panel's "Back up now"; not forwarded to the server
           } elseif ($shutdown) {
             Write-Log ((Get-LocalizedText 'Kapanış sürüyor; komut gönderilmedi: ' 'Shutting down; command not sent: ') + $line)
           } else {
@@ -2045,6 +2428,7 @@ try {
       }
       if (-not $shutdown) { $shutdown = Invoke-UpdateRestartCheck (Get-Date) }   # after the automatic shutdown: that one wins
       if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }
+      Invoke-LiveBackupCheck (Get-Date)
       Update-StatsHeartbeat (Get-Date)
       if (-not $shutdown) { $shutdown = Invoke-ScheduledStopCheck (Get-Date) }
       if ($shutdown) {
@@ -2078,6 +2462,7 @@ try {
   $errors.Add($_.Exception.Message)
   if ($script:writer) { Write-Log ('ERROR: ' + $_.Exception.Message) }
   else { try { [IO.File]::WriteAllText($HostErrorFile, ($_ | Out-String), $utf8) } catch { } }
+  try { Stop-LiveBackup $_.Exception.Message (Get-Date) } catch { }       # the resume before anything else
   try { Stop-MinimapSnapshot $_.Exception.Message (Get-Date) } catch { }   # 'save resume' before anything else
   if ($p -and -not $p.HasExited) {
     try { Stop-Internet } catch { }   # playit stops first
@@ -2085,6 +2470,7 @@ try {
     if (-not $p.HasExited) { try { $p.Kill() } catch { } }
   }
 } finally {
+  if ($script:liveBackup) { try { Stop-LiveBackup (Get-LocalizedText 'sunucu kapandı' 'the server stopped') (Get-Date) } catch { } }
   if ($script:minimap) { try { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu kapandı' 'the server stopped') (Get-Date) } catch { } }
   $windowsStopping = Test-SessionEnding
   $summary = [ordered]@{
@@ -2136,6 +2522,12 @@ try {
   if ($serverStarted -and $windowsStopping) {
     # No time for a backup while Windows shuts down (the process can be ended at any moment); the world was saved with 'stop'.
     Write-Log (Get-LocalizedText 'Windows kapanıyor; yedek alınmadı.' 'Windows is shutting down; no backup was made.')
+  } elseif ($serverStarted -and $script:crashBackup -and -not ($status -and $status.Ready)) {
+    # The server crashed, its world was backed up then, and it did not become ready again (a stop request during the wait, or the
+    # restart limit): that backup is this stop's backup; no second one.
+    $c = $script:crashBackup
+    $summary.Backup = $c.Path; $summary.BackupMB = $c.MB; $summary.BackupCount = $c.Total; $summary.DeletedBackups = @($c.Deleted)
+    Write-Log (Get-LocalizedText 'Çökme sonrası alınan yedek bu kapanışın yedeği; ikinci yedek alınmadı.' 'The backup made after the crash is the backup of this stop; no second backup was made.')
   } elseif ($serverStarted -and -not $readyBecame -and -not $shutdown) {
     # The world never opened: an empty/broken backup must not cause one of the good backups to be deleted.
     $errors.Add(((Get-LocalizedText 'Sunucu hazır olmadan kapandı (çıkış kodu {0}); dünya açılmadığı için yedek alınmadı, eski yedekler korundu. Ayrıntılar sunucu logunda.' 'The server stopped before it was ready (exit code {0}); no backup was made because the world never opened, and the existing backups were kept. See the server log for details.') -f $summary.ExitCode))

@@ -118,6 +118,59 @@ Check ($names -ccontains 'worlds/world/level.dat' -and $names -ccontains 'worlds
 Check ((Get-Listing $BedrockDir) -ceq $bedrockBefore -and -not [IO.Directory]::Exists((Join-Path $BedrockDir 'backups'))) 'Bedrock folder untouched (no backup there)'
 Check (@(Get-Process -Name 'java' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $JavaExe }).Count -eq 0) 'no fake java process left'
 
+# ================= backup while running: the panel's "Back up now" (__BACKUP_NOW__), the real worker =================
+[IO.File]::WriteAllBytes((Join-Path $JavaWorldsDir 'world\session.lock'), [byte[]](0xE2, 0x98, 0x83))
+[IO.File]::WriteAllText($record, '', $utf8n)
+$backupsBefore = @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count
+$h = Start-TestHost
+try {
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.Status -eq 'running' }) 'backup now: host reaches running'
+  $s = Read-StatusNow
+  Check ($null -ne $s.LiveBackup -and $null -eq $s.LiveBackup.State -and $s.LiveBackup.Locked -eq $false) ('status.json LiveBackup record: ' + ($s.LiveBackup | ConvertTo-Json -Compress))
+  $lock = New-Object IO.FileStream((Join-Path $JavaWorldsDir 'world\session.lock'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)   # as Paper keeps it
+  try {
+    Write-CommandFile '__BACKUP_NOW__'
+    Check (Wait-Until { $s = Read-StatusNow; $s -and $s.LiveBackup.LastOk -eq $true } 90) ('backup now: done while the server runs: ' + ((Read-StatusNow).LiveBackup | ConvertTo-Json -Compress))
+  } finally { $lock.Dispose() }
+  $r = Get-RecordText
+  $i1 = $r.IndexOf('IN=save-off'); $i2 = $r.IndexOf('IN=save-all flush'); $i3 = $r.IndexOf('IN=save-on')
+  Check ($i1 -ge 0 -and $i2 -gt $i1 -and $i3 -gt $i2 -and ([regex]::Matches($r, 'IN=save-on')).Count -eq 1 -and -not $r.Contains('IN=__BACKUP_NOW__')) 'backup now: save-off, save-all flush, save-on once; the command itself not forwarded'
+  $log = Get-HostLog
+  Check ($log.Contains('Starting a backup while the server runs.') -and $log -match 'Backup made while running: .*backup_[0-9_-]+\.zip \([0-9.]+ MB\); saving was paused for [0-9.]+ s\.') 'backup now: log lines'
+  Check (-not $log.Contains('Automatic saving is now disabled') -and -not $log.Contains('Saved the game') -and -not $log.Contains('Automatic saving is now enabled')) 'backup now: the save answers kept out of the log'
+  Check (@(Get-ChildItem -LiteralPath $BackupStagingDir -Force -ErrorAction SilentlyContinue).Count -eq 0) 'backup now: staging folder empty'
+  $all = @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip' | Sort-Object Name)
+  $zip = $all[$all.Count - 1].FullName
+  $z = [IO.Compression.ZipFile]::OpenRead($zip)
+  try { $names = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+  Check ($all.Count -eq $backupsBefore + 1 -and (Get-BackupKind $zip) -ceq 'running' -and $names -ccontains 'worlds/world/level.dat' -and $names -ccontains 'worlds/world_nether/DIM-1/r.0.0.mca' -and -not ($names -ccontains 'worlds/world/session.lock')) ('backup now: a running backup without session.lock: ' + ($names -join ', '))
+  Write-CommandFile '__STOP__'
+  Check ($h.WaitForExit(60000)) 'host exits'
+} finally {
+  if (-not $h.HasExited) { try { $h.Kill() } catch { } }
+  Stop-FakeJava
+}
+Check (@(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count -eq $backupsBefore + 2) 'backup now: the stop still makes its own backup'
+# save-all fails: saving is resumed, no backup
+$env:FAKE_JAVA_SAVE = 'fail'
+[IO.File]::WriteAllText($record, '', $utf8n)
+$backupsBefore = @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count
+$h = Start-TestHost
+try {
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.Status -eq 'running' }) 'save-all fails: host reaches running'
+  Write-CommandFile '__BACKUP_NOW__'
+  Check (Wait-Until { $s = Read-StatusNow; $s -and $s.LiveBackup.LastOk -eq $false } 60) 'save-all fails: the backup fails'
+  Check (Wait-Until { (Get-RecordText).Contains('IN=save-on') } 10) 'save-all fails: save-on sent'
+  Check ((Get-HostLog).Contains('WARNING: the backup while running failed (saving was resumed): the server could not save the world') -and @(Get-ChildItem -LiteralPath $JavaBackupsDir -Filter 'backup_*.zip').Count -eq $backupsBefore) 'save-all fails: warning logged, no backup made'
+  Write-CommandFile '__STOP__'
+  Check ($h.WaitForExit(60000)) 'host exits'
+} finally {
+  Remove-Item Env:\FAKE_JAVA_SAVE -ErrorAction SilentlyContinue
+  if (-not $h.HasExited) { try { $h.Kill() } catch { } }
+  Stop-FakeJava
+}
+Remove-Item -LiteralPath (Join-Path $JavaWorldsDir 'world\session.lock') -Force
+
 # ================= Bedrock players through Geyser + Floodgate (JavaGeyserEnabled, both plugin jars present) =================
 [void][IO.Directory]::CreateDirectory((Join-Path $JavaDir 'plugins'))
 [IO.File]::WriteAllBytes((Join-Path $JavaDir 'plugins\Geyser-Spigot.jar'), [byte[]](0x50, 0x4B))

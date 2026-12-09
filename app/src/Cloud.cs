@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -543,7 +544,8 @@ namespace MinecraftServerPanel.Cloud
             return TimeSpan.FromMinutes(attempt <= BackoffMinutes.Length ? BackoffMinutes[attempt - 1] : 360);
         }
 
-        // The newest local backup of each edition (rootDir\bedrock\backups, rootDir\java\backups).
+        // The newest local backup of each edition (rootDir\bedrock\backups, rootDir\java\backups). Backups made while the server
+        // runs or after a crash stay on this computer: they are skipped (the newest backup made at a stop, an update or a restore).
         public static Dictionary<string, string> NewestBackups(string rootDir)
         {
             var r = new Dictionary<string, string>();
@@ -553,12 +555,35 @@ namespace MinecraftServerPanel.Cloud
                 try
                 {
                     if (!Directory.Exists(dir)) continue;
-                    var newest = new DirectoryInfo(dir).GetFiles("backup_*.zip").Where(f => BackupName.IsMatch(f.Name)).OrderByDescending(f => f.Name).FirstOrDefault();
+                    var newest = new DirectoryInfo(dir).GetFiles("backup_*.zip").Where(f => BackupName.IsMatch(f.Name)).OrderByDescending(f => f.Name).FirstOrDefault(f => !IsLocalOnlyBackup(f.FullName));
                     if (newest != null) r[e] = newest.FullName;
                 }
                 catch { }
             }
             return r;
+        }
+
+        // A backup made while the server ran or after a crash: its zip has a backup-info.json entry with Kind "running" or "crash"
+        // (common.ps1 New-Backup). Only the zip's table of contents and that small entry are read; false for anything unreadable.
+        public static bool IsLocalOnlyBackup(string path)
+        {
+            try
+            {
+                using (var z = ZipFile.OpenRead(path))
+                {
+                    var e = z.GetEntry("backup-info.json");
+                    if (e == null || e.Length > 65536) return false;
+                    using (var r = new StreamReader(e.Open(), Encoding.UTF8, true))
+                    {
+                        var d = new JavaScriptSerializer().DeserializeObject(r.ReadToEnd()) as Dictionary<string, object>;
+                        object k;
+                        if (d == null || !d.TryGetValue("Kind", out k)) return false;
+                        var kind = k as string;
+                        return kind == "running" || kind == "crash";
+                    }
+                }
+            }
+            catch { return false; }
         }
 
         static string LastUploaded(Dictionary<string, object> t, string edition) { return Json.Str(Json.Obj(t, "lastUploaded"), edition); }

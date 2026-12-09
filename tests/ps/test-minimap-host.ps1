@@ -226,6 +226,10 @@ Start-MinimapSnapshot 'busy1' (Get-Date)
 Check ((Read-Result 'busy1').Reason -ceq 'busy' -and $script:minimap.Id -ceq 'user2') 'refused: another snapshot in progress (it goes on)'
 Register-ConsoleCommand 'save query' (Get-Date)
 Check ($null -eq $script:minimap -and ($script:rawItems -join '|') -ceq 'save hold|save resume' -and (Read-Result 'user2').Mode -ceq 'error' -and -not $script:userSaveHold) 'a save command typed during a snapshot ends it first (resume)'
+$script:liveBackup = @{ Id = 'x' }
+Start-MinimapSnapshot 'live1' (Get-Date)
+Check ((Read-Result 'live1').Reason -ceq 'busy') 'refused: a backup while running is in progress (one save pause at a time)'
+$script:liveBackup = $null
 Register-ConsoleCommand 'say save hold' (Get-Date)
 Check (-not $script:userSaveHold) 'only a save command counts'
 Reset-MapState
@@ -242,5 +246,5 @@ $catchText = $src.Substring($catchAt, $finallyAt - $catchAt)
 Check ($catchText.IndexOf('Stop-MinimapSnapshot') -ge 0 -and $catchText.IndexOf('Stop-MinimapSnapshot') -lt $catchText.IndexOf("Send-ServerInput 'stop'")) 'outer catch: save resume before stop'
 $finallyText = $src.Substring($finallyAt)
 Check ($finallyText.IndexOf('Stop-MinimapSnapshot') -ge 0 -and $finallyText.IndexOf('Stop-MinimapSnapshot') -lt $finallyText.IndexOf('New-Backup')) 'finally: snapshot ended before the backup'
-Check ($src.Contains('if (-not (Receive-MinimapLine $s) -and -not (Receive-PositionLine $s)) {') -and $src.Contains("} elseif (`$line -like '__MINIMAP_SNAPSHOT__:*') {") -and $src.Contains('Register-ConsoleCommand $line (Get-Date)') -and $src.Contains('if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }')) 'main loop: lines, command, console tracking and step wired'
+Check ($src.Contains('if (-not (Receive-LiveBackupLine $s) -and -not (Receive-MinimapLine $s) -and -not (Receive-PositionLine $s)) {') -and $src.Contains("} elseif (`$line -like '__MINIMAP_SNAPSHOT__:*') {") -and $src.Contains('Register-ConsoleCommand $line (Get-Date)') -and $src.Contains('if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }')) 'main loop: lines, command, console tracking and step wired'
 Write-Outcome

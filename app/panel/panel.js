@@ -414,6 +414,13 @@
     'management.playerStatsNote': 'Kayıtlar yalnızca bu bilgisayarda tutulur, hiçbir yere gönderilmez ve yedeklere girmez; telefondan da görülebilir.',
     'management.crashRestart': 'Sunucu beklenmedik şekilde kapanırsa yeniden başlat',
     'management.crashRestartNote': '30 dakikada en fazla 3 kez denenir; sonra sunucu kapalı kalır. Panelden ya da kısayoldan kapatma, gece kapanışı ve otomatik kapanma bunu tetiklemez.',
+    'management.runningBackup': 'Sunucu açıkken düzenli yedek al',
+    'management.runningBackupOff': 'Kapalı',
+    'management.runningBackup1': 'Saatte bir',
+    'management.runningBackup2': '2 saatte bir',
+    'management.runningBackup4': '4 saatte bir',
+    'management.runningBackup6': '6 saatte bir',
+    'management.runningBackupNote': 'Sunucu durmaz; dosyalar kopyalanırken kayıt birkaç saniye bekletilir. Yalnızca son yedekten beri biri oynadıysa alınır. Bu yedeklerin en yeni 3\'ü tutulur.',
     'management.autoUpdateRestartNote': 'Sunucu açıkken iki saatte bir yeni sürüm denetlenir. Yeni bir kararlı sürüm varsa ve seçilen süre boyunca kimse bağlı değilse sunucu kapatılır (yedek alınır), güncellenir ve kendiliğinden yeniden açılır; bu sırada biri bağlanırsa iptal edilir. Planlı ya da otomatik kapanış yarım saat içindeyse yapılmaz; güncelleme bir sonraki açılışta olur. En fazla 6 saatte bir yapılır.',
     'management.min10': '10 dk',
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
@@ -939,6 +946,18 @@
       'diag.geyserConfig.warn': 'Geyser ayarı telefonların bağlanmasını engelleyebilir: {problem}. Ayar dosyası java\\plugins\\Geyser-Spigot\\config.yml; panel bu dosyayı değiştirmez.',
       'banner.diskWarn': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: yedekler yakında sığmayabilir.',
       'banner.diskFail': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: bir sonraki yedek sığmayabilir. Hemen yer açın.',
+      'backup.now': 'Şimdi yedek al',
+      'backup.nowTitle': 'Sunucuyu kapatmadan dünyanın yedeğini al; bu yedek yalnızca bu bilgisayarda tutulur',
+      'backup.kindRunning': 'çalışırken alındı',
+      'backup.kindRunningTitle': 'Sunucu açıkken alınan yedek (yalnızca bu bilgisayarda tutulur)',
+      'backup.kindCrash': 'çökme sonrası',
+      'backup.kindCrashTitle': 'Sunucu beklenmedik şekilde kapandıktan sonra alınan yedek',
+      'backup.liveHolding': 'Yedek alınıyor: dosyalar kopyalanıyor, kayıt birkaç saniye bekletiliyor…',
+      'backup.liveZipping': 'Yedek sıkıştırılıyor; sunucu açık…',
+      'backup.liveNext': 'Sonraki çalışırken yedek: {when} (biri oynadıysa)',
+      'backup.liveFailed': 'Son çalışırken yedek alınamadı: {message}',
+      'backup.liveLocked': 'Bu sunucu sürümü dosyaları kilitli tutuyor; çalışırken yedek alınamıyor, yedek kapanışta alınır.',
+      'status.liveBackup': 'yedek alınıyor (sunucu açık)',
       'backup.diskFree': '{drive} sürücüsünde {free} boş'
     },
     en: {
@@ -1346,6 +1365,13 @@
     'management.playerStatsNote': 'The records are kept only on this computer, never sent anywhere and not put into backups; they can be viewed from phones too.',
     'management.crashRestart': 'Restart the server if it stops unexpectedly',
     'management.crashRestartNote': 'Tried at most 3 times in 30 minutes; after that the server stays stopped. Stopping from the panel or the shortcut, the nightly stop and the automatic shutdown never trigger it.',
+    'management.runningBackup': 'Back up regularly while the server runs',
+    'management.runningBackupOff': 'Off',
+    'management.runningBackup1': 'Every hour',
+    'management.runningBackup2': 'Every 2 hours',
+    'management.runningBackup4': 'Every 4 hours',
+    'management.runningBackup6': 'Every 6 hours',
+    'management.runningBackupNote': 'The server keeps running; saving pauses for a few seconds while the files are copied. Only made if someone played since the last one. The newest 3 of these are kept.',
     'management.autoUpdateRestartNote': 'While the server runs, it checks for a new version every two hours. If there is a newer stable version and nobody has been online for the chosen time, the server is stopped (a backup is made), updated and started again by itself; if someone joins meanwhile, it is cancelled. It is not done when a scheduled or automatic stop is due within half an hour; the update then happens at the next start. At most once every 6 hours.',
     'management.min10': '10 min',
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
@@ -1874,6 +1900,18 @@
       'diag.geyserConfig.warn': 'A Geyser setting may stop phones from joining: {problem}. The settings file is java\\plugins\\Geyser-Spigot\\config.yml; the panel does not change it.',
       'banner.diskWarn': 'Only {free} of free space is left on drive {drive}: backups may soon not fit.',
       'banner.diskFail': 'Only {free} of free space is left on drive {drive}: the next backup may not fit. Free up space now.',
+      'backup.now': 'Back up now',
+      'backup.nowTitle': 'Back up the world without stopping the server; this backup is kept only on this computer',
+      'backup.kindRunning': 'taken while running',
+      'backup.kindRunningTitle': 'Backup made while the server was running (kept only on this computer)',
+      'backup.kindCrash': 'after a crash',
+      'backup.kindCrashTitle': 'Backup made after the server stopped unexpectedly',
+      'backup.liveHolding': 'Backing up: copying the files, saving is paused for a few seconds…',
+      'backup.liveZipping': 'Zipping the backup; the server keeps running…',
+      'backup.liveNext': 'Next backup while running: {when} (if someone played)',
+      'backup.liveFailed': 'The last backup while running failed: {message}',
+      'backup.liveLocked': 'This server version keeps the world files locked; backups while running are not possible, the backup is made at shutdown.',
+      'status.liveBackup': 'backing up (the server keeps running)',
       'backup.diskFree': '{free} free on drive {drive}'
     }
   };
@@ -2366,6 +2404,7 @@
       dd.append(statusName('running'), el('span', { class: 'alt' }, mins < 1 ? t('status.justStarted') : t('status.upFor', { duration: duration(mins) })));
       const scheduled = scheduledStopText(d.scheduledStop);
       if (scheduled) dd.append(el('span', { class: 'alt' }, scheduled));
+      if (d.liveBackup && d.liveBackup.State) dd.append(el('span', { class: 'alt' }, t('status.liveBackup')));
       // Idle restart to update: a newer version is waiting for a moment when nobody is online.
       if (d.updatePending) {
         const at = date(d.updateRestartAt);
@@ -3278,6 +3317,7 @@
       f.namedItem('autoUpdateRestartMinutes').value = String(a.autoUpdateRestartMinutes || 10);
       f.namedItem('playerStatsEnabled').checked = a.playerStatsEnabled !== false;
     f.namedItem('crashRestartEnabled').checked = a.crashRestartEnabled === true;
+      f.namedItem('runningBackupHours').value = String(typeof a.runningBackupHours === 'number' ? a.runningBackupHours : 0);
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
@@ -4231,6 +4271,7 @@
     const off = serverOff() && !update;
     refreshTimes(ul);
     renderSecondBackup(y.folders ? y.folders : y.second ? [y.second] : []);
+    renderLiveBackup();
     const signature = JSON.stringify([list, online, off, update, maintenance, state.backLoaded, state.safetyBackup]);
     if (ul.dataset.signature === signature) return;
     ul.dataset.signature = signature;
@@ -4255,6 +4296,9 @@
             el('div', { title: fullDate(x.date) }, el('span', { 'data-time': x.date }, relative(x.date)),
               x.name === state.safetyBackup
                 ? [' ', el('span', { class: 'label new', title: t('backup.beforeTitle') }, t('backup.before'))]
+                : null,
+              x.kind === 'running' ? [' ', el('span', { class: 'label', title: t('backup.kindRunningTitle') }, t('backup.kindRunning'))]
+                : x.kind === 'crash' ? [' ', el('span', { class: 'label warning', title: t('backup.kindCrashTitle') }, t('backup.kindCrash'))]
                 : null),
             el('div', { class: 'alt', title: worlds.length > 1 ? worlds.join(', ') : null }, alt.join(' · '))),
           el('button', {
@@ -4274,6 +4318,27 @@
     const counter = $('backupCounter');
     counter.textContent = Math.min(list.length, maxCount) + ' / ' + maxCount + (more > 0 ? t('backup.kept', { n: more }) : '');
     counter.title = more > 0 ? t('backup.keptTitle') : '';
+  }
+
+  // Backups while the server runs: the one in progress, the next one, the last failure; "Back up now" (server computer only).
+  function renderLiveBackup() {
+    const d = state.status;
+    const live = d && d.status === 'running' && d.liveBackup ? d.liveBackup : null;
+    const state0 = live ? live.State || null : null;
+    // A backup just finished: the list is read again so that it shows.
+    if (state.liveBackupState && !state0) backupTask.now();
+    state.liveBackupState = state0;
+    let text = '';
+    if (state0 === 'holding') text = t('backup.liveHolding');
+    else if (state0 === 'zipping') text = t('backup.liveZipping');
+    else if (live && live.Locked) text = t('backup.liveLocked');
+    else if (live && live.LastOk === false && live.LastMessage) text = t('backup.liveFailed', { message: String(live.LastMessage) });
+    else if (live && live.Next) { const at = date(live.Next); if (at) text = t('backup.liveNext', { when: clockText(at) }); }
+    const p = $('backupLive');
+    p.textContent = text;
+    p.classList.toggle('hidden', !text);
+    p.classList.toggle('warning-text', !!live && !state0 && (live.Locked === true || live.LastOk === false));
+    $('btnBackupNow').disabled = !live || !!state0 || state.busy.has('backupNow') || !connected();
   }
 
   // Backup folders (read-only): where the copies go and whether each drive is reachable right now.
@@ -5181,6 +5246,18 @@
     }
   });
 
+  $('btnBackupNow').addEventListener('click', async () => {
+    if (state.busy.has('backupNow')) return;
+    state.busy.add('backupNow');
+    renderLiveBackup();
+    try {
+      await action('/api/backup/now', {});
+    } finally {
+      state.busy.delete('backupNow');
+      renderLiveBackup();
+    }
+  });
+
   $('btnStop').addEventListener('click', async () => {
     const n = state.status ? array(state.status.players).length : 0;
     // If the power plan setting is off (ChangePowerPlan: false) power settings are not mentioned. An older panel that does not
@@ -5536,6 +5613,8 @@
     if (state.local && settingExists(old, 'playerStatsEnabled')) newValue.playerStatsEnabled = f.namedItem('playerStatsEnabled').checked;
     // Crash auto-restart (server computer only: it makes the server start again by itself).
     if (state.local && settingExists(old, 'crashRestartEnabled')) newValue.crashRestartEnabled = f.namedItem('crashRestartEnabled').checked;
+    // Backups while running (server computer only: they pause the world saves and use this computer's disk); sent as a number.
+    if (state.local && settingExists(old, 'runningBackupHours')) newValue.runningBackupHours = Number(f.namedItem('runningBackupHours').value);
     // The world map settings too (server computer only).
     if (state.local && settingExists(old, 'minimapEnabled')) {
       newValue.minimapEnabled = f.namedItem('minimapEnabled').checked;
