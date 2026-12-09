@@ -7,7 +7,7 @@
 trap { Write-Host ('FAIL  unexpected error: ' + $_ + ' ' + $_.InvocationInfo.PositionMessage) -ForegroundColor Red; [Environment]::Exit(1) }   # the loopback fake would keep the process alive
 $commonText = [IO.File]::ReadAllText($commonPath, [Text.Encoding]::UTF8)
 $tag = [Guid]::NewGuid().ToString('N').Substring(0, 10)
-$commonText = [regex]::Replace($commonText, "'Local\\MinecraftServerPanel\.(Host|Update|Restore|Panel)'", { param($m) "'Local\MSP-Test-" + $tag + '.' + $m.Groups[1].Value + "'" })
+$commonText = [regex]::Replace($commonText, "'Local\\MinecraftServerPanel\.(Host|Update|Restore|Panel|AutoUpdate)'", { param($m) "'Local\MSP-Test-" + $tag + '.' + $m.Groups[1].Value + "'" })
 [IO.File]::WriteAllText($commonPath, $commonText, (New-Object Text.UTF8Encoding($true)))
 . $commonPath
 . (Join-Path $fakeApp 'java.ps1')
@@ -191,7 +191,7 @@ $f.Replies[3].Body = Get-AssetsJson $a 'jdk-25.0.1+8' $zip25
 $code = Invoke-JavaUpdate
 $recs = Stop-HttpServer $f.Srv
 $u = Read-UpdateJson
-Check ($code -eq 0 -and $u.Status -ceq 'upToDate' -and $recs.Count -eq 4) ('up to date: ' + $u.Message)
+Check ($code -eq 0 -and $u.Status -ceq 'upToDate' -and $recs.Count -eq 4 -and $null -eq $u.Auto) ('up to date: ' + $u.Message)
 Check ([IO.File]::GetLastWriteTimeUtc($PaperJar).Ticks -eq $jarTime) 'paper.jar not touched when up to date'
 
 # ================= E: new build of the same version (runtime kept, backup made) =================
@@ -206,10 +206,10 @@ $f.Replies[1].Body = Get-BuildsJson $a @(@{ Id = 273; Channel = 'STABLE' }, @{ I
 $f.Replies[2].Body = Get-ReleasesJson
 $f.Replies[3].Body = Get-AssetsJson $a 'jdk-25.0.1+8' $zip25
 $f.Replies[4].Body = $jars[280]
-$code = Invoke-JavaUpdate
+$code = Invoke-JavaUpdate '-Auto'
 $recs = Stop-HttpServer $f.Srv
 $u = Read-UpdateJson
-Check ($code -eq 0 -and $u.Status -ceq 'done' -and $u.Old -ceq 'Paper 26.3 #273' -and $u.New -ceq 'Paper 26.3 #280') ('update to the new build: ' + $u.Message)
+Check ($code -eq 0 -and $u.Status -ceq 'done' -and $u.Auto -eq $true -and $u.Old -ceq 'Paper 26.3 #273' -and $u.New -ceq 'Paper 26.3 #280') ('update to the new build: ' + $u.Message)
 Check ((Get-Sha ([IO.File]::ReadAllBytes($PaperJar))) -ceq (Get-Sha $jars[280]) -and [int](Read-PaperInfo).Build -eq 280 -and (Read-PaperInfo).Runtime -ceq 'jdk-25.0.1+8') 'paper.jar and paper.json are build 280'
 Check ([IO.Directory]::GetCreationTimeUtc($JavaRuntimeDir).Ticks -eq $runtimeTime -and @(Get-RequestPaths $recs | Where-Object { $_ -like '/adoptium-dl/*' }).Count -eq 0) 'the runtime was not downloaded again'
 $old273 = Join-Path $JavaDir 'update\old-26.3-273'
@@ -427,6 +427,51 @@ Move-Item -LiteralPath $PaperJar -Destination ($PaperJar + '.away')
 $code = Invoke-JavaUpdate '-Geyser'
 Move-Item -LiteralPath ($PaperJar + '.away') -Destination $PaperJar
 Check ($code -eq 1 -and [string](Read-UpdateJson).Message -like '*not installed*') '-Geyser refused while the Java server is not installed'
+
+# ================= M: automatic updates (auto-update.ps1): -Check reports GeyserUpdate, -Geyser -Auto only refreshes =================
+[IO.File]::WriteAllBytes($geyserJar, $gJar[1330])
+[IO.File]::WriteAllBytes($floodJar, $fJar[141])
+Write-ManagementSetting @{ JavaGeyserEnabled = $true } | Out-Null
+function Start-CheckFake([int]$floodBuild) {
+  $x = Start-Fake 6
+  $x.Replies[0].Body = Get-BuildsJson $x.Addr @(@{ Id = 5; Channel = 'STABLE' })
+  $x.Replies[1].Body = Get-ProjectJson
+  $x.Replies[2].Body = Get-VersionJson '27.1' 'SUPPORTED' 26
+  $x.Replies[3].Body = Get-BuildsJson $x.Addr @(@{ Id = 5; Channel = 'STABLE' })
+  $x.Replies[4].Body = Get-GeyserJson 'geyser' '2.12.2' 1330 $gJar[1330]
+  $x.Replies[5].Body = Get-GeyserJson 'floodgate' '2.2.5' $floodBuild $fJar[$floodBuild]
+  return $x
+}
+$f = Start-CheckFake 141
+$code = Invoke-JavaUpdate '-Check'
+$recs = Stop-HttpServer $f.Srv
+$vj = [IO.File]::ReadAllText((Join-Path $fakeApp 'versions-java.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+Check ($code -eq 0 -and $vj.GeyserUpdate -eq $false -and $recs.Count -eq 6) ('-Check with Geyser on and the active jars current: GeyserUpdate false: ' + (Get-JsonText $vj))
+$f = Start-CheckFake 142
+$code = Invoke-JavaUpdate '-Check'
+[void](Stop-HttpServer $f.Srv)
+$vj = [IO.File]::ReadAllText((Join-Path $fakeApp 'versions-java.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+Check ($code -eq 0 -and $vj.GeyserUpdate -eq $true -and $vj.LatestBuild -eq 5) '-Check: a newer Floodgate -> GeyserUpdate true (the Paper result unchanged)'
+$f = Start-Fake 3
+$f.Replies[0].Body = Get-GeyserJson 'geyser' '2.12.2' 1330 $gJar[1330]
+$f.Replies[1].Body = Get-GeyserJson 'floodgate' '2.2.5' 142 $fJar[142]
+$f.Replies[2].Body = $fJar[142]
+$code = Invoke-JavaUpdate '-Geyser -Auto'
+$recs = Stop-HttpServer $f.Srv
+$u = Read-UpdateJson
+Check ($code -eq 0 -and $u.Status -ceq 'done' -and $u.Auto -eq $true -and [string]$u.Message -like '*updated automatically*' -and (Get-Sha ([IO.File]::ReadAllBytes($floodJar))) -ceq (Get-Sha $fJar[142])) ('-Geyser -Auto refreshes the active plugins: ' + $u.Message)
+Write-ManagementSetting @{ JavaGeyserEnabled = $false } | Out-Null
+$before = Get-Listing $plugins
+$f = Start-Fake 1
+$code = Invoke-JavaUpdate '-Geyser -Auto'
+$recs = Stop-HttpServer $f.Srv
+$u = Read-UpdateJson
+Check ($code -eq 1 -and [string]$u.Message -like '*Geyser is not on*' -and $recs.Count -eq 0 -and (Get-Listing $plugins) -ceq $before -and (Get-GeyserSettings).JavaGeyserEnabled -eq $false) ('-Geyser -Auto never turns Geyser on: ' + $u.Message)
+$f = Start-Fake 1
+$code = Invoke-JavaUpdate '-Check'
+$recs = Stop-HttpServer $f.Srv
+$vj = [IO.File]::ReadAllText((Join-Path $fakeApp 'versions-java.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+Check ($null -eq $vj.GeyserUpdate -and @(Get-RequestPaths $recs | Where-Object { $_ -like '/geyser/*' }).Count -eq 0) '-Check with Geyser off: GeyserMC not asked, GeyserUpdate null'
 
 $bedrockAfter = Get-Listing $BedrockDir
 Check ($bedrockAfter -ceq $bedrockBefore) ('bedrock\ was never touched' + $(if ($bedrockAfter -cne $bedrockBefore) { ': ' + $bedrockBefore + ' => ' + $bedrockAfter }))

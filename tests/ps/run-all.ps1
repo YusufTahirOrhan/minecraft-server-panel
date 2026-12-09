@@ -4,7 +4,8 @@ $s = $PSScriptRoot
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'test-paths.ps1')
 Write-Host ('PowerShell ' + $PSVersionTable.PSVersion + ' / ' + (Join-Path $PSHOME 'powershell.exe'))
 Write-Host '--- live files: parse + BOM'
-foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'start.ps1', 'update.ps1', 'restore.ps1', 'migrate.ps1', 'uninstall.ps1', 'java.ps1', 'java-update.ps1') {
+$liveScripts = @('common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'start.ps1', 'update.ps1', 'auto-update.ps1', 'restore.ps1', 'migrate.ps1', 'uninstall.ps1', 'java.ps1', 'java-update.ps1')
+foreach ($f in $liveScripts) {
   $path = Join-Path (Join-Path $RepoRoot 'app') $f
   $t = $null; $e = $null
   [void][Management.Automation.Language.Parser]::ParseFile($path, [ref]$t, [ref]$e)
@@ -14,7 +15,11 @@ foreach ($f in 'common.ps1', 'internet.ps1', 'server-host.ps1', 'stop.ps1', 'sta
   Write-Host ('{0,-16} parse errors={1} BOM={2} CRLF={3} bytes={4}' -f $f, @($e).Count, $bom, $crlf, $b.Length)
 }
 $totalElapsed = 0; $totalRemaining = 0
-foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.ps1', 'test-host.ps1', 'test-host-notloaded.ps1', 'test-fake-playitd.ps1', 'test-power.ps1', 'test-session-job.ps1', 'test-maintenance.ps1', 'test-language.ps1', 'test-schedule.ps1', 'test-uninstall.ps1', 'test-second-backup.ps1', 'test-app-update.ps1', 'test-minimap-host.ps1', 'test-java-pure.ps1', 'test-host-java.ps1', 'test-java-update.ps1', 'test-mutex-names.ps1') {
+# Every app\*.ps1 must be in the list above (a new script would otherwise skip the parse, BOM and CRLF check).
+foreach ($x in @(Get-ChildItem -LiteralPath (Join-Path $RepoRoot 'app') -Filter '*.ps1' -File | ForEach-Object { $_.Name })) {
+  if ($liveScripts -notcontains $x) { $totalRemaining++; Write-Host ('FAIL  app\' + $x + ' is missing from the parse list in run-all.ps1') -ForegroundColor Red }
+}
+foreach ($test in 'test-pure.ps1', 'test-ipc.ps1', 'test-flow.ps1', 'test-child.ps1', 'test-host.ps1', 'test-host-notloaded.ps1', 'test-fake-playitd.ps1', 'test-power.ps1', 'test-session-job.ps1', 'test-maintenance.ps1', 'test-language.ps1', 'test-schedule.ps1', 'test-uninstall.ps1', 'test-second-backup.ps1', 'test-app-update.ps1', 'test-minimap-host.ps1', 'test-java-pure.ps1', 'test-host-java.ps1', 'test-java-update.ps1', 'test-mutex-names.ps1', 'test-auto-update.ps1') {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   # A child's stderr line must not abort the whole run ($ErrorActionPreference = 'Stop' turns it into an error).
   $ErrorActionPreference = 'Continue'

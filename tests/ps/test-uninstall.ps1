@@ -127,6 +127,7 @@ function Apply-Mocks {
   Set-Item -Path function:script:Test-HostRunning -Value { [bool]$script:running.host }
   Set-Item -Path function:script:Get-ServerProcesses -Value { if ($script:running.server) { @(1) } else { @() } }
   Set-Item -Path function:script:Test-UpdateRunning -Value { [bool]$script:running.update }
+  Set-Item -Path function:script:Test-AutoUpdateRunning -Value { [bool]$script:running.autoUpdate }
   Set-Item -Path function:script:Test-MaintenanceRunning -Value { [bool]$script:running.restore }
   Set-Item -Path function:script:Test-InternetSetupRunning -Value { [bool]$script:running.internet }
   Set-Item -Path function:script:Get-PlayitProcesses -Value { if ($script:running.playitd) { @(1) } else { @() } }
@@ -177,7 +178,7 @@ Check ((Get-DataFolder) -eq [IO.Path]::Combine($i.Lad, 'MinecraftServerPanel') -
 Check ($RootDir -eq $i.Root -and $AppDir -eq $i.App) 'A dot-sourced from the fake install: root and app folder are the fake ones'
 Fill-Rules $i
 $before = Snap $i
-foreach ($k in @('host', 'server', 'update', 'restore', 'internet', 'playitd', 'panelMutex', 'panelProcess')) {
+foreach ($k in @('host', 'server', 'update', 'autoUpdate', 'restore', 'internet', 'playitd', 'panelMutex', 'panelProcess')) {
   Reset-Run; $Silent = $true; $script:running[$k] = $true
   $r = Run { Invoke-Uninstall }
   Check ($r.Ret[-1] -eq 1 -and (Snap $i) -eq $before -and $script:fwCalls.Count -eq 0 -and $r.Out.Contains('Kaldırma yapılmadı; hiçbir şey değiştirilmedi ve hiçbir şey durdurulmadı:')) ('A running ' + $k + ': refused (exit 1), nothing changed, no firewall step') $r.Out

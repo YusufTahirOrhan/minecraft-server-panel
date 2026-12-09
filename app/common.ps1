@@ -45,6 +45,9 @@ $HostMutexName   = 'Local\MinecraftServerPanel.Host' + $MutexNameSuffix
 $UpdateMutexName = 'Local\MinecraftServerPanel.Update' + $MutexNameSuffix   # held while update.ps1 runs
 $MaintenanceMutexName      = 'Local\MinecraftServerPanel.Restore' + $MutexNameSuffix   # held while restore.ps1 restores from a backup
 $PanelMutexName      = 'Local\MinecraftServerPanel.Panel' + $MutexNameSuffix   # held while ServerPanel.exe is open
+$AutoUpdateMutexName = 'Local\MinecraftServerPanel.AutoUpdate' + $MutexNameSuffix   # held while auto-update.ps1 checks, updates and then starts the server
+$AutoUpdateFile       = Join-Path $AppDir 'auto-update.json'     # automatic updates: last check, last result, failure counts (auto-update.ps1)
+$AutoUpdateCancelFile = Join-Path $AppDir 'auto-update.cancel'   # a stop request while auto-update.ps1 runs: no start (or a stop right after it)
 $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
 $ManagementSettingsFile   = Join-Path $AppDir 'management-settings.json'   # management settings written by the panel
@@ -392,6 +395,7 @@ function Get-ManagementSettings([switch]$Strict) {
     JavaGeyserEnabled    = $false                # Java server: Bedrock players join through Geyser + Floodgate (off if missing; set by java-update.ps1 -Geyser / the panel)
     CloudGoogleEnabled   = $false                # upload the newest backup to Google Drive after a stop (set by the panel's sign-in)
     CloudOneDriveEnabled = $false                # the same for OneDrive
+    AutoUpdateEnabled    = $false                # before each start, install a newer stable server version first (auto-update.ps1; off if missing)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -548,6 +552,8 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [bool]) { $a.CloudGoogleEnabled = [bool]$p.Value }
     $p = $o['CloudOneDriveEnabled']
     if ($p -and $p.Value -is [bool]) { $a.CloudOneDriveEnabled = [bool]$p.Value }
+    $p = $o['AutoUpdateEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.AutoUpdateEnabled = [bool]$p.Value }
   } catch { }
   return $a
 }
@@ -628,6 +634,29 @@ function Test-MaintenanceRunning {
   $m = $null
   if ([Threading.Mutex]::TryOpenExisting($MaintenanceMutexName, [ref]$m)) { $m.Dispose(); return $true }
   return $false
+}
+
+# Is auto-update.ps1 running (checking, updating, or about to start the server)? Kept apart from Test-UpdateRunning on purpose:
+# server-host.ps1 refuses to start during an update, but auto-update.ps1 itself starts the host while it holds this lock.
+function Test-AutoUpdateRunning {
+  $m = $null
+  if ([Threading.Mutex]::TryOpenExisting($AutoUpdateMutexName, [ref]$m)) { $m.Dispose(); return $true }
+  return $false
+}
+
+# Newest Windows Bedrock Dedicated Server on Mojang's download links API ($Url: the API address; update.ps1 and auto-update.ps1
+# each keep it). Only an https address on www.minecraft.net named bedrock-server-<version>.zip is accepted; preview builds have
+# their own download type and are never used. Returns @{ Url; Version }; throws on any problem (offline included).
+function Get-LatestBedrockServer([string]$Url, [string]$UserAgent, [int]$TimeoutSec = 30) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]12288
+  $list = Invoke-RestMethod -Uri $Url -UserAgent $UserAgent -TimeoutSec $TimeoutSec
+  $address = @($list.result.links | Where-Object { $_.downloadType -eq 'serverBedrockWindows' } | ForEach-Object { [string]$_.downloadUrl })[0]
+  if (-not $address) { throw (Get-LocalizedText 'Windows sunucusunun indirme adresi bulunamadı.' 'Could not find the download address of the Windows server.') }
+  $u = [Uri]$address
+  if ($u.Scheme -ne 'https' -or $u.Host -ne 'www.minecraft.net') { throw ((Get-LocalizedText 'Beklenmeyen indirme adresi: ' 'Unexpected download address: ') + $address) }
+  $m = [regex]::Match($u.AbsolutePath, '/bedrock-server-(\d+(?:\.\d+){1,3})\.zip$')
+  if (-not $m.Success) { throw ((Get-LocalizedText 'İndirme adresinden sürüm okunamadı: ' 'Could not read the version from the download address: ') + $address) }
+  return [pscustomobject]@{ Url = $address; Version = $m.Groups[1].Value }
 }
 
 # This installation's server processes of the current edition (full path equal to $ServerExe: bedrock_server.exe, or the

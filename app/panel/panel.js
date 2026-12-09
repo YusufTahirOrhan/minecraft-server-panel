@@ -94,6 +94,7 @@
       'status.saving': 'dünya kaydediliyor, yedek alınıyor',
       'status.seeWarning': 'yukarıdaki uyarıya bakın',
       'status.updating': 'güncelleme sürüyor',
+    'status.autoUpdating': 'başlatmadan önce güncellemeler denetleniyor',
       'status.restoring': 'yedek geri yükleniyor',
       'status.toStart': 'açmak için Başlat düğmesine basın',
       'status.noNetwork': 'Ağ bağlantısı yok',
@@ -126,6 +127,7 @@
       'banner.orphanedLocal': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
       'banner.orphanedRemote': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Bilgisayarın masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
       'banner.update': 'Sunucu güncelleniyor. Güncelleme bitene kadar başlatılamaz.',
+    'banner.autoUpdate': 'Otomatik güncelleme: başlatmadan önce yeni sürüm denetleniyor (varsa önce yedek alınıp kurulur). Sunucu ardından kendiliğinden açılır; Kapat düğmesi bekleyen başlatmayı iptal eder.',
       'banner.maintenance': 'Yedek geri yükleniyor. Bitene kadar sunucu başlatılamaz ve dünya değiştirilemez.',
       'banner.oldSession': 'Önceki oturum düzgün kapanmamış (örneğin bilgisayar kapandı). Güç ayarları hâlâ sunucu modunda olabilir.',
       'banner.fixPower': 'Güç ayarlarını düzelt',
@@ -354,6 +356,11 @@
       'management.world3dPackNote': '3B görünüm, Minecraft\'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang\'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.',
       'management.updateCheck': 'Panelin yeni sürümü çıkınca haber ver',
       'management.updateCheckNote': "Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.",
+    'management.autoUpdate': 'Sunucuyu otomatik güncel tut',
+    'management.autoUpdateNote': "Sunucu her başlatılışında (panelden, telefondan ya da kısayolla) önce yeni bir kararlı sürüm olup olmadığına bakılır; varsa önce yedek alınır, sonra kurulur. Önizleme sürümleri ve Java'da Minecraft sürüm yükseltmeleri hiçbir zaman otomatik kurulmaz. Güncelleme yapılamazsa sunucu mevcut sürümle açılır. Telefonlar kendiliğinden güncellendiği için açık tutmanız önerilir.",
+    'management.autoUpdateQuestion': 'Otomatik güncelleme açılsın mı?',
+    'management.autoUpdateQuestionText': 'Bedrock sunucusu güncellendikten sonra açılan dünya eski sürümle açılamaz; geri dönmek gerekirse güncellemeden önce alınan yedek kullanılır. Henüz güncellenmemiş telefonlar yeni sürüme bağlanamaz; telefonlar genelde kendiliğinden güncellenir.',
+    'management.autoUpdateTurnOn': 'Aç',
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
       'appUpdate.link': 'Sürüm sayfasını aç',
       'appUpdate.dismiss': 'Kapat',
@@ -566,6 +573,11 @@
       'version.stopFirst': 'Güncellemek için önce sunucuyu kapatın.',
       'version.upToDate': 'Sunucu en son sürümde.',
       'version.upToDateVersion': 'Sunucu en son sürümde ({version}).',
+    'version.autoOn': 'Otomatik güncelleme açık: sunucu her başlatılışında önce yeni kararlı sürüm denetlenir.',
+    'version.autoRunning': 'Başlatmadan önce güncellemeler denetleniyor; sunucu ardından kendiliğinden açılır.',
+    'version.autoFailed': 'Son otomatik güncelleme yapılamadı: {message} Sunucu mevcut sürümle açıldı.',
+    'version.autoFailedShort': 'Sunucu mevcut sürümle açıldı.',
+    'version.autoSkipped': 'Son başlatmada güncellemeler denetlenemedi (internet bağlantısı?); sunucu mevcut sürümle açıldı.',
       'version.newAvailable': 'Yeni sürüm var: {version}',
       'version.fetchFailed': 'Sürüm bilgisi alınamadı.',
       'version.firstSeen': 'ilk görülme {time}',
@@ -845,6 +857,7 @@
       'status.saving': 'saving the world and making a backup',
       'status.seeWarning': 'see the warning above',
       'status.updating': 'update in progress',
+    'status.autoUpdating': 'checking for updates before the start',
       'status.restoring': 'restoring a backup',
       'status.toStart': 'press Start to launch it',
       'status.noNetwork': 'No network connection',
@@ -877,6 +890,7 @@
       'banner.orphanedLocal': 'The server is running without its management process, so the panel cannot stop it. Use the desktop shortcut that stops the server.',
       'banner.orphanedRemote': "The server is running without its management process, so the panel cannot stop it. Use the shortcut that stops the server on the computer's desktop.",
       'banner.update': 'The server is being updated. It cannot be started until the update finishes.',
+    'banner.autoUpdate': 'Automatic updates: checking for a newer version before the start (if there is one, a backup is made and it is installed first). The server then starts by itself; the Stop button cancels the pending start.',
       'banner.maintenance': 'A backup is being restored. Until it finishes, the server cannot be started and worlds cannot be changed.',
       'banner.oldSession': 'The previous session did not shut down cleanly (for example, the computer turned off). The power settings may still be in server mode.',
       'banner.fixPower': 'Fix power settings',
@@ -1105,6 +1119,11 @@
       'management.world3dPackNote': 'The 3D view is drawn with textures from your own copy of Minecraft\'s official Bedrock resource pack on this computer: a folder or a .zip file (e.g. Mojang\'s bedrock-samples download or the resource_packs\\vanilla folder of an installed game). The panel contains no textures and never downloads anything by itself; a texture atlas is prepared on this computer from the pack you choose (app\\world3d folder) and shown only in your panel. Leave it empty to draw the 3D view in flat colours.',
       'management.updateCheck': 'Tell me when a new version of the panel is out',
       'management.updateCheckNote': "At most once a day the panel asks GitHub for the latest release of this app; if there is a newer one, a link to its release page is shown at the top. Nothing is downloaded or installed automatically, and the request carries nothing but the panel's version number.",
+    'management.autoUpdate': 'Keep the server up to date automatically',
+    'management.autoUpdateNote': 'Each time the server starts (from the panel, a phone or the shortcut), it first checks for a newer stable version; if there is one, a backup is made and then it is installed. Preview versions and, on Java, Minecraft version upgrades are never installed automatically. If the update fails, the server starts with the current version. Phones update themselves, so keeping this on is recommended.',
+    'management.autoUpdateQuestion': 'Turn on automatic updates?',
+    'management.autoUpdateQuestionText': 'After a Bedrock server update, the world cannot be opened with the old version again; if you need to go back, the backup made before the update is the way. Phones that have not updated yet cannot join the new version; phones usually update themselves.',
+    'management.autoUpdateTurnOn': 'Turn on',
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
       'appUpdate.link': 'Open the release page',
       'appUpdate.dismiss': 'Dismiss',
@@ -1317,6 +1336,11 @@
       'version.stopFirst': 'Stop the server first to update.',
       'version.upToDate': 'The server is up to date.',
       'version.upToDateVersion': 'The server is up to date ({version}).',
+    'version.autoOn': 'Automatic updates are on: each time the server starts, a newer stable version is checked for first.',
+    'version.autoRunning': 'Checking for updates before the start; the server then starts by itself.',
+    'version.autoFailed': 'The last automatic update failed: {message} The server started with the current version.',
+    'version.autoFailedShort': 'The server started with the current version.',
+    'version.autoSkipped': 'At the last start the updates could not be checked (internet connection?); the server started with the current version.',
       'version.newAvailable': 'New version available: {version}',
       'version.fetchFailed': 'Could not get the version information.',
       'version.firstSeen': 'first seen {time}',
@@ -1936,6 +1960,8 @@
   const maintenanceRunning = () => state.busy.has('restoring') || (connected() && !!state.status.maintenanceRunning);
   const serverOff = () => connected() && state.status.status === 'off' && !state.status.updateRunning && !maintenanceRunning();
   const serverReady = () => connected() && state.status.status === 'running';
+  // auto-update.ps1 is checking or updating before a start (the server is not running yet).
+  const autoUpdating = (d) => !!(d && d.autoUpdate && d.autoUpdate.running && d.status !== 'running');
   const updateRunning = () =>
     !!((state.status && state.status.updateRunning) || (state.version && state.version.update && state.version.update.running));
   // The panel runs the Java server (edition in /api/status; an older panel without editions is always Bedrock).
@@ -2003,7 +2029,8 @@
       dd.append(statusName('orphaned'), el('span', { class: 'alt' }, t('status.seeWarning')));
     } else {
       dd.append(statusName('off'), el('span', { class: 'alt' },
-        d.updateRunning ? t('status.updating')
+        autoUpdating(d) ? t('status.autoUpdating')
+          : d.updateRunning ? t('status.updating')
           : maintenanceRunning() ? t('status.restoring')
           : t('status.toStart')));
     }
@@ -2124,7 +2151,8 @@
     const start = $('btnStart');
     const stop = $('btnStop');
     start.disabled = !d || operation || d.status !== 'off' || !!d.updateRunning || maintenanceRunning() || javaMissing();
-    stop.disabled = !d || operation || !(d.status === 'running' || d.status === 'starting');
+    // While an automatic update runs before a start, Stop cancels the pending start.
+    stop.disabled = !d || operation || !(d.status === 'running' || d.status === 'starting' || autoUpdating(d));
     start.textContent = m.has('start') ? t('common.starting') : t('button.start');
     stop.textContent = m.has('stop') ? t('button.stopping') : t('button.stop');
 
@@ -2166,6 +2194,8 @@
       if (d.status === 'orphaned') {
         type = 'error';
         text = t(state.local === false ? 'banner.orphanedRemote' : 'banner.orphanedLocal');
+      } else if (autoUpdating(d)) {
+        text = t('banner.autoUpdate');
       } else if (d.updateRunning) {
         text = t('banner.update');
       } else if (maintenanceRunning()) {
@@ -2751,6 +2781,7 @@
       state.backupFolders = backupFoldersOf(a);
       renderBackupFolders();
       f.namedItem('updateCheckEnabled').checked = a.updateCheckEnabled !== false;
+      f.namedItem('autoUpdateEnabled').checked = a.autoUpdateEnabled === true;
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
@@ -3529,6 +3560,7 @@
     const box = $('sUpdate');
     box.textContent = '';
     if (s.error) box.append(el('p', { class: 'message error' }, s.error));
+    writeAutoUpdateState(box, s.auto, s.update);
     if (writeUpdateState(box, s.update)) return;
     if (s.updateAvailable) {
       // An update can only be started from the panel on the server computer (no button on a phone).
@@ -3560,6 +3592,22 @@
         el('span', { class: 'right muted', title: fullDate(x.firstSeen) }, t('version.firstSeen', { time: relative(x.firstSeen) }))));
     }
     if (!ul.childElementCount) ul.append(el('li', { class: 'empty' }, t('version.recordNone')));
+  }
+
+  // Automatic updates (auto-update.ps1): shown only while the setting is on. A check running before a start, then the last
+  // automatic result of the past 3 days (an update itself is shown by writeUpdateState from update.json).
+  function writeAutoUpdateState(box, a, update) {
+    if (!a || a.enabled !== true) return;
+    const last = a.last || null;
+    const recent = last && near(last.Time, 72);
+    if (a.running && !(update && update.running)) box.append(el('p', { class: 'note' }, t('version.autoRunning')));
+    else if (recent && last.Result === 'failed') {
+      // When the update script itself failed, writeUpdateState already shows its error.
+      const scriptError = update && update.Auto === true && update.Status === 'error' && near(update.End, 72);
+      box.append(el('p', { class: 'message error' }, scriptError ? t('version.autoFailedShort') : t('version.autoFailed', { message: last.Message || t('version.unknownError') })));
+    } else if (recent && last.Result === 'gaveUp' && last.Message) box.append(el('p', { class: 'message error' }, String(last.Message)));
+    else if (recent && last.Result === 'skipped') box.append(el('p', { class: 'note' }, t('version.autoSkipped')));
+    box.append(el('p', { class: 'note' }, t('version.autoOn')));
   }
 
   // Progress of a running update or the result of the last one; true while an update runs.
@@ -3607,6 +3655,7 @@
     const box = $('sUpdate');
     box.textContent = '';
     if (s.error) box.append(el('p', { class: 'message error' }, s.error));
+    writeAutoUpdateState(box, s.auto, s.update);
     // A Geyser installation (java-update.ps1 -Geyser) is shown in the Bedrock players card; meanwhile no update can start.
     if (s.update && s.update.Kind === 'geyser') {
       if (s.update.running) {
@@ -4890,6 +4939,12 @@
     if (settingExists(old, 'ChangePowerPlan')) newValue.ChangePowerPlan = f.namedItem('ChangePowerPlan').checked;
     // Only changed on the server computer (the checkbox is hidden on phones and the panel refuses it from them).
     if (state.local && settingExists(old, 'updateCheckEnabled')) newValue.updateCheckEnabled = f.namedItem('updateCheckEnabled').checked;
+    // Automatic server updates (server computer only); turning them on is confirmed (a Bedrock update cannot be undone).
+    if (state.local && settingExists(old, 'autoUpdateEnabled')) {
+      newValue.autoUpdateEnabled = f.namedItem('autoUpdateEnabled').checked;
+      if (newValue.autoUpdateEnabled && old.autoUpdateEnabled !== true &&
+          !await ask(t('management.autoUpdateQuestion'), t('management.autoUpdateQuestionText'), t('management.autoUpdateTurnOn'))) return;
+    }
     // The world map settings too (server computer only).
     if (state.local && settingExists(old, 'minimapEnabled')) {
       newValue.minimapEnabled = f.namedItem('minimapEnabled').checked;

@@ -228,6 +228,16 @@ Telefonlardaki Minecraft güncellenince sunucunun da güncellenmesi gerekebilir 
 uyarısı çıkar). Sunucu kapalıyken panelde **Sürüm** kartından tek tıkla güncellenir: önce yedek alınır,
 yeni sürüm yalnızca minecraft.net'ten indirilir ve Microsoft imzası doğrulanır; dünyalar ve ayarlar korunur.
 
+**Otomatik güncelleme** (varsayılan olarak kapalı; **Yönetim** → **Sunucuyu otomatik güncel tut**, yalnızca bu
+bilgisayarda): sunucu her başlatılışında (panelden, telefondan ya da Sunucuyu Başlat kısayoluyla) önce yeni bir kararlı
+sürüm olup olmadığına bakılır; varsa aynı yolla, önce yedek alınarak kurulur. Önizleme sürümleri hiçbir zaman kurulmaz;
+Java sunucusunda da yeni Minecraft sürümüne hiçbir zaman otomatik geçilmez (yalnızca kurulu sürümün yeni Paper yapısı ve
+Geyser açıksa Geyser/Floodgate güncellenir). Denetim ya da güncelleme başarısız olursa sunucu mevcut sürümle açılır; 24
+saat içinde iki kez başarısız olan sürüm o süre dolana kadar yeniden denenmez. Denetim sürerken **Kapat** bekleyen
+başlatmayı iptal eder (süren bir güncelleme güvenli biçimde tamamlanır). Bedrock güncellemesinden sonra dünya eski
+sunucuyla açılamaz; geri dönmek için güncelleme öncesi alınan yedek kullanılır. Her çalışma
+`app\logs\auto-update.log` dosyasına yazılır.
+
 ## Java Edition sunucusu (isteğe bağlı)
 
 Panel, telefon ve tabletler için olan Bedrock sunucusunun yanında, bilgisayarda Minecraft: Java Edition oynayanlar

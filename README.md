@@ -238,6 +238,15 @@ message). While the server is stopped, update it with one click in the panel's *
 made first, the new version is downloaded only from minecraft.net and Microsoft's signature is verified;
 worlds and settings are kept.
 
+**Automatic updates** (off by default; **Management** → **Keep the server up to date automatically**, on this computer
+only): every time the server starts (from the panel, a phone or the Start Server shortcut), the panel first checks for a
+newer stable version and installs it the same way, backup first. It never installs a Preview version and, for the Java
+server, never a newer Minecraft version (only a newer Paper build of the installed version, and Geyser/Floodgate while
+Geyser is on). If the check or the update fails, the server starts with the version it has; a version whose update
+failed twice within 24 hours is not tried again until then. **Stop** during the check cancels the pending start (a
+running update still finishes safely). After a Bedrock update a world cannot be opened with the older server again;
+the backup made before the update is the way back. Each run is logged in `app\logs\auto-update.log`.
+
 ## Java Edition server (optional)
 
 Besides the Bedrock server for phones and tablets, the panel can run a **Java Edition** server

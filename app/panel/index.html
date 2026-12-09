@@ -262,6 +262,8 @@
         <label class="box full"><input type="checkbox" name="scheduledStopEnabled"> <span data-i18n="management.scheduledStop">Her gün belirli bir saatte kapat (planlı gece kapanışı)</span></label>
         <label class="full"><span data-i18n="management.scheduledStopTime">Kapanış saati</span><input name="scheduledStopTime" type="time" step="60" value="23:00" disabled></label>
         <p class="note" data-i18n="management.scheduledStopNote">Sunucu o saatte açıksa, içerideki oyuncular 30 saniye önceden uyarılır; dünya kaydedilir ve yedek alınır. Sunucuyu hiçbir zaman açmaz. Sunucu bu saatten sonra açılırsa ertesi gün aynı saatte kapanır.</p>
+        <label class="box full" data-local><input type="checkbox" name="autoUpdateEnabled"> <span data-i18n="management.autoUpdate">Sunucuyu otomatik güncel tut</span></label>
+        <p class="note" data-local data-i18n="management.autoUpdateNote">Sunucu her başlatılışında (panelden, telefondan ya da kısayolla) önce yeni bir kararlı sürüm olup olmadığına bakılır; varsa önce yedek alınır, sonra kurulur. Önizleme sürümleri ve Java'da Minecraft sürüm yükseltmeleri hiçbir zaman otomatik kurulmaz. Güncelleme yapılamazsa sunucu mevcut sürümle açılır. Telefonlar kendiliğinden güncellendiği için açık tutmanız önerilir.</p>
         <label class="full" data-java><span data-i18n="management.javaMemory">Java sunucusunun belleği</span>
           <select name="javaMemoryMB">
             <option value="2048">2 GB</option>

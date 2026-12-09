@@ -32,6 +32,9 @@ Google's and Microsoft's own privacy policies apply to the data stored in your a
   app; the request carries only the panel's version number.
 - **Minecraft server and Java/Paper/Geyser updates** download from Microsoft, Adoptium, PaperMC and GeyserMC when
   you install or update them.
+- **Automatic server updates** (off by default): while turned on, every start of the server first asks Microsoft's
+  download list (Bedrock) or PaperMC and, while Geyser is on, GeyserMC (Java) for the newest stable version. The
+  requests carry only a generic `MinecraftServerPanel` user agent; nothing about you, your worlds or your players.
 - **Online play** (optional) uses playit.gg; see its own policy.
 
 ---
@@ -50,3 +53,9 @@ klasöründe tutulur; panelde gösterilmez, telefonlara gönderilmez. **Oturumu 
 Google'da erişimi kaldırır; Microsoft'ta izni https://account.live.com/consent/Manage (kişisel hesap) ya da
 https://myapps.microsoft.com (iş ya da okul hesabı) adresinden kaldırın. Kaldırma da oturumları kapatır. Yüklenmiş
 yedekler siz silene kadar hesabınızda kalır.
+
+**Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
+göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve
+GeyserMC'den indirilir. **Otomatik güncelleme** (varsayılan olarak kapalı) açıkken sunucu her başlatılışında önce aynı
+adreslere en yeni kararlı sürüm sorulur; isteklerde sizinle, dünyalarınızla ya da oyuncularınızla ilgili hiçbir bilgi
+yoktur. İnternetten katılım (isteğe bağlı) playit.gg'yi kullanır.

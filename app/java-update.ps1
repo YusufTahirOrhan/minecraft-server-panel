@@ -10,6 +10,10 @@
 #                 from GeyserMC's download API into java\plugins (SHA-256 from the API), turns back on the copies in
 #                 java\plugins-disabled when they are still the newest (or GeyserMC cannot be reached), writes Geyser's config.yml
 #                 only if it is missing (Bedrock port 19132, Floodgate authentication) and sets JavaGeyserEnabled on success
+#  -Auto          started by auto-update.ps1 before a start: never with -FirstInstall or -Upgrade (a Minecraft version change is
+#                 always the user's choice). With -Geyser: only while Geyser is on and both plugins are active, and nothing is
+#                 turned on or off (no plugins-disabled moves); GeyserMC not answering is an error, not "use the old copies"
+# -Check also writes GeyserUpdate (true when GeyserMC has a newer Geyser or Floodgate than the active jars; only while Geyser is on).
 # Downloads: Paper from fill-data.papermc.io (SHA-256 from the PaperMC API), the runtime from Adoptium's GitHub releases
 # (SHA-256 from the Adoptium API; the hash is the trust anchor). The old paper.jar, paper.json and runtime are moved to
 # java\update\old-<version>-<build>\ (only the newest old-* is kept). A smoke test (java -Dpaperclip.patchonly=true -jar
@@ -20,7 +24,8 @@ param(
   [switch]$FirstInstall,
   [switch]$Upgrade,
   [switch]$Check,
-  [switch]$Geyser
+  [switch]$Geyser,
+  [switch]$Auto
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -54,6 +59,10 @@ $info = [ordered]@{
   End     = $null
 }
 if ($Geyser) { $info.Kind = 'geyser' }   # the panel shows the progress in the Geyser card
+if ($Auto) {
+  if ($FirstInstall -or $Upgrade) { if (-not $Panel) { Write-Host '-Auto cannot be used with -FirstInstall or -Upgrade.' }; exit 1 }
+  $info.Auto = $true   # the panel says "automatic update"
+}
 $script:lastWrite = [datetime]::MinValue
 $script:record = $null
 
@@ -268,8 +277,16 @@ function Install-Geyser {
   Set-UpdateStage (Get-LocalizedText 'GeyserMC''ye en son yapılar soruluyor' 'Asking GeyserMC for the newest builds') 3
   $latest = @{}
   $offline = $null
+  if ($Auto) {
+    # An automatic update only refreshes what is already on: it never turns Geyser on or moves copies out of plugins-disabled.
+    if (-not (Get-ManagementSettings).JavaGeyserEnabled -or -not (Test-GeyserInstalled $JavaDir)) { throw (Get-LocalizedText 'Geyser açık değil; otomatik güncelleme yapılmadı.' 'Geyser is not on; no automatic update was done.') }
+  }
   try { foreach ($g in $GeyserPlugins) { $latest[$g.Project] = Get-GeyserLatest $g.Project } }
-  catch { $offline = $_.Exception.Message; Write-Log ((Get-LocalizedText 'GeyserMC''ye ulaşılamadı: ' 'GeyserMC could not be reached: ') + $offline) }
+  catch {
+    $offline = $_.Exception.Message
+    if ($Auto) { throw ((Get-LocalizedText 'GeyserMC''ye ulaşılamadı: ' 'GeyserMC could not be reached: ') + $offline) }
+    Write-Log ((Get-LocalizedText 'GeyserMC''ye ulaşılamadı: ' 'GeyserMC could not be reached: ') + $offline)
+  }
   $plan = @()
   foreach ($g in $GeyserPlugins) {
     $active = Join-Path $plugins $g.File
@@ -345,6 +362,7 @@ function Install-Geyser {
   $info.Percent = 100
   $info.Message = (Get-LocalizedText 'Bedrock oyuncuları açık: {0}. Sunucu bir sonraki açılışında Bedrock oyuncularını (telefon, tablet, konsol) bu bilgisayarın adresinden, bağlantı noktası 19132 ile kabul eder.' 'Bedrock players are on: {0}. From its next start the server accepts Bedrock players (phones, tablets, consoles) at this computer''s address, port 19132.') -f $info.New
   if ($offline) { $info.Message += ' ' + (Get-LocalizedText 'GeyserMC''ye ulaşılamadığı için önceki kopyalar kullanıldı; daha yeni bir yapı olup olmadığı denetlenemedi.' 'GeyserMC could not be reached, so the earlier copies are used; whether a newer build exists could not be checked.') }
+  if ($Auto) { $info.Message = (Get-LocalizedText 'Geyser ve Floodgate otomatik güncellendi: {0}.' 'Geyser and Floodgate were updated automatically: {0}.') -f $info.New }
   Write-Log $info.Message
 }
 
@@ -363,6 +381,18 @@ if ($Check) {
     $newest = Find-NewestPaper (Get-JsonDocument $FillApi)
     if ($newest) { $result.LatestMinecraft = $newest.Details.Version; $result.LatestMinecraftBuild = $newest.Build.Id }
   } catch { $result.Error = $_.Exception.Message }
+  # Geyser and Floodgate: compared with the active jars by SHA-256; a GeyserMC error does not fail the Paper check.
+  $result.GeyserUpdate = $null
+  if ((Get-ManagementSettings).JavaGeyserEnabled -and (Test-GeyserInstalled $JavaDir)) {
+    try {
+      $newer = $false
+      foreach ($g in $GeyserPlugins) {
+        $l = Get-GeyserLatest $g.Project
+        if ((Get-FileSha256 ([IO.Path]::Combine($JavaDir, 'plugins', $g.File))) -cne [string]$l.Sha256) { $newer = $true }
+      }
+      $result.GeyserUpdate = $newer
+    } catch { $result.GeyserError = $_.Exception.Message }
+  }
   try { Write-FileDurable ($VersionsJavaFile + '.tmp') ($result | ConvertTo-Json); Move-FileReplace ($VersionsJavaFile + '.tmp') $VersionsJavaFile } catch { }
   if ($result.Error) { exit 1 }
   exit 0

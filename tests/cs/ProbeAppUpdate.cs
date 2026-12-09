@@ -193,6 +193,102 @@ static partial class ProbeFeatures
         RealFetchTests(version);
     }
 
+    // Automatic server updates before a start (AutoUpdateEnabled, app\auto-update.ps1 started through the autoUpdateStarter seam: never
+    // a real script here). The AutoUpdate lock is held by this process to stand for a running auto-update.ps1.
+    static void AutoUpdateTests()
+    {
+        Console.WriteLine("== automatic updates: setting");
+        File.Delete(SettingsFile);
+        Equal(D(J(Get("/api/management")), "values", "autoUpdateEnabled"), false, "autoUpdateEnabled off by default", null);
+        foreach (var raw in new[] { "\"true\"", "1", "null", "[]" })
+        {
+            WriteSettings("{\"AutoUpdateEnabled\":" + raw + "}");
+            Equal(D(J(Get("/api/management")), "values", "autoUpdateEnabled"), false, "invalid value " + raw + " in the file -> off", null);
+        }
+        File.Delete(SettingsFile);
+        Equal(Message(Post("/api/management", "{\"values\":{\"autoUpdateEnabled\":\"yes\"}}")), "Geçersiz değer.", "invalid value refused", null);
+        var g = new Dictionary<string, object>();
+        var v = new Dictionary<string, object>();
+        v["autoUpdateEnabled"] = true;
+        g["values"] = v;
+        var r = (Dictionary<string, object>)P.GetMethod("SaveManagement", SF).Invoke(null, new object[] { g, false });
+        Equal(r["message"], "Otomatik güncelleme yalnızca sunucu bilgisayarından değiştirilebilir.", "phone request refused", r);
+        Check(!(ReadSettings() ?? "").Contains("AutoUpdateEnabled"), "nothing written after the phone request", ReadSettings());
+        Equal(Message(Post("/api/management", "{\"values\":{\"autoUpdateEnabled\":true}}")), "Kaydedildi.", "local POST true: saved", null);
+        Check((ReadSettings() ?? "").Contains("\"AutoUpdateEnabled\":true"), "file has AutoUpdateEnabled true", ReadSettings());
+        var st = J(Get("/api/status"));
+        Check((bool?)D(st, "autoUpdate", "enabled") == true && (bool?)D(st, "autoUpdate", "running") == false && D(st, "autoUpdate", "last") == null && (bool?)D(st, "updateRunning") == false,
+            "status: autoUpdate enabled, not running, no last result", st);
+
+        var script = Path.Combine(AppDir, "auto-update.ps1");
+        var cancel = Path.Combine(AppDir, "auto-update.cancel");
+        var record = Path.Combine(AppDir, "auto-update.json");
+        var starterField = P.GetField("autoUpdateStarter", SF);
+        var waitField = P.GetField("updateStartWaitSeconds", SF);
+        var oldStarter = starterField.GetValue(null);
+        var oldWait = waitField.GetValue(null);
+        Check(oldStarter != null && ((Delegate)oldStarter).Method.Name == "StartAutoUpdateScript", "the real starter is StartAutoUpdateScript (replaced now)", null);
+        var calls = new List<string>();
+        bool starterResult = true;
+        starterField.SetValue(null, new Func<string, bool>(a => { lock (calls) calls.Add(a); return starterResult; }));
+        waitField.SetValue(null, 0);
+        try
+        {
+            Console.WriteLine("== automatic updates: start");
+            File.WriteAllText(script, "# stand-in: never run", new UTF8Encoding(true));
+            var y = J(Post("/api/start", "{}"));
+            Check((bool)D(y, "done") && ((string)D(y, "message")).StartsWith("Önce güncellemeler denetleniyor") && calls.Count == 1 && calls[0] == " -Start",
+                "Start with the setting on runs auto-update.ps1 -Start (not the host)", new object[] { y, calls });
+            starterResult = false;
+            y = J(Post("/api/start", "{}"));
+            Check(!(bool)D(y, "done") && (string)D(y, "message") == "Otomatik güncelleme başlatılamadı." && calls.Count == 2, "starter failure reported", y);
+            starterResult = true;
+
+            File.WriteAllText(record, "{\"Last\":{\"Time\":\"2027-03-01T12:00:00\",\"Result\":\"failed\",\"Message\":\"x\",\"Old\":\"1.0\",\"New\":\"1.1\"},\"Failures\":{}}", new UTF8Encoding(false));
+            Equal(D(J(Get("/api/status")), "autoUpdate", "last", "Result"), "failed", "status: last result from auto-update.json", null);
+            File.WriteAllText(record, "[1,2]", new UTF8Encoding(false));
+            Check(D(J(Get("/api/status")), "autoUpdate", "last") == null, "status: an invalid auto-update.json gives no last result", null);
+            File.Delete(record);
+
+            Console.WriteLine("== automatic updates: while auto-update.ps1 runs");
+            bool created;
+            using (var m = new Mutex(true, MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.AutoUpdate"), out created))
+            {
+                try
+                {
+                    Check(created, "AutoUpdate lock taken by the probe", null);
+                    st = J(Get("/api/status"));
+                    Check((bool?)D(st, "autoUpdate", "running") == true && (bool?)D(st, "updateRunning") == true, "status: autoUpdate running; updateRunning true (Start and every update guard blocked)", st);
+                    var updateJson = Path.Combine(AppDir, "update.json");
+                    var hadUpdateJson = File.Exists(updateJson);
+                    if (!hadUpdateJson) File.WriteAllText(updateJson, "{\"Status\":\"done\",\"Old\":\"1.0\",\"New\":\"1.1\"}", new UTF8Encoding(false));
+                    var u = (Dictionary<string, object>)P.GetMethod("GetUpdateStatus", SF).Invoke(null, null);
+                    if (!hadUpdateJson) File.Delete(updateJson);
+                    Check(u != null && (bool)u["running"] == false, "the update card's own 'running' stays false (only the Update lock; no stuck progress bar)", u);
+                    y = J(Post("/api/start", "{}"));
+                    Check((bool)D(y, "done") && ((string)D(y, "message")).StartsWith("Otomatik güncelleme sürüyor") && calls.Count == 2, "Start while it runs: nothing started, told the server opens by itself", y);
+                    y = J(Post("/api/update", "{\"upgrade\":false}"));
+                    Check(((string)D(y, "message") ?? "").Contains("zaten sürüyor"), "a manual update is refused while it runs", y);
+                    y = J(Post("/api/stop", "{}"));
+                    Check((bool)D(y, "done") && ((string)D(y, "message")).StartsWith("Bekleyen başlatma iptal edildi") && File.Exists(cancel), "Stop while it runs: the pending start is cancelled (auto-update.cancel written)", y);
+                    Check(!Directory.Exists(Path.Combine(AppDir, "commands")) || Directory.GetFiles(Path.Combine(AppDir, "commands")).Length == 0, "no stop command written while no server runs", null);
+                }
+                finally { m.ReleaseMutex(); }
+            }
+            File.Delete(cancel);
+            Check((bool?)D(J(Get("/api/status")), "autoUpdate", "running") == false, "lock released: not running", null);
+        }
+        finally
+        {
+            starterField.SetValue(null, oldStarter);
+            waitField.SetValue(null, oldWait);
+            File.Delete(script);
+            File.Delete(cancel);
+            File.Delete(record);
+            File.Delete(SettingsFile);
+        }
+    }
+
     // The real request function against a loopback server: only a generic User-Agent, no cookies or other identifying headers,
     // redirects not followed, large answers refused.
     static void RealFetchTests(string version)

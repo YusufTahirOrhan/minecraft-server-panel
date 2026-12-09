@@ -11,7 +11,8 @@
 param(
   [switch]$Panel,       # started from the panel (no window)
   [switch]$SameVersion,   # reinstall even if the version is the same (for testing)
-  [switch]$FirstInstall   # first install: downloads and installs the server while bedrock_server.exe does not exist
+  [switch]$FirstInstall,  # first install: downloads and installs the server while bedrock_server.exe does not exist
+  [switch]$Auto           # started by auto-update.ps1 before a start (shorter API timeout; update.json says Auto); same checks otherwise
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -37,6 +38,10 @@ $info = [ordered]@{
   New      = $null
   Start = (Get-Date).ToString('s')
   End     = $null
+}
+if ($Auto) {
+  if ($FirstInstall) { if (-not $Panel) { Write-Host '-Auto cannot be used with -FirstInstall.' }; exit 1 }
+  $info.Auto = $true   # the panel says "automatic update"
 }
 $script:lastWrite = [datetime]::MinValue
 $script:record = $null
@@ -161,15 +166,9 @@ try {
   $info.Old = $installed
 
   Set-UpdateStage (Get-LocalizedText 'En son sürüm öğreniliyor' 'Checking for the latest version') 1
-  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]12288
-  $list = Invoke-RestMethod -Uri $VersionsUrl -UserAgent $UserAgent -TimeoutSec 30
-  $address = @($list.result.links | Where-Object { $_.downloadType -eq 'serverBedrockWindows' } | ForEach-Object { [string]$_.downloadUrl })[0]
-  if (-not $address) { throw (Get-LocalizedText 'Windows sunucusunun indirme adresi bulunamadı.' 'Could not find the download address of the Windows server.') }
-  $u = [Uri]$address
-  if ($u.Scheme -ne 'https' -or $u.Host -ne 'www.minecraft.net') { throw ((Get-LocalizedText 'Beklenmeyen indirme adresi: ' 'Unexpected download address: ') + $address) }
-  $m = [regex]::Match($u.AbsolutePath, '/bedrock-server-(\d+(?:\.\d+){1,3})\.zip$')
-  if (-not $m.Success) { throw ((Get-LocalizedText 'İndirme adresinden sürüm okunamadı: ' 'Could not read the version from the download address: ') + $address) }
-  $targetVersion = $m.Groups[1].Value
+  $latest = Get-LatestBedrockServer $VersionsUrl $UserAgent $(if ($Auto) { 15 } else { 30 })
+  $address = $latest.Url
+  $targetVersion = $latest.Version
   $info.New = $targetVersion
   if ($FirstInstall) { Write-Log ((Get-LocalizedText 'En son sürüm: ' 'Latest version: ') + $targetVersion) }
   else { Write-Log ((Get-LocalizedText 'Kurulu sürüm: {0}, en son sürüm: {1}' 'Installed version: {0}, latest version: {1}') -f $installed, $targetVersion) }

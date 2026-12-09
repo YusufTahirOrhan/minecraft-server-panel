@@ -118,7 +118,7 @@ try {
 
   # 1. The server and updates must be stopped (checked after the restore lock is taken).
   if (Test-HostRunning) { Stop-WithError (Get-LocalizedText 'Sunucu çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server is running. Stop the server before restoring.') }
-  if (Test-UpdateRunning) { Stop-WithError (Get-LocalizedText 'Sunucu güncelleniyor. Güncelleme bitince yeniden deneyin.' 'The server is being updated. Try again when the update finishes.') }
+  if ((Test-UpdateRunning) -or (Test-AutoUpdateRunning)) { Stop-WithError (Get-LocalizedText 'Sunucu güncelleniyor. Güncelleme bitince yeniden deneyin.' 'The server is being updated. Try again when the update finishes.') }
   if ((Get-ServerProcesses).Count -gt 0) { Stop-WithError ((Get-LocalizedText 'Sunucu ({0}) çalışıyor. Geri yüklemek için önce sunucuyu kapatın.' 'The server ({0}) is running. Stop the server before restoring.') -f $ServerExeName) }
 
   # 2. Inputs.

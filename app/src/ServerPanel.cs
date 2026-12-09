@@ -938,6 +938,11 @@ namespace ServerPanel
         static string PermissionsFile { get { return Path.Combine(ServerDir, IsJava ? "ops.json" : "permissions.json"); } }
         static string ServerExe { get { return IsJava ? JavaExe : Path.Combine(BedrockRoot, "bedrock_server.exe"); } }
         static readonly string HostScript = Path.Combine(AppDir, "server-host.ps1");
+        // Automatic updates (AutoUpdateEnabled): auto-update.ps1 checks, updates if needed, then starts the host. A stop request while it
+        // runs writes auto-update.cancel (no start, or a stop right after it). Its last result: auto-update.json.
+        static readonly string AutoUpdateScript = Path.Combine(AppDir, "auto-update.ps1");
+        static readonly string AutoUpdateFile = Path.Combine(AppDir, "auto-update.json");
+        static readonly string AutoUpdateCancelFile = Path.Combine(AppDir, "auto-update.cancel");
         static readonly string MinimapDir = Path.Combine(AppDir, "minimap");   // world map cache: minimap\<world key>\ (Minimap.cs PanelWorker)
         static readonly string World3DDir = Path.Combine(AppDir, "world3d");   // 3D view: atlas\<pack key>\ built from the user's own pack (World3D.cs)
         static readonly string CommonScript = Path.Combine(AppDir, "common.ps1");
@@ -948,6 +953,7 @@ namespace ServerPanel
         static readonly string PlayitExe = Path.Combine(PlayitDir, "playitd.exe");
         static readonly string HostMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Host");
         static readonly string UpdateMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Update");
+        static readonly string AutoUpdateMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.AutoUpdate");   // held by auto-update.ps1 (check, update, then start)
         static readonly string PanelMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Panel");
         static readonly string MaintenanceMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Restore");   // held by restore.ps1 while restoring a backup
         static readonly string InternetMutexName = MinecraftServerPanel.MutexNames.Of(@"Local\MinecraftServerPanel.Internet");   // held by internet.ps1 while a setup operation (download/link/reset) runs
@@ -2506,7 +2512,9 @@ namespace ServerPanel
         }
 
         static bool IsHostRunning() { return MutexExists(HostMutexName); }
-        static bool IsUpdateRunning() { return MutexExists(UpdateMutexName); }
+        // An update, or auto-update.ps1 checking/updating before a start: every operation that must not run during an update waits for both.
+        static bool IsUpdateRunning() { return MutexExists(UpdateMutexName) || MutexExists(AutoUpdateMutexName); }
+        static bool IsAutoUpdateRunning() { return MutexExists(AutoUpdateMutexName); }
 
         // Is a backup being restored: restore.ps1 holds the maintenance lock, or the restore script started by the panel
         // has not finished yet (see Restore).
@@ -2797,6 +2805,7 @@ namespace ServerPanel
             s["players"] = players;
             s["source"] = host ? ProcessResources(Str(d, "ServerPid")) : null;
             s["lastShutdown"] = ReadJson(LastShutdownFile);
+            s["autoUpdate"] = GetAutoUpdateStatus();
             return s;
         }
 
@@ -3515,6 +3524,8 @@ namespace ServerPanel
             lock (operationLock)
             {
                 if (IsHostRunning()) return Result(true, T("Sunucu zaten çalışıyor.", "The server is already running."));
+                if (IsAutoUpdateRunning())
+                    return Result(true, T("Otomatik güncelleme sürüyor; sunucu bitince kendiliğinden açılır.", "An automatic update is running; the server starts by itself when it finishes."));
                 if (transferRunning != null) return Result(false, TransferBusy);
                 if (OrphanedServerCount() > 0)
                     return Result(false, T("Yönetim süreci olmadan çalışan bir sunucu var. ", "A server is running without the server manager. ") + StopShortcutName);
@@ -3526,6 +3537,16 @@ namespace ServerPanel
                 if (IsMaintenanceRunning()) return Result(false, T("Yedek geri yükleniyor; bitince başlatabilirsiniz.", "A backup is being restored; you can start the server when it finishes."));
                 if (IsJava && !IsJavaInstalled()) return Result(false, T("Java sunucusu kurulu değil; önce Java kartından kurun.", "The Java server is not installed; install it in the Java card first."));
                 if (IsJava && !IsJavaEulaAccepted()) return Result(false, T("Minecraft EULA kabul edilmemiş; Java kartından kabul edin.", "The Minecraft EULA has not been accepted; accept it in the Java card."));
+                if ((bool)ReadManagementSettings()["AutoUpdateEnabled"] && File.Exists(AutoUpdateScript))
+                {
+                    // auto-update.ps1 installs a newer stable version first (if there is one), then starts the server itself.
+                    if (!autoUpdateStarter(" -Start")) return Result(false, T("Otomatik güncelleme başlatılamadı.", "The automatic update could not be started."));
+                    var autoEnd = DateTime.UtcNow.AddSeconds(updateStartWaitSeconds * 2);
+                    while (DateTime.UtcNow < autoEnd && !IsHostRunning() && !IsAutoUpdateRunning()) Thread.Sleep(200);
+                    if (IsHostRunning()) return Result(true, T("Sunucu başlatılıyor; birkaç saniye içinde hazır olur.", "The server is starting; it will be ready in a few seconds."));
+                    return Result(true, T("Önce güncellemeler denetleniyor; yeni sürüm varsa kurulur, sonra sunucu kendiliğinden açılır.",
+                        "Checking for updates first; a newer version is installed if there is one, then the server starts by itself."));
+                }
                 using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + HostScript + "\"")) { }
                 var end = DateTime.UtcNow.AddSeconds(20);
                 while (DateTime.UtcNow < end)
@@ -3543,6 +3564,15 @@ namespace ServerPanel
         {
             lock (operationLock)
             {
+                // auto-update.ps1 is checking or updating before a start: it must not start the server (or stops it right after starting
+                // it: a stop command written while the new server starts up could be cleared by it).
+                if (IsAutoUpdateRunning())
+                {
+                    try { File.WriteAllText(AutoUpdateCancelFile, DateTime.Now.ToString("s", CultureInfo.InvariantCulture)); }
+                    catch (Exception e) { LogError(e); return Result(false, T("Bekleyen başlatma iptal edilemedi.", "The pending start could not be cancelled.")); }
+                    if (!IsHostRunning())
+                        return Result(true, T("Bekleyen başlatma iptal edildi; süren güncelleme güvenli biçimde tamamlanacak.", "The pending start was cancelled; the running update will finish safely."));
+                }
                 if (IsHostRunning())
                 {
                     WriteCommandFile("__STOP__");
@@ -5106,7 +5136,7 @@ namespace ServerPanel
         static readonly string[] ManagementKeys = {
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
-            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled"
+            "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled"
         };
         // Java server memory in MB (JavaMemoryMB; the same list as common.ps1 $JavaMemoryOptions); 4096 if missing or invalid.
         internal static readonly int[] JavaMemoryOptions = { 2048, 3072, 4096, 6144, 8192 };
@@ -5150,6 +5180,20 @@ namespace ServerPanel
             try
             {
                 using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + JavaUpdateScript + "\" -Panel" + extra)) { }
+                return true;
+            }
+            catch (Exception e) { LogError(e); return false; }
+        }
+
+        // Starts auto-update.ps1 hidden with extra arguments (" -Start"); tests replace it. False if the script is missing or could not start.
+        internal static Func<string, bool> autoUpdateStarter = StartAutoUpdateScript;
+
+        static bool StartAutoUpdateScript(string extra)
+        {
+            if (!File.Exists(AutoUpdateScript)) return false;
+            try
+            {
+                using (StartHiddenPowerShell("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + AutoUpdateScript + "\"" + extra)) { }
                 return true;
             }
             catch (Exception e) { LogError(e); return false; }
@@ -5825,6 +5869,10 @@ namespace ServerPanel
             r["preview"] = null;
             r["history"] = new object[0];
             r["update"] = GetUpdateStatus();
+            r["auto"] = GetAutoUpdateStatus();
+            // A newer Geyser or Floodgate than the active jars (java-update.ps1 -Check; null while Geyser is off or unknown).
+            object geyserUpdate = record != null && record.ContainsKey("GeyserUpdate") ? record["GeyserUpdate"] : null;
+            r["geyserUpdate"] = geyserUpdate is bool ? geyserUpdate : null;
             r["off"] = IsServerOff();
             return r;
         }
@@ -6045,6 +6093,9 @@ namespace ServerPanel
             a["CloudGoogleEnabled"] = o is bool && (bool)o;
             o = ValueOf(raw, "CloudOneDriveEnabled");
             a["CloudOneDriveEnabled"] = o is bool && (bool)o;
+            // Automatic server updates before each start (auto-update.ps1): off if missing or invalid (the same rule as common.ps1).
+            o = ValueOf(raw, "AutoUpdateEnabled");
+            a["AutoUpdateEnabled"] = o is bool && (bool)o;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -6089,6 +6140,7 @@ namespace ServerPanel
             d["javaGeyserEnabled"] = a["JavaGeyserEnabled"];
             d["cloudGoogleEnabled"] = a["CloudGoogleEnabled"];
             d["cloudOneDriveEnabled"] = a["CloudOneDriveEnabled"];
+            d["autoUpdateEnabled"] = a["AutoUpdateEnabled"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6113,7 +6165,7 @@ namespace ServerPanel
                 bool powerChanged = false;
                 string startAtlas = null;
                 // If only the power plan setting was sent, "within a few seconds" is not said (that setting applies on the next start).
-                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan" && k != "updateCheckEnabled" && k != "world3dPackPath");
+                bool otherSetting = incoming.Keys.Any(k => k != "changePowerPlan" && k != "ChangePowerPlan" && k != "updateCheckEnabled" && k != "world3dPackPath" && k != "autoUpdateEnabled");
                 foreach (var kv in incoming)
                 {
                     switch (kv.Key)
@@ -6213,6 +6265,15 @@ namespace ServerPanel
                                 if (on.Value && !MinecraftServerPanel.Cloud.TokenStore.Exists(cloudDataDir, provider))
                                     return Result(false, T("Önce hesapla oturum açın.", "Sign in with the account first."));
                                 a[MinecraftServerPanel.Cloud.Providers.SettingKey(provider)] = on.Value;
+                                break;
+                            }
+                        case "autoUpdateEnabled":
+                            {
+                                // Only from the server computer: it downloads and installs server software on this computer.
+                                if (!local) return Result(false, T("Otomatik güncelleme yalnızca sunucu bilgisayarından değiştirilebilir.", "Automatic updates can only be changed on the server computer."));
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["AutoUpdateEnabled"] = on.Value;
                                 break;
                             }
                         case "updateCheckEnabled":
@@ -7379,6 +7440,7 @@ namespace ServerPanel
                 .Cast<object>().ToList();
             r["error"] = error;
             r["update"] = GetUpdateStatus();
+            r["auto"] = GetAutoUpdateStatus();
             r["off"] = IsServerOff();
             return r;
         }
@@ -7549,7 +7611,20 @@ namespace ServerPanel
         {
             var d = ReadJson(UpdateFile) as Dictionary<string, object>;
             if (d == null) return null;
-            d["running"] = IsUpdateRunning();
+            // Only the update scripts' own lock: while auto-update.ps1 only checks, update.json still holds the last update's result.
+            d["running"] = MutexExists(UpdateMutexName);
+            return d;
+        }
+
+        // auto-update.json's Last { Time, Reason, Edition, Result, Message, Old, New } plus whether it runs now; for the panel's
+        // Version and Status cards.
+        static Dictionary<string, object> GetAutoUpdateStatus()
+        {
+            var d = new Dictionary<string, object>();
+            d["enabled"] = ReadManagementSettings()["AutoUpdateEnabled"];
+            d["running"] = IsAutoUpdateRunning();
+            var record = ReadJson(AutoUpdateFile) as Dictionary<string, object>;
+            d["last"] = record != null ? record.ContainsKey("Last") ? record["Last"] as Dictionary<string, object> : null : null;
             return d;
         }
 

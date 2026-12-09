@@ -37,6 +37,18 @@ function Write-ShutdownSummary($o) {
   foreach ($h in @($o.Errors)) { if ($h) { Write-Host ((Get-LocalizedText 'Sorun: ' 'Problem: ') + $h) -ForegroundColor Red } }
 }
 
+# auto-update.ps1 is checking or updating before a start: it must not start the server (or stops it right after starting it;
+# a stop command written while the new server starts up could be cleared by it).
+$autoCancelled = $false
+if (Test-AutoUpdateRunning) {
+  try { [IO.File]::WriteAllText($AutoUpdateCancelFile, (Get-Date).ToString('s')); $autoCancelled = $true } catch { }
+}
+if ($autoCancelled -and -not (Test-HostRunning)) {
+  Write-Host (Get-LocalizedText 'Bekleyen başlatma iptal edildi; süren güncelleme güvenli biçimde tamamlanacak.' 'The pending start was cancelled; the running update will finish safely.') -ForegroundColor Yellow
+  Wait-WindowClose 30
+  exit 0
+}
+
 if (Test-HostRunning) {
   $d = Read-Status
   $reader = $null
