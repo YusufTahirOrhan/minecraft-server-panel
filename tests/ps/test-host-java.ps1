@@ -1,6 +1,6 @@
 ﻿# server-host.ps1 in Java mode, run for real in a scratch install with a FAKE java.exe (tests\ps\fake-java.cs, compiled to
-# <root>\java\runtime\bin\java.exe): JVM arguments, log parsing (join/leave/UUID, chat spoof), welcome, positions, playit and
-# map off, graceful stop, Java backup, last-shutdown.json, refusals. The mutex names of the scratch common.ps1 copy are unique
+# <root>\java\runtime\bin\java.exe): JVM arguments, log parsing (join/leave/UUID, chat spoof), welcome, positions, playit off,
+# the map snapshot (save-off / save-all flush / save-on), graceful stop, Java backup, last-shutdown.json, refusals. The mutex names of the scratch common.ps1 copy are unique
 # test names; the Bedrock folder must stay untouched. No network, no real Java.
 . (Join-Path $PSScriptRoot 'setup-env.ps1') -TestName 'host-java'
 $commonText = [IO.File]::ReadAllText($commonPath, [Text.Encoding]::UTF8)
@@ -104,7 +104,39 @@ try {
   $pr = $null; try { $pr = [IO.File]::ReadAllText($pf) | ConvertFrom-Json } catch { }
   $pp = $null; if ($pr) { $pp = @($pr.Players.PSObject.Properties | ForEach-Object { $_.Value } | Where-Object { $_.N -ceq 'Alex' })[0] }
   Check ($pp -and $pp.Xp -eq 7 -and $pp.Dim.'1'.MaxY -eq 70 -and $null -ne $pp.Heat.'1'.'0,-1') ('progress record: level 7, Nether, heat cell 0,-1: ' + ($pp | ConvertTo-Json -Compress -Depth 5))
+  # Map snapshot: save-off -> save-all flush -> the overworld's region files copied -> save-on; the answer lists every file.
+  $regionDir = [IO.Path]::Combine($JavaWorldsDir, 'world', 'dimensions', 'minecraft', 'overworld', 'region')
+  [void][IO.Directory]::CreateDirectory($regionDir)
+  $regionBytes = New-Object byte[] 12288
+  for ($i = 0; $i -lt $regionBytes.Length; $i++) { $regionBytes[$i] = [byte]($i % 251) }
+  [IO.File]::WriteAllBytes((Join-Path $regionDir 'r.0.0.mca'), $regionBytes)
+  [IO.File]::WriteAllBytes((Join-Path $regionDir 'r.-1.0.mca'), [byte[]](1, 2, 3))
+  [IO.File]::WriteAllBytes((Join-Path $regionDir 'notes.txt'), [byte[]](1))
+  $snapDir = Join-Path (Join-Path $MinimapDir (Get-MinimapDirKey 'world' $true)) 'snapshot'
+  Check ($snapDir -ne (Join-Path (Join-Path $MinimapDir (Get-MinimapWorldKey 'world')) 'snapshot')) 'Java map folder: its own key ("java:" + world)'
+  $mark = (Get-RecordText).Length
   Write-CommandFile '__MINIMAP_SNAPSHOT__:abc123'
+  $ready = Join-Path $snapDir 'ready-abc123.json'
+  Check (Wait-Until { [IO.File]::Exists($ready) }) 'map snapshot answered (ready-abc123.json)'
+  $a = $null; try { $a = [IO.File]::ReadAllText($ready) | ConvertFrom-Json } catch { }
+  Check ($a -and $a.Ok -eq $true -and $a.Mode -ceq 'hold' -and $a.World -ceq 'world' -and @($a.Files).Count -eq 2 -and @($a.Files | Where-Object { $_.Name -ceq 'r.0.0.mca' -and $_.Length -eq 12288 }).Count -eq 1) ('map snapshot result: ' + ($a | ConvertTo-Json -Compress -Depth 3))
+  Check ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $snapDir 'r.0.0.mca'))) -ceq [Convert]::ToBase64String($regionBytes) -and -not [IO.File]::Exists((Join-Path $snapDir 'notes.txt'))) 'region files copied whole; other files not'
+  Check (Wait-Until { (Get-RecordText).Substring($mark).Contains("IN=save-on`n") }) 'saving resumed (save-on)'
+  $snapRecord = (Get-RecordText).Substring($mark)
+  $iOff = $snapRecord.IndexOf("IN=save-off`n"); $iFlush = $snapRecord.IndexOf("IN=save-all flush`n"); $iOn = $snapRecord.IndexOf("IN=save-on`n")
+  Check ($iOff -ge 0 -and $iFlush -gt $iOff -and $iOn -gt $iFlush -and -not $snapRecord.Contains('save hold')) ('map snapshot commands in order: save-off, save-all flush, save-on: ' + $snapRecord.Replace("`n", ' | '))
+  Start-Sleep -Milliseconds 500
+  $log = Get-HostLog
+  Check (-not $log.Contains('Automatic saving is now') -and -not $log.Contains('Saved the game') -and -not $log.Contains('map snapshot failed')) 'map snapshot answers kept out of the log, no warning'
+  # A save command typed on the console while saving is off is tracked; a snapshot is then refused ("user save hold").
+  Write-CommandFile 'save-off'
+  Start-Sleep -Milliseconds 700
+  Write-CommandFile '__MINIMAP_SNAPSHOT__:def456'
+  $ready2 = Join-Path $snapDir 'ready-def456.json'
+  Check (Wait-Until { [IO.File]::Exists($ready2) }) 'second map snapshot answered'
+  $a2 = $null; try { $a2 = [IO.File]::ReadAllText($ready2) | ConvertFrom-Json } catch { }
+  Check ($a2 -and $a2.Ok -eq $false -and $a2.Mode -ceq 'refused' -and $a2.Reason -ceq 'user save hold') ('refused while the user holds saving: ' + ($a2 | ConvertTo-Json -Compress -Depth 3))
+  Write-CommandFile 'save-on'
   Write-CommandFile '__STOP__'
   Check ($h.WaitForExit(60000)) 'host exits after __STOP__'
 } finally {
@@ -112,7 +144,7 @@ try {
   Stop-FakeJava
 }
 $r = Get-RecordText
-Check ($r.Contains("IN=list`n") -and $r.Contains("IN=stop`n") -and -not $r.Contains('save hold') -and -not $r.Contains('IN=__')) 'graceful stop: list, stop; no map snapshot commands, no internal commands forwarded'
+Check ($r.Contains("IN=list`n") -and $r.Contains("IN=stop`n") -and -not $r.Contains('save hold') -and -not $r.Contains('IN=__')) 'graceful stop: list, stop; no Bedrock save commands, no internal commands forwarded'
 Check (-not [IO.File]::Exists($StatusFile)) 'status.json removed after the stop'
 $ls = [IO.File]::ReadAllText($LastShutdownFile) | ConvertFrom-Json
 Check ($ls.Edition -ceq 'java' -and $ls.ExitCode -eq 0 -and -not $ls.Forced -and $ls.Backup -like ($JavaBackupsDir + '\backup_*.zip') -and @($ls.Errors).Count -eq 0) ('last-shutdown.json: ' + ($ls | ConvertTo-Json -Compress))

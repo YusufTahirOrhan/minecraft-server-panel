@@ -197,6 +197,40 @@ function Get-JavaEntityData([string]$line) {
   return $null
 }
 
+# Overworld region folder of a Java world folder (r.<x>.<z>.mca files): <world>\dimensions\minecraft\overworld\region (26.x) or
+# <world>\region (older versions); $null if neither exists yet (the same rule as JavaMap.cs JavaWorld.RegionDir).
+function Get-JavaRegionDir([string]$worldDir) {
+  foreach ($d in ([IO.Path]::Combine($worldDir, 'dimensions', 'minecraft', 'overworld', 'region')), (Join-Path $worldDir 'region')) {
+    if ([IO.Directory]::Exists($d)) { return $d }
+  }
+  return $null
+}
+
+# Region file names the map copies (JavaMap.cs JavaWorld: r.<x>.<z>.mca).
+$JavaRegionFilePattern = '^r\.-?[0-9]{1,7}\.-?[0-9]{1,7}\.mca$'
+
+# Same length and the same first 8 KiB (the region header: chunk locations and save times change with every chunk written)?
+# $false if either file is missing or cannot be read.
+function Test-SameRegionFile([string]$a, [string]$b) {
+  try {
+    $fa = New-Object IO.FileInfo $a
+    $fb = New-Object IO.FileInfo $b
+    if (-not $fa.Exists -or -not $fb.Exists -or $fa.Length -ne $fb.Length) { return $false }
+    $n = [int][math]::Min(8192, $fa.Length)
+    $ba = New-Object byte[] $n
+    $bb = New-Object byte[] $n
+    foreach ($pair in @(@($a, $ba), @($b, $bb))) {
+      $s = New-Object IO.FileStream($pair[0], [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete), 8192)
+      try {
+        $got = 0
+        while ($got -lt $n) { $k = $s.Read($pair[1], $got, $n - $got); if ($k -le 0) { return $false }; $got += $k }
+      } finally { $s.Dispose() }
+    }
+    for ($i = 0; $i -lt $n; $i++) { if ($ba[$i] -ne $bb[$i]) { return $false } }
+    return $true
+  } catch { return $false }
+}
+
 # Which answer of the save commands a server output line is: 'OffAck', 'Saving', 'FlushAck', 'OnAck', 'Failed' (keys of $LiveBackupJava),
 # or $null. The whole message must be the text (optionally after "System chat: "), so a chat line can never look like one.
 function Get-JavaSaveAnswer([string]$line) {

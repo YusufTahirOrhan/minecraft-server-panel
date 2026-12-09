@@ -445,10 +445,10 @@
       'management.summaryMinimap': 'dünya haritası açık',
       'management.minimap': 'Dünya haritası (panelde üstten görünüm)',
       'management.minimapInterval': 'Harita yenileme aralığı',
-      'management.minimapNote': 'Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.',
+      'management.minimapNote': 'Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp dosyaların kopyası alınır (Bedrock: save hold; Java: save-off ve save-all, ardından save-on); oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.',
       'management.world3dPack': '3B görünüm için doku paketi (isteğe bağlı)',
       'management.world3dPackExample': 'örn. D:\\bedrock-samples.zip',
-      'management.world3dPackNote': '3B görünüm, Minecraft\'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang\'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.',
+      'management.world3dPackNote': '3B görünüm, Minecraft\'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang\'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\\world3d klasörü) ve yalnızca panelinize gösterilir. Java dünyaları da aynı paketle çizilir (blok adları Bedrock karşılıklarına çevrilir). Boş bırakırsanız 3B görünüm düz renklerle çizilir.',
       'management.updateCheck': 'Panelin yeni sürümü çıkınca haber ver',
       'management.updateCheckNote': "Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.",
     'management.autoUpdate': 'Sunucuyu otomatik güncel tut',
@@ -1472,10 +1472,10 @@
       'management.summaryMinimap': 'world map on',
       'management.minimap': 'World map (top-down view in the panel)',
       'management.minimapInterval': 'Map refresh interval',
-      'management.minimapNote': 'The map is drawn on this computer in the background at low priority while the panel is running; it is not refreshed while the panel is closed. While the server runs, saving is paused for a very short moment (save hold) to copy the world files; the game is not affected. The copy and the map take about as much disk space as the world itself (app\\minimap folder). Only the Overworld is drawn for now.',
+      'management.minimapNote': 'The map is drawn on this computer in the background at low priority while the panel is running; it is not refreshed while the panel is closed. While the server runs, saving is paused for a very short moment to copy the world files (Bedrock: save hold; Java: save-off and save-all, then save-on); the game is not affected. The copy and the map take about as much disk space as the world itself (app\\minimap folder). Only the Overworld is drawn for now.',
       'management.world3dPack': 'Texture pack for the 3D view (optional)',
       'management.world3dPackExample': 'e.g. D:\\bedrock-samples.zip',
-      'management.world3dPackNote': 'The 3D view is drawn with textures from your own copy of Minecraft\'s official Bedrock resource pack on this computer: a folder or a .zip file (e.g. Mojang\'s bedrock-samples download or the resource_packs\\vanilla folder of an installed game). The panel contains no textures and never downloads anything by itself; a texture atlas is prepared on this computer from the pack you choose (app\\world3d folder) and shown only in your panel. Leave it empty to draw the 3D view in flat colours.',
+      'management.world3dPackNote': 'The 3D view is drawn with textures from your own copy of Minecraft\'s official Bedrock resource pack on this computer: a folder or a .zip file (e.g. Mojang\'s bedrock-samples download or the resource_packs\\vanilla folder of an installed game). The panel contains no textures and never downloads anything by itself; a texture atlas is prepared on this computer from the pack you choose (app\\world3d folder) and shown only in your panel. Java worlds are drawn with the same pack (their block names are mapped to the Bedrock ones). Leave it empty to draw the 3D view in flat colours.',
       'management.updateCheck': 'Tell me when a new version of the panel is out',
       'management.updateCheckNote': "At most once a day the panel asks GitHub for the latest release of this app; if there is a newer one, a link to its release page is shown at the top. Nothing is downloaded or installed automatically, and the request carries nothing but the panel's version number.",
     'management.autoUpdate': 'Keep the server up to date automatically',
@@ -3254,7 +3254,7 @@
       const g = date(o.login);
       s.duration.textContent = g ? t('player.onlineFor', { duration: duration((Date.now() - g.getTime()) / 60000) }) : t('player.connectedShort');
       writePosition(s.position, o.position);
-      s.view3d.classList.toggle('hidden', !(!isJava() && mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
+      s.view3d.classList.toggle('hidden', !(mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
       showPermission(s, o);
       s.bedrock.classList.toggle('hidden', !(isJava() && o.bedrock));
       s.at.disabled = d.status !== 'running';

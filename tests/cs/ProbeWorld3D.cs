@@ -57,7 +57,8 @@ static partial class ProbeWorld3D
     }
 
     static partial void AddMoreTests();
-    static void AddLaterTests() { AddMoreTests(); }
+    static partial void AddJavaTests();
+    static void AddLaterTests() { AddMoreTests(); AddJavaTests(); }
 
     // ---------------------------------------------------------------- JSON with comments
     static void JsonTests()

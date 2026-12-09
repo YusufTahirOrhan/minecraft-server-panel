@@ -190,7 +190,7 @@
       <li data-i18n="diag.noteReadOnly">Bu kontrol yalnızca okur, hiçbir ayarı değiştirmez.</li>
     </ul>
   </section>
-  <section class="card hidden" id="cardMap" aria-labelledby="hMap" data-bedrock>
+  <section class="card hidden" id="cardMap" aria-labelledby="hMap">
     <h2 id="hMap"><span data-i18n="map.title">Dünya haritası</span> <span class="counter" id="mapWorld"></span></h2>
     <div class="button-line map-tools">
       <button type="button" class="button secondary small" id="btnMapZoomOut" title="Uzaklaştır" aria-label="Uzaklaştır" data-i18n-title="map.zoomOut" data-i18n-aria-label="map.zoomOut">−</button>
@@ -404,8 +404,8 @@
         <p class="note" data-local data-i18n="management.secondBackupNote">Her kapanışta alınan yedek bu klasöre de kopyalanır (USB bellek ya da OneDrive klasörü gibi) ve orada da en yeni 10 yedek tutulur; yalnızca backup_&lt;tarih&gt;.zip adlı dosyalar silinir. Sürücü takılı değilse kopya atlanır, sunucu yine normal kapanır. Boş bırakırsanız kapalıdır. Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır.</p>
         <label class="box full" data-local><input type="checkbox" name="updateCheckEnabled" checked> <span data-i18n="management.updateCheck">Panelin yeni sürümü çıkınca haber ver</span></label>
         <p class="note" data-local data-i18n="management.updateCheckNote">Panel günde en fazla bir kez GitHub'a bu uygulamanın son sürümünü sorar; yeni sürüm varsa üstte sürüm sayfasına bağlantı gösterir. Hiçbir şey kendiliğinden indirilmez ya da kurulmaz; istekte panelin sürüm numarası dışında bilgi yoktur.</p>
-        <label class="box full hidden" id="rowMinimap" data-local data-bedrock><input type="checkbox" name="minimapEnabled"> <span data-i18n="management.minimap">Dünya haritası (panelde üstten görünüm)</span></label>
-        <label class="full hidden" id="rowMinimapInterval" data-local data-bedrock><span data-i18n="management.minimapInterval">Harita yenileme aralığı</span>
+        <label class="box full hidden" id="rowMinimap" data-local><input type="checkbox" name="minimapEnabled"> <span data-i18n="management.minimap">Dünya haritası (panelde üstten görünüm)</span></label>
+        <label class="full hidden" id="rowMinimapInterval" data-local><span data-i18n="management.minimapInterval">Harita yenileme aralığı</span>
           <select name="minimapIntervalMinutes" disabled>
             <option value="1" data-i18n="management.min1">1 dk</option>
             <option value="5" data-i18n="management.min5">5 dk</option>
@@ -414,10 +414,10 @@
             <option value="60" data-i18n="management.min60">1 saat</option>
           </select>
         </label>
-        <p class="note hidden" id="noteMinimap" data-local data-bedrock data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp (save hold) dosyaların kopyası alınır; oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
-        <label class="full hidden" id="rowWorld3dPack" data-local data-bedrock><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:\bedrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
-        <p class="note hidden" id="noteWorld3dAtlas" data-local data-bedrock role="status"></p>
-        <p class="note hidden" id="noteWorld3dPack" data-local data-bedrock data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>
+        <p class="note hidden" id="noteMinimap" data-local data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp dosyaların kopyası alınır (Bedrock: save hold; Java: save-off ve save-all, ardından save-on); oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
+        <label class="full hidden" id="rowWorld3dPack" data-local><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:\bedrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
+        <p class="note hidden" id="noteWorld3dAtlas" data-local role="status"></p>
+        <p class="note hidden" id="noteWorld3dPack" data-local data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Java dünyaları da aynı paketle çizilir (blok adları Bedrock karşılıklarına çevrilir). Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>
         <label class="box full hidden" id="rowPower"><input type="checkbox" name="ChangePowerPlan"> <span data-i18n="management.power">Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al</span></label>
         <p class="note hidden" id="notePower" data-i18n="management.powerNote">Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez.</p>
         <label class="box full"><input type="checkbox" name="welcomeEnabled" checked> <span data-i18n="management.welcome">Girenlere hoş geldin mesajı</span></label>

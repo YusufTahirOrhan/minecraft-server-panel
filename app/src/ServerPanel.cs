@@ -1226,7 +1226,19 @@ namespace ServerPanel
         // World key: the first 12 hex digits of SHA-1 (UTF-8) of the world folder name (same rule as common.ps1 Get-MinimapWorldKey).
         static string MinimapWorldKey(string world) { return MinecraftServerPanel.Minimap.PanelWorker.WorldKey(world); }
 
-        static string MinimapWorldDir(string world) { return Path.Combine(MinimapDir, MinimapWorldKey(world)); }
+        // Map folder of a world: minimap\<world key>; for the Java server's worlds the key of "java:" + the name (same rule as
+        // common.ps1 Get-MinimapDirKey).
+        static string MinimapWorldDir(string world) { return Path.Combine(MinimapDir, MinecraftServerPanel.Minimap.PanelWorker.DirKey(world, IsJava)); }
+
+        // The world files the map is drawn from: the Bedrock world's database folder, the Java world's overworld region folder;
+        // null if there is none (yet).
+        static string MinimapLiveDir(string world)
+        {
+            var dir = Path.Combine(WorldsDir, world);
+            if (IsJava) return MinecraftServerPanel.Minimap.JavaWorld.RegionDir(dir, 0);
+            dir = Path.Combine(dir, "db");
+            return Directory.Exists(dir) ? dir : null;
+        }
 
         // Colours of the map: from the 3D view's texture atlas of the chosen pack when there is one (World3D.cs MapColours: the same
         // textures and biome tint as the 3D view), else the built-in table. Called by the worker process just before it draws; a
@@ -1284,7 +1296,7 @@ namespace ServerPanel
 
         static bool StartMinimapWorker(string world, bool force)
         {
-            var psi = new ProcessStartInfo(PanelExe, "--minimap-worker --app \"" + AppDir + "\" --world \"" + world + "\"" + (force ? " --force" : ""));
+            var psi = new ProcessStartInfo(PanelExe, "--minimap-worker --app \"" + AppDir + "\" --world \"" + world + "\"" + (IsJava ? " --edition java" : "") + (force ? " --force" : ""));
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = AppDir;
@@ -1314,7 +1326,6 @@ namespace ServerPanel
             {
                 var m = ReadManagementSettings();
                 if (!(bool)m["MinimapEnabled"]) { minimapRunNow = false; return "off"; }
-                if (IsJava) { minimapRunNow = false; return "java"; }   // the map reads Bedrock worlds only
                 bool host = IsHostRunning();
                 if (host)
                 {
@@ -1334,7 +1345,7 @@ namespace ServerPanel
                 var lastMs = world != null ? MinimapLastRunMs(world) : 0;
                 if (!minimapRunNow && minimapLastStart.HasValue && now - minimapLastStart.Value < TimeSpan.FromMilliseconds(5 * lastMs)) return "not due";
                 if (IsMaintenanceRunning() || IsUpdateRunning()) return "busy";
-                if (world == null || !Directory.Exists(Path.Combine(Path.Combine(WorldsDir, world), "db"))) return "no world";
+                if (world == null || MinimapLiveDir(world) == null) return "no world";
                 var stamp = MinimapDbStamp(world);
                 if (!minimapRunNow && minimapLastStart.HasValue && !minimapPlayersSeen && world == minimapStampWorld && stamp == minimapDbStamp && !MinimapRecolourDue(world)) return "idle";
                 if (IsHostRunning())
@@ -1355,13 +1366,15 @@ namespace ServerPanel
             }
         }
 
-        // Names, sizes and times of the world's database files (the activity gate compares them).
+        // Names, sizes and times of the world's database files (Java: region files; the activity gate compares them).
         static string MinimapDbStamp(string world)
         {
             var sb = new StringBuilder();
+            var live = MinimapLiveDir(world);
+            if (live == null) return null;
             try
             {
-                foreach (var f in new DirectoryInfo(Path.Combine(Path.Combine(WorldsDir, world), "db")).GetFiles().OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                foreach (var f in new DirectoryInfo(live).GetFiles().OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                     sb.Append(f.Name).Append(':').Append(f.Length).Append(':').Append(f.LastWriteTimeUtc.Ticks).Append('|');
             }
             catch (IOException) { return null; }
@@ -3527,13 +3540,13 @@ namespace ServerPanel
         }
 
         // ---------------------------------------------------------------- Java: game rules, chat, kick; Bedrock-only operations
-        // Operations that exist only for the Bedrock server (packs, .mcworld import/export, world map, 3D view, online play):
+        // Operations that exist only for the Bedrock server (packs, .mcworld import/export, online play):
         // with the Java server they answer "Not available for the Java server".
         static readonly string[] BedrockOnlyPosts = {
             "/api/packs/upload", "/api/packs/enable", "/api/packs/remove", "/api/world/import", "/api/world/export",
-            "/api/minimap/refresh", "/api/internet", "/api/internet/install", "/api/internet/link", "/api/internet/retry"
+            "/api/internet", "/api/internet/install", "/api/internet/link", "/api/internet/retry"
         };
-        static readonly string[] BedrockOnlyGets = { "/api/packs", "/api/world/export/download", "/api/minimap/tile", "/api/world3d/atlas", "/api/world3d/area" };
+        static readonly string[] BedrockOnlyGets = { "/api/packs", "/api/world/export/download" };
 
         static bool IsBedrockOnly(string method, string path)
         {
@@ -8527,7 +8540,7 @@ namespace ServerPanel
         internal static readonly string[] ReleaseRequiredFiles = {
             "common.ps1", "server-host.ps1", "start.ps1", "stop.ps1", "update.ps1", "auto-update.ps1", "restore.ps1", "internet.ps1", "migrate.ps1", "uninstall.ps1", "java.ps1", "java-update.ps1", "app-update.ps1", "live-backup.ps1",
             @"panel\index.html", @"panel\panel.js", @"panel\panel.css", @"panel\world3d.js", @"panel\world3d-mesh.js", @"panel\world3d-worker.js", @"panel\manifest.webmanifest",
-            @"src\Minimap.cs", @"src\World3D.cs", @"src\BackupFolders.cs", @"src\Cloud.cs", @"src\CloudGoogle.cs", @"src\CloudMicrosoft.cs", @"src\Diagnostics.cs", @"src\MutexNames.cs", @"src\Stats.cs", @"src\ServerPanel.cs", @"src\build.ps1", "VERSION" };
+            @"src\Minimap.cs", @"src\JavaMap.cs", @"src\World3D.cs", @"src\BackupFolders.cs", @"src\Cloud.cs", @"src\CloudGoogle.cs", @"src\CloudMicrosoft.cs", @"src\Diagnostics.cs", @"src\MutexNames.cs", @"src\Stats.cs", @"src\ServerPanel.cs", @"src\build.ps1", "VERSION" };
         static readonly string AppUpdateWorkDir = Path.Combine(AppDir, "app-update");
         static readonly string AppUpdateScript = Path.Combine(AppDir, "app-update.ps1");
         static readonly string AppUpdateResultFile = Path.Combine(AppDir, "app-update-result.json");
