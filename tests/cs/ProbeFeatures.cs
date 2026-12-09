@@ -61,7 +61,7 @@ static partial class ProbeFeatures
         P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
         P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, CrashRestartTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
+        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, BackupImportTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, CrashRestartTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -832,6 +832,125 @@ static partial class ProbeFeatures
         // Restore the selected world for the pack tests.
         File.WriteAllText(Path.Combine(BedrockDir, "server.properties"), propsBefore.Replace("level-name=Gamma", "level-name=Alpha"));
     }
+    // ================================================================ backup import ("Restore from a file…")
+    // A zip whose entries all carry the given time (zip times have 2-second steps).
+    static byte[] MakeZipAt(DateTime time, params KeyValuePair<string, byte[]>[] entries)
+    {
+        var ms = new MemoryStream();
+        using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
+            foreach (var e in entries)
+            {
+                var entry = z.CreateEntry(e.Key);
+                entry.LastWriteTime = new DateTimeOffset(time);
+                if (e.Value != null) using (var s = entry.Open()) s.Write(e.Value, 0, e.Value.Length);
+            }
+        return ms.ToArray();
+    }
+    static readonly byte[] BedrockLevel = { 0x0A, 0, 0, 0, 0x20, 0, 0, 0, 0x0A, 0, 0 };   // Bedrock level.dat: version + length, not compressed
+    static readonly byte[] JavaLevel = { 0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0 };              // Java level.dat: gzip
+    static byte[] BedrockBackup(string world, string marker)
+    {
+        return MakeZip(E("worlds/" + world + "/level.dat", BedrockLevel), E("worlds/" + world + "/db/000001.ldb", marker), E("worlds/" + world + "/levelname.txt", world),
+            E("server.properties", "level-name=" + world + "\r\n"), E("allowlist.json", "[]"), E("permissions.json", "[]"));
+    }
+    static string ImportBackupUpload(string fileName, byte[] zip) { return Upload("/api/backup/import" + (fileName == null ? "" : "?file=" + Uri.EscapeDataString(fileName)), zip, null); }
+    static string BackupsFolder { get { return Path.Combine(BedrockDir, "backups"); } }
+
+    static void BackupImportTests()
+    {
+        Console.WriteLine("== backup import: valid backups");
+        var saved = ReadSettings();
+        var importedList = Path.Combine(AppDir, "imported-backups.txt");
+        try
+        {
+            WriteSettings("{}");
+            foreach (var f in Directory.GetFiles(BackupsFolder)) File.Delete(f);
+            Check((bool)P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { "/api/backup/import" }), "server computer only: /api/backup/import", null);
+            Check(!(bool)P.GetMethod("IsBedrockOnly", SF).Invoke(null, new object[] { "POST", "/api/backup/import" }), "works for both server types", null);
+
+            var zipA = BedrockBackup("Alpha", "A1");
+            var r = J(ImportBackupUpload("backup_2026-03-04_05-06-07 (1).zip", zipA));
+            Check(r != null && (bool)D(r, "done") && (string)D(r, "name") == "backup_2026-03-04_05-06-07.zip" && (string)D(r, "date") == "2026-03-04T05:06:07"
+                && (string)D(r, "message") == "Yedek listeye eklendi." && Equals(D(r, "existing"), false), "added: the name keeps the date of the original file name (browser copy suffix ignored)", r);
+            var path = Path.Combine(BackupsFolder, "backup_2026-03-04_05-06-07.zip");
+            Check(File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(zipA) && File.GetLastWriteTime(path) == new DateTime(2026, 3, 4, 5, 6, 7), "file in the backups folder, unchanged, dated like its name", File.Exists(path) ? File.GetLastWriteTime(path).ToString("s") : "missing");
+            var worlds = D(r, "worlds") as object[];
+            Check(worlds != null && worlds.Length == 1 && (string)worlds[0] == "Alpha" && (string)D(r, "activeWorld") == "Alpha", "answer: worlds and the world selected at the time (for the restore chooser)", r);
+            var list = ((object[])D(J(Get("/api/backups")), "backups")).Cast<Dictionary<string, object>>().ToList();
+            Check(list.Count == 1 && (string)list[0]["name"] == "backup_2026-03-04_05-06-07.zip" && (string)list[0]["date"] == "2026-03-04T05:06:07" && ((object[])list[0]["worlds"]).Length == 1,
+                "listed by /api/backups with its original date and worlds", list);
+            Check(File.Exists(importedList) && File.ReadAllText(importedList).Contains("bedrock/backup_2026-03-04_05-06-07.zip"), "remembered as imported (the cloud upload skips it)", File.Exists(importedList) ? File.ReadAllText(importedList) : null);
+
+            r = J(ImportBackupUpload("backup_2026-03-04_05-06-07.zip", zipA));
+            Check((bool)D(r, "done") && Equals(D(r, "existing"), true) && (string)D(r, "name") == "backup_2026-03-04_05-06-07.zip" && (string)D(r, "message") == "Bu yedek zaten listede."
+                && Directory.GetFiles(BackupsFolder).Length == 1, "identical file again: no new file, the listed one is returned", r);
+            var zipB = BedrockBackup("Alpha", "B2");
+            r = J(ImportBackupUpload("backup_2026-03-04_05-06-07.zip", zipB));
+            Check((bool)D(r, "done") && (string)D(r, "name") == "backup_2026-03-04_05-06-08.zip" && File.ReadAllBytes(path).SequenceEqual(zipA)
+                && File.ReadAllBytes(Path.Combine(BackupsFolder, "backup_2026-03-04_05-06-08.zip")).SequenceEqual(zipB), "same name, other contents: one second later, the existing file untouched", r);
+            r = J(ImportBackupUpload("yedek_2025-01-02_03-04-05.zip", BedrockBackup("Old", "C")));
+            Equal(D(r, "name"), "backup_2025-01-02_03-04-05.zip", "an old yedek_<date>.zip name keeps its date", r);
+
+            var entryTime = new DateTime(2025, 7, 8, 9, 10, 12);
+            r = J(ImportBackupUpload("my backup.zip", MakeZipAt(entryTime, E("worlds/Beta/level.dat", BedrockLevel), E("worlds/Beta/db/x", "x"))));
+            Check((bool)D(r, "done") && (string)D(r, "name") == "backup_2025-07-08_09-10-12.zip" && D(r, "activeWorld") == null, "no date in the name: the newest entry time", r);
+            r = J(ImportBackupUpload(null, MakeZipAt(new DateTime(2099, 1, 1, 0, 0, 0), E("worlds/Gamma/level.dat", BedrockLevel))));
+            var name = (string)D(r, "name") ?? "";
+            DateTime t;
+            Check((bool)D(r, "done") && DateTime.TryParseExact(name.Replace("backup_", "").Replace(".zip", ""), "yyyy-MM-dd_HH-mm-ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t)
+                && Math.Abs((t - DateTime.Now).TotalMinutes) < 2, "entry times in the future: now", r);
+            // Java's usercache.json directly in worlds/ and backup-info.json are part of a real backup.
+            r = J(ImportBackupUpload("backup_2026-05-01_00-00-00.zip", MakeZip(E("worlds/Delta/level.dat", BedrockLevel), E("worlds/readme.txt", "x"), E("backup-info.json", "{}"), E("worlds/", (byte[])null))));
+            Check((bool)D(r, "done"), "backup-info.json and files directly in worlds/ are accepted", r);
+            WithServerRunning(() =>
+            {
+                r = J(ImportBackupUpload("backup_2026-05-02_00-00-00.zip", BedrockBackup("Run", "R")));
+                Check((bool)D(r, "done"), "import works while the server runs (only restoring needs it stopped)", r);
+            });
+            Equal(Message(Post("/api/backup/restore", "{\"name\":\"backup_2026-03-04_05-06-07.zip\",\"world\":\"Alpha\"}")), "Geri yükleme betiği (restore.ps1) bulunamadı.",
+                "the imported backup goes through the usual restore checks (this fake install has no restore.ps1)", null);
+
+            Console.WriteLine("== backup import: rejected files");
+            var before = Tree(RootDir);
+            Equal(Message(ImportBackupUpload("backup_2026-06-01_00-00-00.zip", MakeZip(E("worlds/A/level.dat", BedrockLevel), E("readme.txt", "x")))),
+                "Bu bir panel yedeği değil (beklenmeyen dosya: readme.txt).", "unexpected top-level file -> rejected", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("level.dat", BedrockLevel), E("db/1.ldb", "x")))),
+                "Bu bir panel yedeği değil (beklenmeyen dosya: level.dat).", "a .mcworld is not a backup", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/A/db/1.ldb", "x"), E("server.properties", "x")))),
+                "Bu yedekte geri yüklenebilecek bir dünya yok (worlds/<dünya>/level.dat bulunamadı).", "no level.dat -> rejected", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/world/level.dat", JavaLevel)))),
+                "Bu bir Java sunucusu yedeği; Java sunucusuna geçince geri yükleyebilirsiniz.", "a Java world (gzip level.dat) on the Bedrock server -> rejected", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/A/level.dat", BedrockLevel), E("whitelist.json", "[]")))),
+                "Bu dosyada hem Bedrock hem Java sunucusu dosyaları var; panel yedeği değil.", "Bedrock world with Java settings -> mixed, rejected", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/A/level.dat", JavaLevel), E("whitelist.json", "[]"), E("config/paper-global.yml", "x")))),
+                "Bu bir Java sunucusu yedeği; Java sunucusuna geçince geri yükleyebilirsiniz.", "Java settings files -> rejected on Bedrock", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/A/level.dat", BedrockLevel), E("config/x.txt", "x")))),
+                "Bu bir panel yedeği değil (beklenmeyen dosya: config/x.txt).", "config/ with something other than .yml -> rejected", null);
+            var r2 = J(ImportBackupUpload(null, RawZip(E("worlds/A/level.dat", "x"), E("worlds/A/../../../evil.txt", "EVIL"))));
+            Check(r2 != null && !(bool)D(r2, "done") && ((string)D(r2, "message") ?? "").StartsWith("Dosyada "), "zip-slip entry -> rejected", r2);
+            r2 = J(ImportBackupUpload(null, RawZip(E("worlds/A/level.dat", "x"), E("C:/evil.txt", "EVIL"))));
+            Check(r2 != null && !(bool)D(r2, "done") && ((string)D(r2, "message") ?? "").StartsWith("Dosyada "), "drive letter entry -> rejected", r2);
+            Equal(Message(ImportBackupUpload(null, Encoding.ASCII.GetBytes("this is not a zip file"))), "Dosya geçerli bir yedek dosyası değil (zip olarak açılamadı).", "not a zip -> rejected", null);
+            Equal(Message(ImportBackupUpload(null, new byte[0])), "Dosya boş.", "empty body -> rejected", null);
+            var hugeHead = Send("POST /api/backup/import HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nX-Panel: 1\r\nContent-Length: 5000000000\r\nConnection: close\r\n\r\nPK");
+            Equal(Message(hugeHead), "Dosya çok büyük (en fazla 4096 MB).", "declared 5 GB -> too large, refused at once", hugeHead);
+            Check(Upload("/api/backup/import", zipA, "").StartsWith("HTTP/1.1 403"), "no X-Panel -> 403", null);
+            Check(Upload("/api/backup/import", zipA, "X-Panel: 1\r\nOrigin: http://evil.example\r\n").StartsWith("HTTP/1.1 403"), "foreign Origin -> 403", null);
+            Check(Tree(RootDir).SequenceEqual(before), "rejected files write nothing (no new backup, no temp file, no evil.txt)", Tree(RootDir).Except(before));
+            Check(TransferEmpty(), "transfer folder empty", Tree(TransferDir));
+            WriteSettings("{\"Language\":\"en\"}");
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/A/level.dat", BedrockLevel), E("notes.txt", "x")))), "This is not a panel backup (unexpected file: notes.txt).", "message in English", null);
+            Equal(Message(ImportBackupUpload(null, MakeZip(E("worlds/world/level.dat", JavaLevel)))), "This is a Java server backup; switch to the Java server to restore it.", "edition message in English", null);
+        }
+        finally
+        {
+            if (saved == null) { if (File.Exists(SettingsFile)) File.Delete(SettingsFile); }
+            else WriteSettings(saved);
+            foreach (var f in Directory.GetFiles(BackupsFolder)) File.Delete(f);
+            if (File.Exists(importedList)) File.Delete(importedList);
+        }
+    }
+
     // ================================================================ packs (.mcpack / .mcaddon)
     static string Manifest(string name, string uuid, string version, string moduleType)
     {

@@ -48,7 +48,12 @@
 <div class="banner hidden" id="banner" role="status"></div>
 <div class="banner info hidden" id="appUpdateNotice" role="status">
   <p><span id="appUpdateText"></span> <a id="appUpdateLink" href="#" target="_blank" rel="noopener noreferrer" data-i18n="appUpdate.link">Sürüm sayfasını aç</a></p>
+  <button type="button" class="button primary small" id="btnAppUpdateInstall" data-local data-i18n="appUpdate.install">Şimdi güncelle</button>
   <button type="button" class="button secondary small" id="btnAppUpdateDismiss" data-i18n="appUpdate.dismiss">Kapat</button>
+</div>
+<div class="banner info hidden" id="appUpdateResult" role="status">
+  <p id="appUpdateResultText"></p>
+  <button type="button" class="button secondary small" id="btnAppUpdateResultDismiss" data-i18n="appUpdate.dismiss">Kapat</button>
 </div>
 
 <main class="grid">
@@ -551,6 +556,14 @@
     <h2 id="hBackup"><span data-i18n="backup.title">Yedekler</span> <span class="counter" id="backupCounter"></span> <button class="link" data-folder="backups" data-local data-i18n="common.openFolder">Klasörü aç</button></h2>
     <ul class="list compact" id="backupList"></ul>
     <p class="note hidden" id="backupDisk"></p>
+    <details id="importBackup" data-local>
+      <summary data-i18n="backup.importTitle">Dosyadan geri yükle…</summary>
+      <form id="formImportBackup" class="form">
+        <label class="full"><span data-i18n="transfer.file">Dosya</span><input type="file" name="file" accept=".zip" required></label>
+        <button class="button primary" data-i18n="backup.importButton">Ekle ve geri yükle</button>
+        <p class="note" data-i18n="backup.importNote">Google Drive, OneDrive ya da başka bir yerden indirdiğiniz bir panel yedeğini (backup_….zip) seçin. Dosya önce yedekler listesine eklenir (asıl tarihiyle), sonra hangi dünyanın geri yükleneceğini seçersiniz. En fazla 4 GB. Eklenen yedek buluta yeniden yüklenmez; diğer yedekler gibi 10 yeni yedek alınınca silinir.</p>
+      </form>
+    </details>
     <ul class="note-list hidden" id="secondBackupInfo"></ul>
     <div class="cloud-accounts hidden" id="cloudAccounts">
       <span class="field-title" data-i18n="cloud.title">Bulut hesapları</span>
@@ -627,6 +640,14 @@
     <h2><span data-local data-i18n="overlay.closed">Panel kapandı</span><span data-remote data-i18n="overlay.unreachable">Panele ulaşılamıyor</span></h2>
     <p data-local data-i18n-rich="overlay.localNote">Masaüstündeki <b>Sunucu Paneli</b> kısayoluyla yeniden açabilirsiniz. Minecraft sunucusu bundan etkilenmez.</p>
     <p data-remote data-i18n="overlay.remoteNote">Bilgisayar kapalı ya da uykuda olabilir, telefon aynı Wi-Fi ağında olmayabilir ya da telefondan erişim kapatılmış olabilir. Bağlantı gelince sayfa kendiliğinden düzelir.</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="appUpdateOverlay">
+  <div class="overlay-box">
+    <h2 data-i18n="appUpdate.overlayTitle">Panel güncelleniyor</h2>
+    <p data-i18n="appUpdate.overlayText">Güncelleme bitince bu sayfa kendiliğinden yenilenir. Minecraft sunucusu bundan etkilenmez.</p>
+    <p class="hidden" id="appUpdateSlow" data-i18n="appUpdate.overlaySlow">Güncelleme uzun sürdü. Ayrıntılar app\logs klasöründeki app-update_….log dosyasında; panel açılmazsa masaüstündeki kısayolla açın.</p>
   </div>
 </div>
 

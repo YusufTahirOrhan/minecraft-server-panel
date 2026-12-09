@@ -1856,6 +1856,7 @@ try {
   # The other edition's server must not run either: both can use port 19132 (the Java server with Geyser), and only one runs at a time.
   if ((Get-OtherEditionProcesses).Count -gt 0) { throw (Get-LocalizedText 'Diğer sürüm türünün sunucusu yönetim süreci olmadan çalışıyor (bedrock_server.exe ya da java.exe). Önce "Sunucuyu Kapat"ı çalıştırın.' 'The other edition''s server is running without the server manager (bedrock_server.exe or java.exe). Run "Stop Server" first.') }
   if (Test-UpdateRunning) { throw (Get-LocalizedText 'Sunucu şu anda güncelleniyor. Güncelleme bitince yeniden başlatın.' 'The server is being updated right now. Start it again when the update finishes.') }
+  if (Test-AppUpdateRunning) { throw (Get-LocalizedText 'Sunucu Paneli şu anda güncelleniyor. Birkaç dakika sonra yeniden başlatın.' 'The Server Panel is being updated right now. Start the server again in a few minutes.') }
   if (Test-MaintenanceRunning) { throw (Get-LocalizedText 'Yedekten geri yükleme sürüyor; sunucu başlatılmadı. Geri yükleme bitince yeniden başlatın.' 'A backup is being restored; the server was not started. Start it again when the restore finishes.') }
   # An unfinished restore may have left the selected world in app\restore\previous-<name>-<time>:
   # the server must not create a new, empty world with that name.

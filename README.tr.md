@@ -251,7 +251,8 @@ ayarlar ve kayıtlar olduğu gibi kalır.
 Panel, bu uygulamanın yeni sürümü çıkınca haber verir: günde en fazla bir kez (ve son denetim bir günden eskiyse
 panel açılınca) GitHub'a bu deponun son sürümünü sorar. Kurulu sürümden yeniyse panelin üstünde sürüm sayfasına
 bağlantı veren küçük bir bildirim görünür (telefonlarda da). Hiçbir şey kendiliğinden indirilmez ya da kurulmaz;
-güncellemek için yukarıdaki adımları izleyin.
+güncellemek için bildirimdeki **Şimdi güncelle** düğmesine tıklayın (sunucu bilgisayarında, sunucu kapalıyken) ya da
+yukarıdaki adımları izleyin.
 
 - İstekte panelin sürüm numarası dışında bilgi yoktur (`MinecraftServerPanel/<sürüm>` olarak); yalnızca sürümün
   numarası, adı ve sayfa adresi `app\app-update.json` dosyasında saklanır.
@@ -260,6 +261,20 @@ güncellemek için yukarıdaki adımları izleyin.
   yazılır) ve sonraki denetim bir gün sonra yapılır.
 - Kapatmak için panelin **Yönetim** bölümünde **Panelin yeni sürümü çıkınca haber ver** kutusunun işaretini kaldırın
   (yalnızca sunucu bilgisayarında).
+
+**Şimdi güncelle**, yalnızca tıkladığınızda sürümün ZIP dosyasını ve .sha256 dosyasını bu deponun GitHub sürümler
+sayfasından indirir ve Setup.cmd'yi elle çalıştırmakla aynı şekilde kurar: yalnızca uygulama dosyaları yenilenir;
+dünyalar, yedekler, ayarlar ve kısayollar korunur, Minecraft sunucusu indirilmez, güvenlik duvarına dokunulmaz. Panel
+birkaç dakikalığına kapanıp kendiliğinden yeniden açılır; geri gelince sayfa yenilenir.
+
+- Bir şey kurulmadan önce ZIP'in SHA-256 değeri .sha256 dosyasıyla (ve GitHub'ın dosya için verdiği sağlama
+  değeriyle) tutmalıdır; ZIP'te yalnızca bir sürümün dosyaları olabilir (program olamaz). İki değer de aynı sürümden
+  gelir: bozuk ya da değiştirilmiş bir indirmeyi yakalar, depoyu ele geçiren birinin yayımladığı bir sürümü yakalamaz.
+  Uygulama kod imzalı değildir.
+- Kurulum başarısız olursa ya da panel derlenemezse önceki sürüm kendiliğinden geri konur. Sonuç panelde bir kez
+  gösterilir; ayrıntılar pp\logs\app-update_<zaman>.log dosyasındadır.
+- Sunucu çalışırken, güncelleme, geri yükleme, bulut yüklemesi ya da internetten katılım kurulumu sürerken yapılmaz;
+  sürerken sunucu başlatılamaz (kısayolla da).
 
 ## Minecraft sunucusunu güncelleme
 
@@ -369,6 +384,12 @@ Switch) giremez, çünkü Sunucular listesine kendi sunucularını ekleyemezler.
 - Yedekler kartı kurulum sürücüsündeki boş alanı gösterir. Boş alan en yeni yedeğin boyutuna göre azaldığında
   (yaklaşık üç yedek artı 1 GB'tan, en az 5 GB'tan az) panel bir uyarı gösterir; bir sonraki yedek sığmayabilecek
   kadar azaldığında (en az 1 GB) uyarı kırmızı olur. O sürücüde yer açın.
+- **Yedekler** kartındaki **Dosyadan geri yükle…** (yalnızca sunucu bilgisayarında) başka bir yerde tuttuğunuz bir panel
+  yedeğini geri yükler; örneğin Google Drive'dan ya da OneDrive'dan indirdiğiniz ya da USB bellekten aldığınız bir
+  yedeği. `backup_<tarih>.zip` dosyasını seçin (en fazla 4 GB): panel bunun bu sunucu türünün (Bedrock ya da Java)
+  olağan düzende bir yedeği olduğunu denetler, yedekler listesine asıl tarihiyle ekler ve **Geri yükle**'deki gibi hangi
+  dünyanın geri yükleneceğini sorar. Hiçbir şeyin üzerine yazılmaz (aynı dosya yeniden seçilirse tanınır). Eklenen yedek
+  buluta yeniden yüklenmez; her yedek gibi 10 yeni yedek alınınca silinir.
 
 ### Yedek klasörleri (isteğe bağlı)
 
@@ -390,7 +411,7 @@ doğrulanır (boyut ve SHA-256 aynı olmalı) ve her birinde en yeni 10 kopya tu
   ötekiler yine kopyalanır; sunucu normal kapanır, sunucu kaydına bir uyarı yazılır ve panel bunu **Son kapanış**
   satırında gösterir. Sürücü geri gelince sonraki yedek yine kopyalanır.
 - **Yedekler** kartı her klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
-  bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
+  bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için **Dosyadan geri yükle…**'yi kullanın.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
 - Java Edition sunucusunun yedekleri oradaki `java` alt klasörüne kopyalanır (ilk kopyada oluşturulur); orada da ayrıca
   en yeni 10 kopya tutulur.
@@ -417,8 +438,8 @@ kapandığında en yeni yedek arka planda o hesaba da yüklenir.
 - Oturum bilgisi Windows kullanıcınıza özel olarak şifrelenmiş biçimde (Windows DPAPI)
   `%LOCALAPPDATA%\MinecraftServerPanel\cloud` klasöründe tutulur. Panelde hiçbir zaman gösterilmez, telefonlara
   gönderilmez; telefonlar yalnızca yükleme durumunu görür. Bkz. [PRIVACY.md](PRIVACY.md).
-- Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır; buluttan geri yüklemek için önce yedeği
-  `bedrock\backups` klasörüne indirin.
+- Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır; buluttan geri yüklemek için yedeği indirip
+  **Yedekler** kartındaki **Dosyadan geri yükle…**'yi kullanın.
 - iCloud Drive için burada oturum açılmaz: Windows için iCloud uygulamasını kurun ve klasörünü **Yedek klasörleri**
   altında işaretleyin.
 - Bir hizmet **bu sürümde ayarlanmamış** görünüyorsa o sürüm uygulama kaydı olmadan hazırlanmıştır (yayımlayanlar

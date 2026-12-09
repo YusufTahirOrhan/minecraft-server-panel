@@ -33,15 +33,15 @@ function Get-MutexNames([string]$which, $value) {
   try {
     $code = [scriptblock]::Create($codes[$which])
     switch ($which) {
-      'common'  { & { . $code; @($HostMutexName, $UpdateMutexName, $MaintenanceMutexName, $PanelMutexName, $InternetMutexName, $AutoUpdateMutexName) } }
-      'setup'   { & { . $code; @($HostMutexName, $UpdateMutexName, $MaintenanceMutexName, $AutoUpdateMutexName) + @($LegacyMutexNames) } }
+      'common'  { & { . $code; @($HostMutexName, $UpdateMutexName, $MaintenanceMutexName, $PanelMutexName, $InternetMutexName, $AutoUpdateMutexName, $AppUpdateMutexName) } }
+      'setup'   { & { . $code; @($HostMutexName, $UpdateMutexName, $MaintenanceMutexName, $AutoUpdateMutexName, $AppUpdateMutexName) + @($LegacyMutexNames) } }
       'migrate' { & { . $code; @($MigrationLegacyMutexes.Values) } }
     }
   } finally { [Environment]::SetEnvironmentVariable($variable, $old) }
 }
 $real = [ordered]@{
-  common  = @('Local\MinecraftServerPanel.Host', 'Local\MinecraftServerPanel.Update', 'Local\MinecraftServerPanel.Restore', 'Local\MinecraftServerPanel.Panel', 'Local\MinecraftServerPanel.Internet', 'Local\MinecraftServerPanel.AutoUpdate')
-  setup   = @('Local\MinecraftServerPanel.Host', 'Local\MinecraftServerPanel.Update', 'Local\MinecraftServerPanel.Restore', 'Local\MinecraftServerPanel.AutoUpdate', 'Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim')
+  common  = @('Local\MinecraftServerPanel.Host', 'Local\MinecraftServerPanel.Update', 'Local\MinecraftServerPanel.Restore', 'Local\MinecraftServerPanel.Panel', 'Local\MinecraftServerPanel.Internet', 'Local\MinecraftServerPanel.AutoUpdate', 'Local\MinecraftServerPanel.AppUpdate')
+  setup   = @('Local\MinecraftServerPanel.Host', 'Local\MinecraftServerPanel.Update', 'Local\MinecraftServerPanel.Restore', 'Local\MinecraftServerPanel.AutoUpdate', 'Local\MinecraftServerPanel.AppUpdate', 'Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim')
   migrate = @('Local\MCBedrockSunucuHost', 'Local\MCBedrockSunucuGuncelleme', 'Local\MCBedrockSunucuBakim', 'Local\MCBedrockSunucuInternet', 'Local\MCBedrockSunucuPaneli')
 }
 $valid = @('abc-1', 'test-4711', 'A1b2C3d4E5f6G7h8', 'x', '-')
@@ -109,6 +109,6 @@ Check ($csCount -ge 14 -and $csMissing.Count -eq 0) ('C#: all ' + $csCount + ' m
 $panelCs = [IO.File]::ReadAllText((Join-Path $Live 'src\ServerPanel.cs'))
 $csNames = @([regex]::Matches($panelCs, '@"(Local\\MinecraftServerPanel\.[A-Za-z]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
 $shared = @($real.setup | Where-Object { $_ -like 'Local\MinecraftServerPanel.*' })
-Check (@($shared | Where-Object { $csNames -cnotcontains $_ }).Count -eq 0) ('ServerPanel.cs uses the Host, Update, Restore and AutoUpdate names of the scripts (' + ($csNames -join ', ') + ')')
+Check (@($shared | Where-Object { $csNames -cnotcontains $_ }).Count -eq 0) ('ServerPanel.cs uses the Host, Update, Restore, AutoUpdate and AppUpdate names of the scripts (' + ($csNames -join ', ') + ')')
 Check ([IO.File]::ReadAllText((Join-Path $TestsDir 'run-tests.ps1')) -match "\`$env:MSP_TEST_MUTEX_SUFFIX = ") 'tests\run-tests.ps1 sets MSP_TEST_MUTEX_SUFFIX for the suites'
 Write-Outcome

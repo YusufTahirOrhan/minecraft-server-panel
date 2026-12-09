@@ -260,7 +260,8 @@ settings and logs stay as they are.
 The panel tells you when a new version of this app is out: at most once a day (and when the panel starts, if the
 last check is older than a day) it asks GitHub for the latest release of this repository. If it is newer than the
 installed version, a small notice with a link to the release page appears at the top of the panel (also on phones).
-Nothing is downloaded or installed automatically; to update, follow the steps above.
+Nothing is downloaded or installed automatically; to update, click **Update now** in the notice (on the server
+computer, while the server is stopped) or follow the steps above.
 
 - The request carries nothing but the panel's version number (as `MinecraftServerPanel/<version>`); only the
   release's version, name and page address are kept, in `app\app-update.json`.
@@ -269,6 +270,20 @@ Nothing is downloaded or installed automatically; to update, follow the steps ab
   line) and the next check is made a day later.
 - To turn it off, clear **Tell me when a new version of the panel is out** in the panel's **Management** section
   (on the server computer only).
+
+**Update now** downloads the release's ZIP and its .sha256 file from this repository's GitHub releases page, only
+when you click it, and installs them the same way as running Setup.cmd by hand: only the app files are replaced;
+worlds, backups, settings and shortcuts are kept, the Minecraft server is not downloaded and the firewall is not
+touched. The panel closes for a few minutes and reopens by itself; the page reloads when it is back.
+
+- Before anything is installed, the ZIP's SHA-256 must match the .sha256 file (and GitHub's own checksum of the
+  file), and the ZIP may only contain the files of a release (no programs). Both checksums come from the same
+  release: they catch a damaged or altered download, not a release published by someone who took over the
+  repository. The app is not code-signed.
+- If setup fails or the panel does not build, the previous version is put back by itself. The result is shown once
+  in the panel; the details are in pp\logs\app-update_<time>.log.
+- It is refused while the server runs, while an update, a restore, a cloud upload or an online-play setup runs, and
+  while it runs the server cannot be started (also not with the shortcut).
 
 ## Updating the Minecraft server
 
@@ -380,6 +395,12 @@ PlayStation, Switch) cannot, because they cannot add their own servers to the Se
 - The Backups card shows the free space on the install drive. When it gets low compared with the size of
   the newest backup (less than about three backups plus 1 GB, and at least 5 GB), the panel shows a warning;
   when the next backup may not fit (at least 1 GB), the warning turns red. Free up space on that drive.
+- **Restore from a file…** in the **Backups** card (on the server computer only) restores a panel backup you keep
+  somewhere else, for example one downloaded from Google Drive or OneDrive or copied from a USB drive. Choose the
+  `backup_<date>.zip` file (at most 4 GB): the panel checks that it is a backup of this server type (Bedrock or
+  Java) with the usual layout, adds it to the backup list under its original date and then asks which world to
+  restore, as **Restore** does. Nothing is overwritten (the same file again is recognized). An added backup is not
+  uploaded to the cloud again; like every backup, it is deleted once 10 newer backups exist.
 
 ### Backup folders (optional)
 
@@ -401,7 +422,7 @@ checked (size and SHA-256 must match) and the 10 newest copies are kept in each;
   that copy is skipped and the others still get theirs; the server still stops normally, the server log gets a
   warning and the panel shows it next to **Last shutdown**. The next backup is copied again once the drive is back.
 - The **Backups** card shows each folder and how many copies it holds (read-only). Restores always use the
-  backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
+  backups on this computer; to restore from a copy, use **Restore from a file…**.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
 - Backups of the Java Edition server are copied to a `java` subfolder there (created on the first copy), which keeps
   its own 10 newest copies.
@@ -429,8 +450,8 @@ newest backup is also uploaded to that account in the background.
 - The sign-in is stored encrypted for your Windows user (Windows DPAPI) in
   `%LOCALAPPDATA%\MinecraftServerPanel\cloud`. It is never shown in the panel, never sent to phones, and phones
   only see the upload status. See [PRIVACY.md](PRIVACY.md).
-- Restores always use the backups on this computer; to restore from the cloud, download the backup into
-  `bedrock\backups` first.
+- Restores always use the backups on this computer; to restore from the cloud, download the backup and use
+  **Restore from a file…** in the **Backups** card.
 - iCloud Drive has no sign-in here: install iCloud for Windows and tick its folder under **Backup folders**.
 - If a provider shows **not configured in this build**, that build was made without its app registration
   (maintainers: see [docs/cloud-setup.md](docs/cloud-setup.md)). Backup folders work either way.

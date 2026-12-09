@@ -60,6 +60,11 @@ if (Test-HostRunning) {
     Wait-WindowClose 60
     exit 1
   }
+  if (Test-AppUpdateRunning) {
+    Write-Host (Get-LocalizedText 'Sunucu Paneli güncelleniyor; birkaç dakika sonra başlatabilirsiniz.' 'The Server Panel is being updated; you can start the server in a few minutes.') -ForegroundColor Yellow
+    Wait-WindowClose 60
+    exit 1
+  }
   if (-not (Test-Path -LiteralPath $ServerExe)) {
     Write-Host ((Get-LocalizedText 'Sunucu programı bulunamadı: ' 'Server program not found: ') + $ServerExe) -ForegroundColor Red
     if ($Edition -ceq 'java') { Write-Host (Get-LocalizedText 'Java sunucusu kurulu değil; panelde kurun.' 'The Java server is not installed; install it in the panel.') -ForegroundColor Red }

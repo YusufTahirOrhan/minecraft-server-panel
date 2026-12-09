@@ -543,17 +543,34 @@ namespace MinecraftServerPanel.Cloud
             return TimeSpan.FromMinutes(attempt <= BackoffMinutes.Length ? BackoffMinutes[attempt - 1] : 360);
         }
 
-        // The newest local backup of each edition (rootDir\bedrock\backups, rootDir\java\backups).
+        // Backups added with the panel's "Restore from a file…" (app\imported-backups.txt, lines "<edition>/<name>"): they came from
+        // somewhere else (often this cloud) and are never uploaded again.
+        public const string ImportedListFile = "imported-backups.txt";
+
+        public static HashSet<string> ImportedBackups(string rootDir)
+        {
+            var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var f = Path.Combine(Path.Combine(rootDir, "app"), ImportedListFile);
+                if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) if (l.Trim().Length > 0) r.Add(l.Trim());
+            }
+            catch { }
+            return r;
+        }
+
+        // The newest local backup of each edition (rootDir\bedrock\backups, rootDir\java\backups); imported backups are skipped.
         public static Dictionary<string, string> NewestBackups(string rootDir)
         {
             var r = new Dictionary<string, string>();
+            var imported = ImportedBackups(rootDir);
             foreach (var e in Editions)
             {
                 var dir = Path.Combine(Path.Combine(rootDir, e), "backups");
                 try
                 {
                     if (!Directory.Exists(dir)) continue;
-                    var newest = new DirectoryInfo(dir).GetFiles("backup_*.zip").Where(f => BackupName.IsMatch(f.Name)).OrderByDescending(f => f.Name).FirstOrDefault();
+                    var newest = new DirectoryInfo(dir).GetFiles("backup_*.zip").Where(f => BackupName.IsMatch(f.Name) && !imported.Contains(e + "/" + f.Name)).OrderByDescending(f => f.Name).FirstOrDefault();
                     if (newest != null) r[e] = newest.FullName;
                 }
                 catch { }

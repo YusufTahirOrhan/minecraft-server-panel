@@ -419,7 +419,17 @@
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
       'appUpdate.link': 'Sürüm sayfasını aç',
       'appUpdate.dismiss': 'Kapat',
-      'management.power': 'Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al',
+      'appUpdate.install': 'Şimdi güncelle',
+      'appUpdate.installing': 'İndiriliyor…',
+      'appUpdate.stopFirst': 'Güncellemek için önce sunucuyu kapatın.',
+      'appUpdate.askTitle': 'Panel güncellensin mi?',
+      'appUpdate.askText': '{tag} sürümü GitHub\'dan indirilip doğrulanacak ve kurulacak. Panel birkaç dakikalığına kapanıp kendiliğinden yeniden açılır; Minecraft sunucusu, dünyalar, yedekler ve ayarlar etkilenmez.',
+      'appUpdate.askYes': 'Güncelle',
+      'appUpdate.overlayTitle': 'Panel güncelleniyor',
+      'appUpdate.overlayText': 'Güncelleme bitince bu sayfa kendiliğinden yenilenir. Minecraft sunucusu bundan etkilenmez.',
+      'appUpdate.overlaySlow': 'Güncelleme uzun sürdü. Ayrıntılar app\\logs klasöründeki app-update_….log dosyasında; panel açılmazsa masaüstündeki kısayolla açın.',
+      'appUpdate.resultOk': 'Panel {to} sürümüne güncellendi.',
+      'appUpdate.resultFailed': 'Panel güncellenemedi; önceki sürüm ({from}) yerinde: {reason}. Ayrıntılar: app\\logs\\{log}',      'management.power': 'Sunucu açılınca Yüksek Performans güç planına geç, kapanınca geri al',
       'management.powerNote': 'Açıkken, prize takılı dizüstü bilgisayarın kapağını kapatmak da sunucuyu durdurmaz. Kapalıyken bilgisayarın güç ayarlarına hiç dokunulmaz. Sunucu çalışırken bilgisayar her iki durumda da uykuya geçmez. Değişiklik sunucunun bir sonraki açılışında geçerli olur.',
       'management.welcome': 'Girenlere hoş geldin mesajı',
       'management.welcomeText': 'Mesaj metni (en fazla 200 karakter)',
@@ -670,6 +680,11 @@
       'backup.second': 'Kopya: {folder} · {n} yedek',
       'backup.secondLast': ' · en yenisi {when}',
       'backup.secondUnavailable': 'Yedek klasörüne şu an ulaşılamıyor ({folder}). Sürücü takılınca sonraki yedekler yine kopyalanır.',
+      'backup.importTitle': 'Dosyadan geri yükle…',
+      'backup.importButton': 'Ekle ve geri yükle',
+      'backup.importNote': 'Google Drive, OneDrive ya da başka bir yerden indirdiğiniz bir panel yedeğini (backup_….zip) seçin. Dosya önce yedekler listesine eklenir (asıl tarihiyle), sonra hangi dünyanın geri yükleneceğini seçersiniz. En fazla 4 GB. Eklenen yedek buluta yeniden yüklenmez; diğer yedekler gibi 10 yeni yedek alınınca silinir.',
+      'backup.importTooLarge': 'Dosya çok büyük (en fazla 4 GB).',
+      'backup.importStopFirst': 'Yedek listeye eklendi; geri yüklemek için önce sunucuyu kapatın.',
 
       'phone.title': 'Telefondan erişim',
       'phone.key': 'Bu panel telefonlardan da açılabilsin',
@@ -1351,7 +1366,17 @@
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
       'appUpdate.link': 'Open the release page',
       'appUpdate.dismiss': 'Dismiss',
-      'management.power': 'Switch to the High Performance power plan while the server runs, and switch back when it stops',
+      'appUpdate.install': 'Update now',
+      'appUpdate.installing': 'Downloading…',
+      'appUpdate.stopFirst': 'Stop the server to update.',
+      'appUpdate.askTitle': 'Update the panel?',
+      'appUpdate.askText': 'Version {tag} will be downloaded from GitHub, verified and installed. The panel closes for a few minutes and reopens by itself; the Minecraft server, worlds, backups and settings are not affected.',
+      'appUpdate.askYes': 'Update',
+      'appUpdate.overlayTitle': 'The panel is updating',
+      'appUpdate.overlayText': 'This page reloads by itself when the update has finished. The Minecraft server is not affected.',
+      'appUpdate.overlaySlow': 'The update is taking long. Details are in app-update_….log in the app\\logs folder; if the panel does not open, open it with the desktop shortcut.',
+      'appUpdate.resultOk': 'The panel was updated to version {to}.',
+      'appUpdate.resultFailed': 'The panel could not be updated; the previous version ({from}) is in place: {reason}. Details: app\\logs\\{log}',      'management.power': 'Switch to the High Performance power plan while the server runs, and switch back when it stops',
       'management.powerNote': "When on, closing the lid of a plugged-in laptop won't stop the server either. When off, the computer's power settings are never touched. Either way, the computer won't go to sleep while the server is running. Changes apply the next time the server starts.",
       'management.welcome': 'Welcome message for players who join',
       'management.welcomeText': 'Message text (up to 200 characters)',
@@ -1602,6 +1627,11 @@
       'backup.second': 'Copy: {folder} · backups: {n}',
       'backup.secondLast': ' · newest {when}',
       'backup.secondUnavailable': 'The backup folder is not available right now ({folder}). Later backups are copied again once the drive is connected.',
+      'backup.importTitle': 'Restore from a file…',
+      'backup.importButton': 'Add and restore',
+      'backup.importNote': 'Choose a panel backup (backup_….zip) you downloaded from Google Drive, OneDrive or elsewhere. The file is first added to the backup list (with its original date), then you choose which world to restore. At most 4 GB. An added backup is not uploaded to the cloud again; like every backup, it is deleted once 10 newer backups exist.',
+      'backup.importTooLarge': 'The file is too large (at most 4 GB).',
+      'backup.importStopFirst': 'The backup was added to the list; stop the server to restore it.',
 
       'phone.title': 'Phone access',
       'phone.key': 'Allow opening this panel from phones',
@@ -2337,8 +2367,9 @@
     const status = state.disconnected >= 2 || !d ? 'disconnected' : d.status;
     $('badge').dataset.status = status;
     $('badgeText').textContent = statusName(status);
-    $('overlay').classList.toggle('hidden', state.disconnected < 2);
+    $('overlay').classList.toggle('hidden', state.disconnected < 2 || !!state.appUpdating);
     updateButtons();
+    renderAppUpdateInstall();
     renderBanner();
     renderDiskNote();
     renderDiagnostics();
@@ -3293,6 +3324,7 @@
     autoUpdateRow();
     managementButtons();
     renderAppUpdate();
+    renderAppUpdateResult();
   }
 
   // New app release notice (GET /api/management appUpdate; null while the check is off or nothing newer is known). Only this
@@ -3310,7 +3342,82 @@
     if (!show) return;
     $('appUpdateText').textContent = t('appUpdate.text', { name: String(u.name || u.tag), current: String(u.current || '') });
     $('appUpdateLink').href = u.url;
+    renderAppUpdateInstall();
   }
+
+  // "Update now" (server computer only): the panel downloads, verifies and installs the release of the notice; app-update.ps1
+  // closes the panel and starts it again. Meanwhile an overlay is shown; the page reloads when /api/ping answers with another
+  // version, or answers again after the panel was gone (the update failed and the previous version is back).
+  function renderAppUpdateInstall() {
+    const b = $('btnAppUpdateInstall');
+    const busy = state.busy.has('appUpdate');
+    const off = serverOff();
+    b.disabled = busy || !!state.appUpdating || !state.local || !off || updateRunning() || state.busy.has('transfer');
+    b.textContent = t(busy ? 'appUpdate.installing' : 'appUpdate.install');
+    b.title = !busy && !off ? t('appUpdate.stopFirst') : '';
+  }
+  $('btnAppUpdateInstall').addEventListener('click', async () => {
+    const u = state.management && state.management.appUpdate;
+    if (!u || typeof u.tag !== 'string' || state.busy.has('appUpdate')) return;
+    if (!(await ask(t('appUpdate.askTitle'), t('appUpdate.askText', { tag: u.tag }), t('appUpdate.askYes')))) return;
+    state.busy.add('appUpdate');
+    renderAppUpdateInstall();
+    let s = null;
+    try {
+      s = await apiPost('/api/app-update/install', { tag: u.tag });
+    } catch (e) {
+      if (!e.loginRequired) report(t('common.requestError'), true);
+    } finally {
+      state.busy.delete('appUpdate');
+      renderAppUpdateInstall();
+    }
+    if (!s) return;
+    if (!s.done) { report(s.message, true); return; }
+    waitForAppUpdate(String(u.current || ''));
+  });
+  function waitForAppUpdate(from) {
+    state.appUpdating = { from, gone: false, started: Date.now() };
+    $('overlay').classList.add('hidden');
+    $('appUpdateOverlay').classList.remove('hidden');
+    const poll = async () => {
+      let version = null;
+      try {
+        const r = await fetch('/api/ping', { cache: 'no-store' });
+        const d = r.ok ? await r.json() : null;
+        const m = d && typeof d.message === 'string' ? /^panel (\S+)$/.exec(d.message) : null;
+        version = m ? m[1] : null;
+      } catch (e) { /* the panel is closed while it updates */ }
+      if (version === null) state.appUpdating.gone = true;
+      else if (version !== from || state.appUpdating.gone) { location.reload(); return; }
+      if (Date.now() - state.appUpdating.started > 5 * 60000) $('appUpdateSlow').classList.remove('hidden');
+      setTimeout(poll, 2000);
+    };
+    setTimeout(poll, 2000);
+  }
+
+  // The last panel update's result (GET /api/management appUpdateResult), shown once per result on this browser.
+  const SEEN_APP_UPDATE_RESULT = 'serverPanelSeenAppUpdateResult';
+  function renderAppUpdateResult() {
+    const r = state.management && state.management.appUpdateResult;
+    let seen = null;
+    try { seen = localStorage.getItem(SEEN_APP_UPDATE_RESULT); } catch (e) { /* not stored */ }
+    const show = !!r && typeof r.time === 'string' && r.time !== '' && seen !== r.time;
+    const box = $('appUpdateResult');
+    box.classList.toggle('hidden', !show);
+    if (!show) return;
+    box.classList.toggle('error', !r.ok);
+    box.classList.toggle('info', !!r.ok);
+    $('appUpdateResultText').textContent = r.ok
+      ? t('appUpdate.resultOk', { to: String(r.to || '') })
+      : t('appUpdate.resultFailed', { from: String(r.from || ''), reason: String(r.reason || ''), log: String(r.log || '') });
+  }
+  $('btnAppUpdateResultDismiss').addEventListener('click', () => {
+    const r = state.management && state.management.appUpdateResult;
+    if (r && typeof r.time === 'string') {
+      try { localStorage.setItem(SEEN_APP_UPDATE_RESULT, r.time); } catch (e) { /* hidden until the page is reloaded */ }
+    }
+    $('appUpdateResult').classList.add('hidden');
+  });
   $('btnAppUpdateDismiss').addEventListener('click', () => {
     const u = state.management && state.management.appUpdate;
     if (u && typeof u.tag === 'string') {
@@ -4221,6 +4328,7 @@
   // ------------------------------------------------------------ Backups
 
   function renderBackup() {
+    renderBackupImport();
     const y = state.backups;
     if (!y) return;
     const list = array(y.backups);
@@ -4491,6 +4599,65 @@
       worldTask.now();
       setTimeout(() => logTask.now(), 400);
     }
+  }
+
+  // ------------------------------------------------------------ Restore from a file (server computer only)
+  // The file is uploaded to the panel, checked and added to the backup list under its original date; then the usual restore
+  // (world chooser, safety backup) runs with it.
+
+  const BACKUP_UPLOAD_LIMIT = 4 * 1024 * 1024 * 1024;   // ServerPanel.cs BackupUploadLimit
+
+  function renderBackupImport() {
+    const button = $('formImportBackup').querySelector('button');
+    button.disabled = state.busy.has('transfer') || !connected() || maintenanceRunning() || updateRunning();
+    button.textContent = state.busy.has('backupImport') ? t('transfer.importing') : t('backup.importButton');
+  }
+
+  async function importBackup(f) {
+    const file = f.elements.namedItem('file').files[0];
+    if (!file) {
+      report(t('transfer.chooseFile'), true);
+      return;
+    }
+    if (file.size > BACKUP_UPLOAD_LIMIT) {
+      report(t('backup.importTooLarge'), true);
+      return;
+    }
+    if (state.busy.has('transfer')) return;
+    state.busy.add('transfer');
+    state.busy.add('backupImport');
+    renderBackupImport();
+    renderWorld();
+    let s = null;
+    try {
+      s = await uploadFile('/api/backup/import?file=' + encodeURIComponent(file.name), file);
+    } catch (err) {
+      if (!err.loginRequired) report(t('common.requestError'), true);
+    } finally {
+      state.busy.delete('transfer');
+      state.busy.delete('backupImport');
+      renderBackupImport();
+      renderWorld();
+    }
+    if (!s) return;
+    if (!s.done) {
+      report(s.message, true);
+      return;
+    }
+    f.reset();
+    $('importBackup').open = false;
+    try {
+      state.backups = await apiGet('/api/backups');
+      renderBackup();
+    } catch (err) {
+      backupTask.now();
+    }
+    if (!serverOff() || updateRunning() || maintenanceRunning()) {
+      report(t('backup.importStopFirst'));
+      return;
+    }
+    report(s.message);
+    await restore({ name: s.name, date: s.date, worlds: s.worlds, activeWorld: s.activeWorld });
   }
 
   // ------------------------------------------------------------ Phone access (only on the server computer)
@@ -5316,6 +5483,11 @@
       worldTask.now();
       statusTask.now();
     }
+  });
+
+  $('formImportBackup').addEventListener('submit', (e) => {
+    e.preventDefault();
+    importBackup(e.currentTarget);
   });
 
   $('packsWorld').addEventListener('change', (e) => {

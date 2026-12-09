@@ -14,7 +14,7 @@ Only if you sign in under **Backups** → **Cloud accounts**:
   (`Apps\Minecraft Server Panel`, permission `Files.ReadWrite.AppFolder`). The app also reads your account's e-mail
   address or user name (`openid`, `email` / `profile`) to show which account is signed in.
 - **What is sent.** Your world backups (`backup_<date>.zip`), directly from your computer to Google or Microsoft.
-  Nothing else.
+  Nothing else. Backups you add with **Restore from a file…** stay on this computer and are not uploaded.
 - **What is stored.** The sign-in (a refresh token) is stored on your computer only, encrypted for your Windows user
   with Windows DPAPI, in `%LOCALAPPDATA%\MinecraftServerPanel\cloud`, together with the upload status and a small
   log without tokens or addresses. The token is never shown in the panel and never sent to phones; phones see only
@@ -36,7 +36,8 @@ signed in to the panel see only totals per player, without IDs. **Reset statisti
 ## Other network use
 
 - **Update notice** (can be turned off): at most once a day the panel asks GitHub for the latest release of this
-  app; the request carries only the panel's version number.
+  app; the request carries only the panel's version number. **Update now** downloads that release's files from
+  github.com (GitHub's download servers) only when you click it, with the same request header.
 - **Minecraft server and Java/Paper/Geyser updates** download from Microsoft, Adoptium, PaperMC and GeyserMC when
   you install or update them.
 - **Automatic server updates** (off by default): while turned on, every start of the server first asks Microsoft's
@@ -57,7 +58,7 @@ Panel tamamen kendi bilgisayarınızda çalışır; kendi sunucusu yoktur, kulla
 **Bulut yedeği** yalnızca **Yedekler** → **Bulut hesapları** altında oturum açarsanız çalışır. Google Drive'da yalnızca
 uygulamanın kendi oluşturduğu dosyalara (`drive.file`), OneDrive'da yalnızca uygulamanın kendi klasörüne
 (`Uygulamalar\Minecraft Server Panel`, `Files.ReadWrite.AppFolder`) erişilir; hangi hesabın bağlı olduğunu göstermek
-için e-posta adresi ya da kullanıcı adı okunur. Gönderilen tek şey dünya yedeklerinizdir. Oturum bilgisi yalnızca
+için e-posta adresi ya da kullanıcı adı okunur. Gönderilen tek şey dünya yedeklerinizdir (**Dosyadan geri yükle…** ile eklenen yedekler yüklenmez). Oturum bilgisi yalnızca
 bilgisayarınızda, Windows kullanıcınıza özel şifrelenmiş olarak (Windows DPAPI) `%LOCALAPPDATA%\MinecraftServerPanel\cloud`
 klasöründe tutulur; panelde gösterilmez, telefonlara gönderilmez. **Oturumu kapat** bu bilgisayardaki oturumu siler ve
 Google'da erişimi kaldırır; Microsoft'ta izni https://account.live.com/consent/Manage (kişisel hesap) ya da
@@ -71,7 +72,8 @@ girmez; panele giriş yapmış telefonlar yalnızca oyuncu başına toplamları 
 **İstatistikleri sıfırla** bunları siler.
 
 **Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
-göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve
+göndererek son sürümü sorar; **Şimdi güncelle** yalnızca tıkladığınızda o sürümün dosyalarını github.com'dan (GitHub'ın
+indirme sunucularından) indirir. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve
 GeyserMC'den indirilir. **Otomatik güncelleme** (varsayılan olarak kapalı) açıkken sunucu her başlatılışında önce aynı
 adreslere en yeni kararlı sürüm sorulur (kimse bağlı değilken güncelleyip yeniden başlatma da açıksa, çalışan sunucu iki
 saatte bir sorar); isteklerde sizinle, dünyalarınızla ya da oyuncularınızla ilgili hiçbir bilgi

@@ -259,9 +259,9 @@ try {
       $last.Result = 'busy'
     } elseif (-not $settings.AutoUpdateEnabled) {
       Write-AutoLog 'Automatic updates are off.'
-    } elseif ((Test-HostRunning) -or (Get-ServerProcesses).Count -gt 0 -or (Test-UpdateRunning) -or (Test-MaintenanceRunning)) {
+    } elseif ((Test-HostRunning) -or (Get-ServerProcesses).Count -gt 0 -or (Test-UpdateRunning) -or (Test-MaintenanceRunning) -or (Test-AppUpdateRunning)) {
       $last.Result = 'busy'
-      Write-AutoLog 'The server, an update or a restore is running; nothing to do.'
+      Write-AutoLog 'The server, an update, a restore or a panel update is running; nothing to do.'
     } else {
       $plan = Get-AutoUpdatePlan $edition
       $last.Old = $plan.Old
@@ -327,8 +327,8 @@ try {
       Write-AutoLog 'The server was not started (the old server manager is still running).'
     } elseif (Test-HostRunning) {
       Write-AutoLog 'The server was started in the meantime.'
-    } elseif ((Test-UpdateRunning) -or (Test-MaintenanceRunning)) {
-      Write-AutoLog 'An update or a restore is still running; the server was not started.'
+    } elseif ((Test-UpdateRunning) -or (Test-MaintenanceRunning) -or (Test-AppUpdateRunning)) {
+      Write-AutoLog 'An update, a restore or a panel update is still running; the server was not started.'
     } elseif (Start-ServerHost (Get-IdleSinceArgument $IdleFrom (Get-Date))) {
       Write-AutoLog 'Server started.'
       if ([IO.File]::Exists($AutoUpdateCancelFile)) { Write-CommandFile '__STOP__'; Write-AutoLog 'Stop requested while starting; stop sent.' }
