@@ -25,6 +25,19 @@ $GeyserPlugins = @(
 )
 $script:JavaBedrockPrefix = $null
 
+# Backups while the server runs (server-host.ps1): 'save-off', then 'save-all flush', the copy, then 'save-on'. The answers are
+# kept here, in one place (vanilla / Paper texts; Paper 26.x puts "System chat: " in front of command answers).
+$LiveBackupJava = @{
+  Off      = 'save-off'
+  Flush    = 'save-all flush'
+  On       = 'save-on'
+  OffAck   = @('Automatic saving is now disabled', 'Saving is already turned off')   # answer to 'save-off'
+  Saving   = @('Saving the game (this may take a moment!)')                           # first answer to 'save-all flush'
+  FlushAck = @('Saved the game')                                                      # 'save-all flush' finished
+  OnAck    = @('Automatic saving is now enabled', 'Saving is already turned on')     # answer to 'save-on'
+  Failed   = @('Unable to save the game (is there enough disk space?)')              # 'save-all' failed
+}
+
 # Floodgate's username prefix from java\plugins\floodgate\config.yml ("username-prefix"): '.' if the file or the line is
 # missing (Floodgate's default); $null if it is set to something the panel does not accept (then no Bedrock names are accepted).
 function Get-FloodgatePrefix([string]$javaDir) {
@@ -169,6 +182,19 @@ function Get-JavaEntityData([string]$line) {
   if ($m -cmatch ('^(?:System chat: )?(' + $n + ') has the following entity data: "([a-z0-9_.:/-]{1,64})"$')) { return @{ Name = $Matches[1]; Text = $Matches[2] } }
   if ($m -cmatch ('^(?:System chat: )?(' + $n + ') has the following entity data: (-?[0-9]{1,10}(\.[0-9]+)?)[bsldfBSLDF]?$')) {
     return @{ Name = $Matches[1]; Numbers = [double[]]@([double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture)) }
+  }
+  return $null
+}
+
+# Which answer of the save commands a server output line is: 'OffAck', 'Saving', 'FlushAck', 'OnAck', 'Failed' (keys of $LiveBackupJava),
+# or $null. The whole message must be the text (optionally after "System chat: "), so a chat line can never look like one.
+function Get-JavaSaveAnswer([string]$line) {
+  $m = Get-JavaLogMessage $line
+  if ($null -eq $m) { return $null }
+  if ($m.StartsWith('System chat: ', [StringComparison]::Ordinal)) { $m = $m.Substring(13) }
+  $m = $m.TrimEnd()
+  foreach ($k in 'OffAck', 'Saving', 'FlushAck', 'OnAck', 'Failed') {
+    foreach ($t in $LiveBackupJava[$k]) { if ($m -ceq $t) { return $k } }
   }
   return $null
 }

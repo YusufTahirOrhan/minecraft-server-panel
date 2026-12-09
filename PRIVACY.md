@@ -14,7 +14,8 @@ Only if you sign in under **Backups** → **Cloud accounts**:
   (`Apps\Minecraft Server Panel`, permission `Files.ReadWrite.AppFolder`). The app also reads your account's e-mail
   address or user name (`openid`, `email` / `profile`) to show which account is signed in.
 - **What is sent.** Your world backups (`backup_<date>.zip`), directly from your computer to Google or Microsoft.
-  Nothing else. Backups you add with **Restore from a file…** stay on this computer and are not uploaded.
+  Nothing else. Backups you add with **Restore from a file…** and backups made while the server runs or after a crash
+  stay on this computer and are never uploaded.
 - **What is stored.** The sign-in (a refresh token) is stored on your computer only, encrypted for your Windows user
   with Windows DPAPI, in `%LOCALAPPDATA%\MinecraftServerPanel\cloud`, together with the upload status and a small
   log without tokens or addresses. The token is never shown in the panel and never sent to phones; phones see only
@@ -66,7 +67,8 @@ Panel tamamen kendi bilgisayarınızda çalışır; kendi sunucusu yoktur, kulla
 **Bulut yedeği** yalnızca **Yedekler** → **Bulut hesapları** altında oturum açarsanız çalışır. Google Drive'da yalnızca
 uygulamanın kendi oluşturduğu dosyalara (`drive.file`), OneDrive'da yalnızca uygulamanın kendi klasörüne
 (`Uygulamalar\Minecraft Server Panel`, `Files.ReadWrite.AppFolder`) erişilir; hangi hesabın bağlı olduğunu göstermek
-için e-posta adresi ya da kullanıcı adı okunur. Gönderilen tek şey dünya yedeklerinizdir (**Dosyadan geri yükle…** ile eklenen yedekler yüklenmez). Oturum bilgisi yalnızca
+için e-posta adresi ya da kullanıcı adı okunur. Gönderilen tek şey dünya yedeklerinizdir (**Dosyadan geri yükle…** ile eklenen
+yedekler ve sunucu açıkken ya da çökme sonrası alınan yedekler hiçbir zaman yüklenmez, bilgisayarınızda kalır). Oturum bilgisi yalnızca
 bilgisayarınızda, Windows kullanıcınıza özel şifrelenmiş olarak (Windows DPAPI) `%LOCALAPPDATA%\MinecraftServerPanel\cloud`
 klasöründe tutulur; panelde gösterilmez, telefonlara gönderilmez. **Oturumu kapat** bu bilgisayardaki oturumu siler ve
 Google'da erişimi kaldırır; Microsoft'ta izni https://account.live.com/consent/Manage (kişisel hesap) ya da

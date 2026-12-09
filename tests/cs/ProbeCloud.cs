@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -180,6 +181,27 @@ static partial class ProbeCloud
 
     static void CoreTests()
     {
+        Console.WriteLine("--- cloud: backups made while running or after a crash are never uploaded");
+        Reset();
+        MakeBackup("bedrock", "backup_2026-12-01_10-00-00.zip", 100, 1);
+        Action<string, string> live = (name, info) =>
+        {
+            var dir = Path.Combine(Path.Combine(Root, "bedrock"), "backups");
+            Directory.CreateDirectory(dir);
+            using (var z = ZipFile.Open(Path.Combine(dir, name), ZipArchiveMode.Create))
+            using (var w = new StreamWriter(z.CreateEntry("backup-info.json").Open())) w.Write(info);
+        };
+        live("backup_2026-12-01_11-00-00.zip", "{\"Kind\":\"running\"}");
+        live("backup_2026-12-01_12-00-00.zip", "{\"Kind\":\"crash\"}");
+        var nb = Uploader.NewestBackups(Root);
+        Check(nb.ContainsKey("bedrock") && Path.GetFileName(nb["bedrock"]) == "backup_2026-12-01_10-00-00.zip", "NewestBackups skips running and crash backups", nb);
+        live("backup_2026-12-01_13-00-00.zip", "{\"Kind\":\"stop\"}");
+        nb = Uploader.NewestBackups(Root);
+        Check(Path.GetFileName(nb["bedrock"]) == "backup_2026-12-01_13-00-00.zip", "another kind counts as a normal backup", nb);
+        Reset();
+        live("backup_2026-12-01_14-00-00.zip", "{\"Kind\":\"running\"}");
+        Check(!Uploader.NewestBackups(Root).ContainsKey("bedrock"), "only running backups: nothing to upload", null);
+
         Console.WriteLine("--- cloud: token store, status file, HTTP rules");
         Reset();
         var r = new TokenRecord();

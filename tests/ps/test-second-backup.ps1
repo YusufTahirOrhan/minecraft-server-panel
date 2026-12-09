@@ -34,6 +34,7 @@ function Set-Second([string]$folder) { [IO.File]::WriteAllText($ManagementSettin
 
 Remove-Item -LiteralPath $ManagementSettingsFile -Force
 $y = New-Backup
+Check ($y.Kind -ceq 'stop' -and (Get-BackupKind $y.Path) -ceq 'stop') 'New-Backup without -Kind: a stop backup (no backup-info.json), as before backups while running'
 $c = Copy-BackupToSecondFolder $y.Path
 Check ($c.Status -ceq 'off' -and $null -eq $c.Message) 'copy: setting off -> off, nothing done'
 

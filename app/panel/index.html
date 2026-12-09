@@ -370,6 +370,16 @@
         </label>
         <p class="note warning-text hidden" data-local id="notePositionSampleLoad" data-i18n="management.positionSampleLoad">Bu kadar sık almak bilgisayarı zorlayabilir.</p>
         <p class="note" data-local data-i18n="management.positionSampleNote">Oyuncular bağlıyken konumları bu sıklıkla alınır: haritadaki oyuncu noktaları bu kadar akıcı hareket eder; "Ne kadar ilerlediler" ve ısı haritası bu örneklerden hesaplanır (yaklaşık değerler). İstatistik toplama kapalıyken konumlar yalnızca panel açıkken alınır.</p>
+        <label class="full" data-local><span data-i18n="management.runningBackup">Sunucu açıkken düzenli yedek al</span>
+          <select name="runningBackupHours">
+            <option value="0" selected data-i18n="management.runningBackupOff">Kapalı</option>
+            <option value="1" data-i18n="management.runningBackup1">Saatte bir</option>
+            <option value="2" data-i18n="management.runningBackup2">2 saatte bir</option>
+            <option value="4" data-i18n="management.runningBackup4">4 saatte bir</option>
+            <option value="6" data-i18n="management.runningBackup6">6 saatte bir</option>
+          </select>
+        </label>
+        <p class="note" data-local data-i18n="management.runningBackupNote">Sunucu durmaz; dosyalar kopyalanırken kayıt birkaç saniye bekletilir. Yalnızca son yedekten beri biri oynadıysa alınır. Bu yedeklerin en yeni 3'ü tutulur.</p>
         <label class="full" data-java><span data-i18n="management.javaMemory">Java sunucusunun belleği</span>
           <select name="javaMemoryMB">
             <option value="2048">2 GB</option>
@@ -595,6 +605,8 @@
   <section class="card" id="cardBackup" aria-labelledby="hBackup">
     <h2 id="hBackup"><span data-i18n="backup.title">Yedekler</span> <span class="counter" id="backupCounter"></span> <button class="link" data-folder="backups" data-local data-i18n="common.openFolder">Klasörü aç</button></h2>
     <ul class="list compact" id="backupList"></ul>
+    <p class="note hidden" id="backupLive"></p>
+    <div class="button-line" data-local><button type="button" class="button secondary small" id="btnBackupNow" disabled title="Sunucuyu kapatmadan dünyanın yedeğini al; bu yedek yalnızca bu bilgisayarda tutulur" data-i18n-title="backup.nowTitle" data-i18n="backup.now">Şimdi yedek al</button></div>
     <p class="note hidden" id="backupDisk"></p>
     <details id="importBackup" data-local>
       <summary data-i18n="backup.importTitle">Dosyadan geri yükle…</summary>

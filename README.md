@@ -129,6 +129,9 @@ online at the crash have their session ended. Stopping from the panel or the sho
 shutdown, a `/stop` typed in the game or on the console, and Windows shutting down never trigger it, and a server
 whose first start never got ready (a settings or world problem) is not restarted. Ending the server in Task Manager
 counts as a crash: use **Stop Server** instead. The **Stop Server** button also cancels a restart that is waiting.
+If the server had been ready before the crash, its world is backed up right away, before the wait (shown as *after a
+crash* in the Backups card); when the restart is then cancelled, that backup is the backup of this stop and no second
+one is made.
 
 ### Connecting from phones
 
@@ -402,6 +405,25 @@ PlayStation, Switch) cannot, because they cannot add their own servers to the Se
   Java) with the usual layout, adds it to the backup list under its original date and then asks which world to
   restore, as **Restore** does. Nothing is overwritten (the same file again is recognized). An added backup is not
   uploaded to the cloud again; like every backup, it is deleted once 10 newer backups exist.
+
+### Backups while the server runs (optional)
+
+Off by default. Under **Management** (on the server computer only), **Back up regularly while the server runs** makes
+a backup every 1, 2, 4 or 6 hours without stopping the server, and **Back up now** in the Backups card (also on the
+server computer only) makes one at once.
+
+- The server keeps running; it only pauses saving the world for a few seconds while the files are copied (Bedrock:
+  `save hold` / `save resume`, Java: `save-off` / `save-all flush` / `save-on`), then the copy is zipped in the
+  background at low priority. Players are not interrupted.
+- A scheduled one is made only if someone played since the last one, not during a shutdown, not within 15 minutes of
+  the nightly stop (that stop makes its backup anyway) and not while a world map snapshot runs or saving was paused on
+  the console. It needs about twice the world's size plus 512 MB free on the install drive.
+- These backups are marked *taken while running* in the Backups card. Together with the backups made after a crash,
+  only the newest 3 of them are kept, inside the overall 10, so they never push out the backups made at a stop.
+- They stay on this computer: they are not copied to the backup folders and not uploaded to the cloud (the backup
+  made when the server stops still is). Restore works with them like with any other backup.
+- If a server version ever kept the world files locked while it runs, the panel says so and the backup is simply made
+  at shutdown, as before.
 
 ### Backup folders (optional)
 
