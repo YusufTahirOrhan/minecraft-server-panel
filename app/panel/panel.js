@@ -197,6 +197,27 @@
     'stats.heatEmpty': 'Bu boyutta henüz konum örneği yok.',
     'stats.heatCell': 'X {x}, Z {z} çevresi · {time}',
     'stats.heatCut': 'En çok vakit geçirilen {n} kare gösteriliyor.',
+    'stats.javaTitle': 'Başarımlar ve oyun istatistikleri',
+    'stats.advancements': 'Başarımlar',
+    'stats.playTime': 'Oyun süresi',
+    'stats.distance': 'Gidilen yol',
+    'stats.deaths': 'Ölüm',
+    'stats.mobKills': 'Yaratık',
+    'stats.mined': 'Kazılan blok',
+    'stats.km': '{n} km',
+    'stats.advOf': '{done} / {total}',
+    'stats.topMined': 'En çok: {name} ({n})',
+    'stats.noJavaFiles': 'Dünyada bu oyuncunun dosyası yok',
+    'stats.advByCategory': 'Bölümlere göre başarımlar',
+    'stats.advRecent': 'Son kazanılanlar',
+    'stats.cat.story': 'Hikâye',
+    'stats.cat.nether': 'Nether',
+    'stats.cat.end': 'End',
+    'stats.cat.adventure': 'Macera',
+    'stats.cat.husbandry': 'Hayvancılık',
+    'stats.javaNote': 'Sunucunun dünya dosyalarından okunur (oyun bunları birkaç dakikada bir ve oyuncu çıkınca yazar). Başarımlar kimlikleriyle gösterilir; tarif başarımları sayılmaz.',
+    'stats.javaNoTotal': 'Sunucunun dünya dosyalarından okunur. Toplam başarım sayısı, sunucu bir kez başlatıldıktan sonra görünür.',
+    'stats.bedrockAchievements': 'Bedrock’ta başarımlar oyuncuların Xbox hesabında tutulur; sunucu bunları göremez.',
       'player.connected': 'Şu an bağlı',
       'player.offline': 'Bağlı olmayanlar',
       'player.heal': 'İyileştir ve doyur',
@@ -1048,6 +1069,27 @@
     'stats.heatEmpty': 'No position samples in this dimension yet.',
     'stats.heatCell': 'Around X {x}, Z {z} · {time}',
     'stats.heatCut': 'The {n} squares with the most time are shown.',
+    'stats.javaTitle': 'Advancements and game statistics',
+    'stats.advancements': 'Advancements',
+    'stats.playTime': 'Play time',
+    'stats.distance': 'Distance',
+    'stats.deaths': 'Deaths',
+    'stats.mobKills': 'Mobs',
+    'stats.mined': 'Blocks mined',
+    'stats.km': '{n} km',
+    'stats.advOf': '{done} / {total}',
+    'stats.topMined': 'Most: {name} ({n})',
+    'stats.noJavaFiles': 'No file for this player in the world',
+    'stats.advByCategory': 'Advancements by tab',
+    'stats.advRecent': 'Latest ones',
+    'stats.cat.story': 'Story',
+    'stats.cat.nether': 'Nether',
+    'stats.cat.end': 'End',
+    'stats.cat.adventure': 'Adventure',
+    'stats.cat.husbandry': 'Husbandry',
+    'stats.javaNote': 'Read from the server’s world files (the game writes them every few minutes and when a player leaves). Advancements are shown by their ids; recipe advancements are not counted.',
+    'stats.javaNoTotal': 'Read from the server’s world files. The total number of advancements appears once the server has been started.',
+    'stats.bedrockAchievements': 'On Bedrock, achievements are kept on the players’ Xbox accounts; the server cannot see them.',
       'player.connected': 'Online now',
       'player.offline': 'Offline',
       'player.heal': 'Heal and feed',
@@ -6297,6 +6339,75 @@
     renderStatsHeat();
   }, () => 60000);
 
+  // Java: advancements done / total (per category for one player) and a few vanilla statistics from the world's player files.
+  // Advancements appear by their id made readable ("story/mine_stone" -> "Mine stone"), never by the game's own titles.
+  const ADV_CATEGORIES = ['story', 'nether', 'end', 'adventure', 'husbandry'];
+
+  function statsBar(done, total, label) {
+    const share = total > 0 ? Math.max(0, Math.min(1, done / total)) : 0;
+    const s = svgEl('svg', { class: 'stats-bar', viewBox: '0 0 100 8', preserveAspectRatio: 'none', role: 'img', 'aria-label': label });
+    s.append(svgEl('rect', { class: 'stats-bar-track', x: 0, y: 0, width: 100, height: 8, rx: 4 }));
+    if (share > 0) s.append(svgEl('rect', { class: 'stats-bar-fill', x: 0, y: 0, width: Math.max(2, share * 100), height: 8, rx: 4 }));
+    s.append(svgTitle(label));
+    return s;
+  }
+
+  function advText(a) {
+    if (!a) return '—';
+    return a.total ? t('stats.advOf', { done: count(a.done), total: count(a.total) }) : count(a.done);
+  }
+
+  function renderStatsJava(d, shown, selected) {
+    const java = d.edition === 'java';
+    $('statsJavaSection').classList.toggle('hidden', !java);
+    $('statsBedrockNote').classList.toggle('hidden', java);
+    if (!java) return;
+    const table = $('statsJava');
+    table.textContent = '';
+    const heads = ['stats.progressPlayer', 'stats.advancements', 'stats.playTime', 'stats.distance', 'stats.deaths', 'stats.mobKills', 'stats.mined'];
+    table.append(el('thead', null, el('tr', null, ...heads.map((k) => el('th', { scope: 'col' }, t(k))))));
+    const body = el('tbody');
+    let any = false;
+    for (const p of shown) {
+      const j = p.java;
+      if (!j) {
+        body.append(el('tr', null, el('td', null, p.name), el('td', { colspan: String(heads.length - 1), class: 'alt' }, t('stats.noJavaFiles'))));
+        continue;
+      }
+      any = true;
+      const a = j.advancements, s = j.stats;
+      const advCell = el('td', null, advText(a));
+      if (a && a.total) advCell.append(statsBar(a.done, a.total, t('stats.advOf', { done: count(a.done), total: count(a.total) })));
+      body.append(el('tr', null, el('td', null, p.name), advCell,
+        el('td', null, s ? duration(s.playMinutes) : '—'),
+        el('td', null, s ? t('stats.km', { n: Number(s.distanceKm).toLocaleString(language === 'en' ? 'en' : 'tr', { maximumFractionDigits: 1 }) }) : '—'),
+        el('td', null, s ? count(s.deaths) : '—'),
+        el('td', null, s ? count(s.mobKills) : '—'),
+        el('td', { title: s && s.topMined ? t('stats.topMined', { name: s.topMined, n: count(s.topMinedCount) }) : null }, s ? count(s.mined) : '—')));
+    }
+    table.append(body);
+    // One player: advancements per category and the latest ones.
+    const detail = $('statsJavaDetail');
+    detail.textContent = '';
+    const a = selected && selected.java && selected.java.advancements;
+    if (a) {
+      const list = el('ul', { class: 'stats-adv-cats' });
+      for (const c of array(a.categories)) {
+        const label = t('stats.cat.' + c.id) + ': ' + (c.total != null ? t('stats.advOf', { done: count(c.done), total: count(c.total) }) : count(c.done));
+        list.append(el('li', null, el('span', { class: 'stats-adv-name' }, t('stats.cat.' + c.id)),
+          c.total ? statsBar(c.done, c.total, label) : el('span'),
+          el('span', { class: 'stats-adv-count' }, c.total != null ? count(c.done) + ' / ' + count(c.total) : count(c.done))));
+      }
+      detail.append(el('h4', null, t('stats.advByCategory')), list);
+      const recent = array(a.recent);
+      if (recent.length) {
+        detail.append(el('h4', null, t('stats.advRecent')),
+          el('ul', { class: 'stats-adv-recent' }, ...recent.map((r) => el('li', null, el('span', null, r.name), ' ', el('span', { class: 'alt' }, relative(r.at))))));
+      }
+    }
+    $('statsJavaNote').textContent = any ? (d.advancementTotal ? t('stats.javaNote') : t('stats.javaNoTotal')) : '';
+  }
+
   function renderStats() {
     const d = stats.data;
     const players = array(d && d.players);
@@ -6330,6 +6441,7 @@
     renderStatsProgress(d, shown);
     renderStatsHeat();
     $('statsApprox').textContent = t('stats.approx', { interval: sampleText(Number(d.sampleMs) || 1000) });
+    renderStatsJava(d, shown, selected);
   }
 
   const statsTask = task(async () => {
@@ -6367,6 +6479,8 @@
       renderStats();
       statsHeatTask.now();
     });
+    // The heat colours come from CSS (--spot-1..5, light and dark sets): redrawn when the colour scheme changes.
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderStatsHeat(); mapDraw(); });
     $('statsHeatDim').addEventListener('change', (e) => {
       stats.heatDim = Number(e.target.value) || 0;
       statsHeatTask.now();

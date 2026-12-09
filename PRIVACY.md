@@ -37,7 +37,9 @@ While statistics are on and players are online, the server manager also samples 
 default; adjustable under **Management**) and keeps only aggregates per world and player in the same folder: the
 dimensions visited, the farthest distance from 0, 0, the lowest and highest Y, the seconds spent per 16 × 16 block
 square (the heatmap) and, on the Java server, the XP level. No trail of positions is stored. The latest positions are
-also kept briefly in positions.json for the live map (deleted when the server stops).
+also kept briefly in positions.json for the live map (deleted when the server stops). On the Java server the card also
+shows advancements and game statistics, which the game itself keeps in the world's player files; the panel only reads
+them (it writes just a count of the server's advancements, app\java\stats\advancement-total.json).
 
 ## Other network use
 
@@ -76,7 +78,9 @@ girmez; panele giriş yapmış telefonlar yalnızca oyuncu başına toplamları 
 örnekler (varsayılan olarak saniyede bir; **Yönetim** altından değiştirilebilir) ve aynı klasörde dünya ve oyuncu başına
 yalnızca toplu değerleri tutar: gidilen boyutlar, merkeze (0, 0) en uzak mesafe, en düşük ve en yüksek Y, 16 × 16
 blokluk karelerde geçirilen saniyeler (ısı haritası) ve Java sunucusunda deneyim seviyesi. Konumların izi saklanmaz.
-Son konumlar canlı harita için kısa süre positions.json dosyasında da tutulur (sunucu kapanınca silinir).
+Son konumlar canlı harita için kısa süre positions.json dosyasında da tutulur (sunucu kapanınca silinir). Java
+sunucusunda kart, oyunun kendisinin dünyanın oyuncu dosyalarında tuttuğu başarımları ve oyun istatistiklerini de gösterir;
+panel bunları yalnızca okur (yalnızca sunucudaki başarım sayısını app\java\stats\advancement-total.json dosyasına yazar).
 
 **Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
 göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve

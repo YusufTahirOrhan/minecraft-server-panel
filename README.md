@@ -412,6 +412,12 @@ player at the top; clicking a player in the list does the same.
   1 minute, server computer only). The same setting makes the player dots on the map move smoothly. Only aggregates
   are stored (farthest distance, lowest and highest Y, seconds per square), never a trail of positions, in
   app\stats\progress-<world>.json. The values are **approximate**: moves between two samples are not seen.
+- **Java server: advancements and game statistics.** For each player, the advancements done out of all of them (per
+  tab when one player is chosen, with the latest ones) and a few of the game's own statistics: play time, distance,
+  deaths, mobs killed and blocks mined. They are read from the world's player files (the game writes them every few
+  minutes and when a player leaves); the total comes from the installed server jar and appears after the server's first
+  start. Advancements are shown by their ids made readable (*Mine stone*), and recipe advancements are not counted.
+  On Bedrock, achievements are kept on the players' Xbox accounts, which the server cannot see.
 - Phones signed in to the panel see the card too. Player IDs never leave the computer.
 
 ## World map (optional)

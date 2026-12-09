@@ -2950,11 +2950,75 @@ namespace ServerPanel
             // How far they got: the sampled aggregates of the selected world (progress-<world key>.json).
             MinecraftServerPanel.Stats.PlayerStats.AttachProgress(r, MinecraftServerPanel.Stats.PlayerStats.ReadShared(
                 Path.Combine(StatsDir, MinecraftServerPanel.Stats.PlayerStats.ProgressFileName((string)r["world"]))));
+            if (IsJava) AttachJavaPlayerFiles(r);
             var settings = ReadManagementSettings();
             r["edition"] = IsJava ? "java" : "bedrock";
             r["enabled"] = (bool)settings["PlayerStatsEnabled"];
             r["sampleMs"] = settings["PositionSampleMs"];
             return r;
+        }
+
+        // Java: advancements and vanilla statistics of each player from the world's own files (java\worlds\<world>\players\...).
+        static void AttachJavaPlayerFiles(Dictionary<string, object> r)
+        {
+            var world = r["world"] as string;
+            string dir = !string.IsNullOrEmpty(world) && IsValidFolderName(world) ? Path.Combine(WorldsDir, world) : null;
+            try { MinecraftServerPanel.Stats.JavaPlayerFiles.Attach(r, MinecraftServerPanel.Stats.JavaPlayerFiles.ReadWorld(dir), JavaAdvancementTotals()); }
+            catch (Exception e) { LogError("Java player files: " + e.Message); }
+        }
+
+        // Advancements per category in the installed server jar (java\versions\<version>\paper-<version>.jar, which Paper unpacks
+        // at its first start), counted once and kept in stats\advancement-total.json by jar path, size and time; null if none.
+        static Dictionary<string, int> JavaAdvancementTotals()
+        {
+            var jar = FindJavaServerJar();
+            if (jar == null) return null;
+            var fi = new FileInfo(jar);
+            var stamp = fi.FullName + "|" + fi.Length.ToString(CultureInfo.InvariantCulture) + "|" + fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            var cacheFile = Path.Combine(StatsDir, "advancement-total.json");
+            var c = ReadJson(cacheFile) as Dictionary<string, object>;
+            var counts = c != null && Str(c, "Jar") == stamp ? c["Counts"] as Dictionary<string, object> : null;
+            if (counts != null)
+            {
+                var cached = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var kv in counts)
+                {
+                    int n;
+                    if (kv.Value is int && (n = (int)kv.Value) >= 0) cached[kv.Key] = n;
+                }
+                return cached;
+            }
+            Dictionary<string, int> fresh;
+            try { fresh = MinecraftServerPanel.Stats.JavaPlayerFiles.CountAdvancements(jar); }
+            catch (Exception e) { LogError("advancement totals: " + e.Message); return null; }   // an unreadable jar: done counts only
+            try
+            {
+                Directory.CreateDirectory(StatsDir);
+                var o = new Dictionary<string, object>();
+                o["Jar"] = stamp;
+                o["Counts"] = fresh.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
+                WriteJson(cacheFile, o);
+            }
+            catch (Exception e) { LogError("advancement totals: " + e.Message); }
+            return fresh;
+        }
+
+        static string FindJavaServerJar()
+        {
+            var versions = Path.Combine(JavaRoot, "versions");
+            var info = ReadPaperInfo();
+            var mc = info != null ? Str(info, "MinecraftVersion") : null;
+            if (mc != null)
+            {
+                var p = Path.Combine(versions, mc, "paper-" + mc + ".jar");
+                if (File.Exists(p)) return p;
+            }
+            try
+            {
+                if (!Directory.Exists(versions)) return null;
+                return Directory.GetFiles(versions, "*.jar", SearchOption.AllDirectories).OrderByDescending(x => File.GetLastWriteTimeUtc(x)).FirstOrDefault();
+            }
+            catch { return null; }
         }
 
         // GET /api/stats/heat?world=&player=<key>&dim=0|1|2 (phones too): time per 16 x 16 block cell, never positions.

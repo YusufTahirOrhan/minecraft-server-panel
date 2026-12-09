@@ -56,7 +56,7 @@ if ($LASTEXITCODE -ne 0) { throw 'backup folders probe compile failed' }
 $fifth = $LASTEXITCODE
 
 # Player statistics (app\src\Stats.cs): synthetic sessions and a fixed clock only.
-& $csc /nologo ('/out:' + (Join-Path $w 'ProbeStats.exe')) /r:System.Web.Extensions.dll (Join-Path $src 'src\Stats.cs') (Join-Path $t 'ProbeStats.cs')
+& $csc /nologo ('/out:' + (Join-Path $w 'ProbeStats.exe')) /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Join-Path $src 'src\Stats.cs') (Join-Path $t 'ProbeStats.cs')
 if ($LASTEXITCODE -ne 0) { throw 'stats probe compile failed' }
 & (Join-Path $w 'ProbeStats.exe')
 $seventh = $LASTEXITCODE

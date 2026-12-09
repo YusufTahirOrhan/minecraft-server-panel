@@ -960,6 +960,16 @@ body.login-mode > :not(#login) { display: none !important; }
 .spot.s1 { background: var(--spot-1); } .spot.s2 { background: var(--spot-2); } .spot.s3 { background: var(--spot-3); }
 .spot.s4 { background: var(--spot-4); } .spot.s5 { background: var(--spot-5); }
 .map-heat-tools { display: inline-flex; align-items: center; gap: 6px; }
+/* Java advancements: one magnitude per bar (done of total), a single hue; the numbers stay in text next to it. */
+.stats-bar { display: block; width: 100%; max-width: 160px; height: 8px; margin-top: 4px; }
+.stats-bar-track { fill: var(--line); }
+.stats-bar-fill { fill: var(--accent); }
+.stats-java-detail h4 { margin: 12px 0 6px; font-size: 13px; }
+.stats-adv-cats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content minmax(80px, 160px) max-content; gap: 6px 10px; align-items: center; font-size: 13px; }
+.stats-adv-cats li { display: contents; }
+.stats-adv-cats .stats-bar { margin-top: 0; }
+.stats-adv-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.stats-adv-recent { margin: 0; padding-left: 18px; font-size: 13px; }
 .warning-text.small { font-size: 12.5px; }
 @media (max-width: 500px) {
   .stats-heat-canvas { height: 200px; }

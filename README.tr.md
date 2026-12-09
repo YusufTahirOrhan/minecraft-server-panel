@@ -401,6 +401,12 @@ seçin; listede bir oyuncuya tıklamak da onu seçer.
   yalnızca sunucu bilgisayarından). Aynı ayar haritadaki oyuncu noktalarının akıcı hareket etmesini de sağlar. Yalnızca
   toplu değerler (en uzak mesafe, en düşük ve en yüksek Y, kare başına saniye) saklanır, konumların izi hiçbir zaman
   tutulmaz; dosya: app\stats\progress-<dünya>.json. Değerler **yaklaşıktır**: iki örnek arasındaki hareketler görülmez.
+- **Java sunucusu: başarımlar ve oyun istatistikleri.** Her oyuncu için tüm başarımlardan kaçının kazanıldığı (tek oyuncu
+  seçiliyken bölümlere göre ve son kazanılanlarla) ve oyunun kendi istatistiklerinden birkaçı: oyun süresi, gidilen yol,
+  ölüm, öldürülen yaratık ve kazılan blok. Bunlar dünyanın oyuncu dosyalarından okunur (oyun bunları birkaç dakikada bir
+  ve oyuncu çıkınca yazar); toplam sayı kurulu sunucu dosyasından alınır ve sunucu ilk kez başlatıldıktan sonra görünür.
+  Başarımlar okunur hâle getirilmiş kimlikleriyle gösterilir (*Mine stone*); tarif başarımları sayılmaz. Bedrock'ta
+  başarımlar oyuncuların Xbox hesabında tutulur, sunucu bunları göremez.
 - Panele giriş yapmış telefonlar da kartı görür. Oyuncu kimlikleri bilgisayardan çıkmaz.
 
 ## Dünya haritası (isteğe bağlı)

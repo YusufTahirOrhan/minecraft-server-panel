@@ -139,4 +139,54 @@ static partial class ProbeFeatures
         Directory.Delete(dir, true);
         WriteSettings("{}");
     }
+
+    // Java: advancements and statistics from the world's player files; the total from the server jar (synthetic files only).
+    static void JavaStatsApiTests()
+    {
+        Console.WriteLine("== player statistics: Java advancements and statistics");
+        var javaRoot = Path.Combine(RootDir, "java");
+        var javaState = Path.Combine(AppDir, "java");
+        try
+        {
+            SetEdition("java");
+            Directory.CreateDirectory(javaRoot);
+            File.WriteAllText(Path.Combine(javaRoot, "server.properties"), "level-name=world\r\n", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(javaRoot, "paper.json"), "{\"MinecraftVersion\":\"26.3\",\"Build\":1}", new UTF8Encoding(false));
+            var uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+            var statsDir = Path.Combine(javaState, "stats");
+            Directory.CreateDirectory(statsDir);
+            var now = DateTime.Now.AddHours(-2);
+            File.WriteAllText(Path.Combine(statsDir, "sessions.jsonl"), "{\"W\":\"world\",\"Id\":\"" + uuid + "\",\"N\":\"Steve\",\"S\":\"" + now.ToString("yyyy-MM-ddTHH:mm:ss") + "\",\"E\":\"" + now.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm:ss") + "\",\"How\":\"leave\"}\n", new UTF8Encoding(false));
+            var players = Path.Combine(javaRoot, "worlds", "world", "players");
+            Directory.CreateDirectory(Path.Combine(players, "advancements"));
+            Directory.CreateDirectory(Path.Combine(players, "stats"));
+            File.WriteAllText(Path.Combine(players, "advancements", uuid + ".json"), "{\"minecraft:story/root\":{\"criteria\":{\"a\":\"2026-12-01 10:00:00 +0000\"},\"done\":true},\"minecraft:nether/root\":{\"done\":false},\"DataVersion\":1}", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(players, "stats", uuid + ".json"), "{\"stats\":{\"minecraft:custom\":{\"minecraft:play_time\":36000,\"minecraft:deaths\":2}}}", new UTF8Encoding(false));
+            var r = J(Get("/api/stats"));
+            var steve = ((object[])D(r, "players")).Cast<Dictionary<string, object>>().FirstOrDefault(p => (string)p["name"] == "Steve");
+            var java = steve != null ? steve["java"] as Dictionary<string, object> : null;
+            Check(java != null && (int)D(java, "advancements", "done") == 1 && D(java, "advancements", "total") == null && D(r, "advancementTotal") == null && Convert.ToDouble(D(java, "stats", "playMinutes")) == 30,
+                "Java /api/stats: 1 advancement done, no total without the server jar, 30 minutes played", r);
+            var jarDir = Path.Combine(javaRoot, "versions", "26.3");
+            Directory.CreateDirectory(jarDir);
+            using (var z = System.IO.Compression.ZipFile.Open(Path.Combine(jarDir, "paper-26.3.jar"), System.IO.Compression.ZipArchiveMode.Create))
+                foreach (var n in new[] { "data/minecraft/advancement/story/root.json", "data/minecraft/advancement/story/one.json", "data/minecraft/advancement/nether/root.json", "data/minecraft/advancement/recipes/x.json" })
+                    using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write("{}");
+            r = J(Get("/api/stats"));
+            steve = ((object[])D(r, "players")).Cast<Dictionary<string, object>>().FirstOrDefault(p => (string)p["name"] == "Steve");
+            var story = ((object[])D((Dictionary<string, object>)steve["java"], "advancements", "categories")).Cast<Dictionary<string, object>>().First();
+            Check(Convert.ToInt32(D(r, "advancementTotal")) == 3 && (int)story["done"] == 1 && (int)story["total"] == 2, "with the server jar: 1 of 3 (recipes not counted), story 1 of 2", r);
+            var cache = Path.Combine(statsDir, "advancement-total.json");
+            Check(File.Exists(cache) && File.ReadAllText(cache).Contains("\"story\":2"), "the totals are cached in app\\java\\stats", null);
+            Check(!Body(Get("/api/stats")).Contains(uuid), "no uuid in the answer", null);
+        }
+        finally
+        {
+            SetEdition("bedrock");
+            try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
+            try { if (Directory.Exists(javaState)) Directory.Delete(javaState, true); } catch { }
+        }
+        var b = J(Get("/api/stats"));
+        Check((string)D(b, "edition") == "bedrock" && !Body(Get("/api/stats")).Contains("advancementTotal"), "Bedrock: no advancements (they live on the Xbox account)", null);
+    }
 }

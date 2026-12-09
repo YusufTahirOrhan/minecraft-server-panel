@@ -1,7 +1,10 @@
 // Player statistics (app\src\Stats.cs): parsing the sessions log and open sessions, day / hour buckets, a session across
-// midnight, the world filter, range vs lifetime minutes, colours and opaque keys. Synthetic text and a fixed clock only.
+// midnight, the world filter, range vs lifetime minutes, colours and opaque keys; progress and heatmap; Java advancements and
+// statistics. Synthetic text, a synthetic jar and a fixed clock only.
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using MinecraftServerPanel.Stats;
 
@@ -173,6 +176,90 @@ static class ProbeStats
         var cut = PlayerStats.Heat(big.ToString(), "Alpha", "", 0);
         Check(((List<object>)cut["cells"]).Count == PlayerStats.HeatMaxCells && (int)cut["cellCount"] == PlayerStats.HeatMaxCells + 10 && (double)((object[])((List<object>)cut["cells"])[0])[2] == PlayerStats.HeatMaxCells + 10,
             "heat: at most HeatMaxCells cells, the busiest ones", null);
+
+        // Java: advancements and vanilla statistics (a synthetic jar and synthetic player files only).
+        var tmp = Path.Combine(Environment.GetEnvironmentVariable("MSP_TEST_WORK") ?? Path.GetTempPath(), "probe-stats-java-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var jar = Path.Combine(tmp, "server.jar");
+            using (var z = ZipFile.Open(jar, ZipArchiveMode.Create))
+                foreach (var n in new[] { "data/minecraft/advancement/story/root.json", "data/minecraft/advancement/story/one.json", "data/minecraft/advancement/nether/two.json",
+                    "data/minecraft/advancement/recipes/misc/three.json", "data/minecraft/advancement/adventure/sub/four.json", "data/minecraft/advancement/top.json",
+                    "data/minecraft/loot_table/five.json", "data/minecraft/advancement/end/readme.txt", "data/other/advancement/story/six.json" })
+                    using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write("{}");
+            var counts = JavaPlayerFiles.CountAdvancements(jar);
+            Check(counts.Count == 3 && counts["story"] == 2 && counts["nether"] == 1 && counts["adventure"] == 1, "jar: advancements per category (recipes, other namespaces, non-json and loose files not counted)", string.Join(",", counts.Select(kv => kv.Key + "=" + kv.Value)));
+            var oldJar = Path.Combine(tmp, "old.jar");
+            using (var z = ZipFile.Open(oldJar, ZipArchiveMode.Create))
+                using (var w = new StreamWriter(z.CreateEntry("data/minecraft/advancements/husbandry/seven.json").Open())) w.Write("{}");
+            Check(JavaPlayerFiles.CountAdvancements(oldJar)["husbandry"] == 1, "jar: the older folder name (advancements)", null);
+
+            Check(JavaPlayerFiles.Humanize("story/mine_stone") == "Mine stone" && JavaPlayerFiles.Humanize("minecraft:diamond_ore") == "Diamond ore" && JavaPlayerFiles.Humanize("") == "", "ids made readable", null);
+            var advText = "{\"minecraft:story/root\":{\"criteria\":{\"crafting_table\":\"2026-11-30 09:00:00 +0000\"},\"done\":true},"
+                + "\"minecraft:story/mine_stone\":{\"criteria\":{\"get_stone\":\"2026-12-01 10:00:00 +0000\"},\"done\":true},"
+                + "\"minecraft:nether/find_fortress\":{\"criteria\":{\"a\":\"2026-12-02 10:00:00 +0000\",\"b\":\"2026-12-02 11:00:00 +0000\"},\"done\":true},"
+                + "\"minecraft:adventure/kill_all_mobs\":{\"criteria\":{\"zombie\":\"2026-12-03 12:00:00 +0000\"},\"done\":false},"
+                + "\"minecraft:recipes/misc/bread\":{\"criteria\":{\"has\":\"2026-12-04 00:00:00 +0000\"},\"done\":true},"
+                + "\"custompack:fun/thing\":{\"criteria\":{},\"done\":true},\"minecraft:husbandry/odd\":{\"done\":\"yes\"},\"DataVersion\":4000}";
+            var adv = JavaPlayerFiles.ParseAdvancements(advText);
+            var done = (Dictionary<string, int>)adv["done"];
+            var recent = (List<object>)adv["recent"];
+            var r0 = (Dictionary<string, object>)recent[0];
+            Check(done.Count == 2 && done["story"] == 2 && done["nether"] == 1, "advancements done per category (not done, recipes, other namespaces, a non-bool done skipped)", string.Join(",", done.Select(kv => kv.Key + "=" + kv.Value)));
+            Check(recent.Count == 3 && (string)r0["id"] == "nether/find_fortress" && (string)r0["name"] == "Find fortress" && (string)r0["at"] == new DateTime(2026, 12, 2, 11, 0, 0, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss"),
+                "latest advancements: newest first, at their last criterion (local time)", r0["at"]);
+            Check(JavaPlayerFiles.ParseAdvancements("junk {") == null && JavaPlayerFiles.ParseAdvancements("") == null, "corrupt advancements: none", null);
+
+            var statsText = "{\"stats\":{\"minecraft:custom\":{\"minecraft:play_time\":72000,\"minecraft:walk_one_cm\":150000,\"minecraft:sprint_one_cm\":50000,\"minecraft:deaths\":3,"
+                + "\"minecraft:mob_kills\":12,\"minecraft:jump\":40,\"minecraft:player_kills\":\"x\"},\"minecraft:mined\":{\"minecraft:stone\":100,\"minecraft:diamond_ore\":4},"
+                + "\"minecraft:crafted\":{\"minecraft:torch\":32}},\"DataVersion\":4000}";
+            var st = JavaPlayerFiles.ParseStats(statsText);
+            Check((double)st["playMinutes"] == 60 && (double)st["distanceKm"] == 2 && (double)st["deaths"] == 3 && (double)st["mobKills"] == 12 && (double)st["jumps"] == 40 && (double)st["playerKills"] == 0,
+                "statistics: play time 60 min (ticks), 2 km (all *_one_cm), deaths, mob kills, jumps; text values ignored", null);
+            Check((double)st["mined"] == 104 && (double)st["crafted"] == 32 && (string)st["topMined"] == "Stone" && (double)st["topMinedCount"] == 100, "statistics: blocks mined, crafted, the most mined block (readable id)", null);
+            Check((double)JavaPlayerFiles.ParseStats("{\"stats\":{\"minecraft:custom\":{\"minecraft:play_one_minute\":1200}}}")["playMinutes"] == 1, "statistics: the older play time name", null);
+            Check(JavaPlayerFiles.ParseStats("{}") == null && JavaPlayerFiles.ParseStats("junk") == null, "statistics without \"stats\" or corrupt: none", null);
+
+            // A world folder: players\advancements (new place) wins over advancements (old place); a corrupt file keeps the last good one.
+            var world = Path.Combine(tmp, "world");
+            var u1 = "0f8fad5b-d9cb-469f-a165-70867728950e";
+            var u2 = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+            Directory.CreateDirectory(Path.Combine(world, "players", "advancements"));
+            Directory.CreateDirectory(Path.Combine(world, "players", "stats"));
+            Directory.CreateDirectory(Path.Combine(world, "advancements"));
+            File.WriteAllText(Path.Combine(world, "players", "advancements", u1 + ".json"), advText);
+            File.WriteAllText(Path.Combine(world, "players", "stats", u1 + ".json"), statsText);
+            File.WriteAllText(Path.Combine(world, "advancements", u1 + ".json"), "{\"minecraft:story/root\":{\"done\":true}}");
+            File.WriteAllText(Path.Combine(world, "advancements", u2.ToUpperInvariant() + ".json"), "{\"minecraft:end/root\":{\"done\":true}}");
+            File.WriteAllText(Path.Combine(world, "advancements", "not-a-uuid.json"), "{}");
+            var files = JavaPlayerFiles.ReadWorld(world);
+            Check(files.Count == 2 && ((Dictionary<string, int>)((Dictionary<string, object>)files[u1]["adv"])["done"])["story"] == 2 && files[u1].ContainsKey("stats")
+                && ((Dictionary<string, int>)((Dictionary<string, object>)files[u2]["adv"])["done"])["end"] == 1 && !files[u2].ContainsKey("stats"),
+                "world files: new place first, the old place for others, upper-case uuid names, non-uuid names skipped", files.Count);
+            File.WriteAllText(Path.Combine(world, "players", "stats", u1 + ".json"), "{\"stats\":{\"minecraft:cus");   // half written
+            Check((double)((Dictionary<string, object>)JavaPlayerFiles.ReadWorld(world)[u1]["stats"])["deaths"] == 3, "a half-written file: the last good one", null);
+            Check(JavaPlayerFiles.ReadWorld(Path.Combine(tmp, "missing")).Count == 0 && JavaPlayerFiles.ReadWorld(null).Count == 0, "no world folder: nothing", null);
+
+            var javaSessions = new List<Session> {
+                new Session { World = "world", Id = u1, Name = "Steve", Start = now.AddHours(-3), End = now.AddHours(-2) },
+                new Session { World = "world", Id = "", Name = "Guest", Start = now.AddHours(-3), End = now.AddHours(-2) } };
+            var jr = PlayerStats.Build(javaSessions, null, "world", "world", 7, now);
+            var totals = new Dictionary<string, int> { { "story", 16 }, { "nether", 24 }, { "end", 9 }, { "adventure", 46 }, { "husbandry", 30 } };
+            JavaPlayerFiles.Attach(jr, files, totals);
+            var sj = (Dictionary<string, object>)Player(jr, "Steve")["java"];
+            var sa = (Dictionary<string, object>)sj["advancements"];
+            var cats = (List<object>)sa["categories"];
+            var story = (Dictionary<string, object>)cats[0];
+            Check((int)sa["done"] == 3 && (int)sa["total"] == 125 && (int)jr["advancementTotal"] == 125 && cats.Count == 5 && (string)story["id"] == "story" && (int)story["done"] == 2 && (int)story["total"] == 16,
+                "attached: 3 of 125 advancements, per category", null);
+            Check(((Dictionary<string, object>)sj["stats"])["deaths"] != null && Player(jr, "Guest")["java"] == null, "attached: statistics; a player without files: none", null);
+            Check(!new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(jr).Contains(u1), "attached: no uuid in the answer", null);
+            JavaPlayerFiles.Attach(jr, files, null);
+            sa = (Dictionary<string, object>)((Dictionary<string, object>)Player(jr, "Steve")["java"])["advancements"];
+            Check(sa["total"] == null && jr["advancementTotal"] == null && ((Dictionary<string, object>)((List<object>)sa["categories"])[0])["total"] == null, "no jar: done counts without totals", null);
+        }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
 
         Console.WriteLine("RESULT good=" + good + " bad=" + bad);
         return bad == 0 ? 0 : 1;
