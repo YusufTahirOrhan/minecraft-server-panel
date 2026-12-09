@@ -149,8 +149,9 @@ function Get-OfflinePlayerUuid([string]$name) {
   return (ConvertTo-JavaUuid (-join ($b | ForEach-Object { $_.ToString('x2') })))
 }
 
-# Answer to "data get entity <name> Pos|Rotation|Dimension": @{ Name; Numbers = [double[]] } for a list ("[1.5d, 64.0d, -3.2d]",
-# "[90.0f, 0.0f]") or @{ Name; Text } for a string ("minecraft:overworld"); $null for any other line.
+# Answer to "data get entity <name> Pos|Rotation|Dimension|XpLevel": @{ Name; Numbers = [double[]] } for a list ("[1.5d, 64.0d,
+# -3.2d]", "[90.0f, 0.0f]") or a single number ("30", "1.5f": one entry), or @{ Name; Text } for a string ("minecraft:overworld");
+# $null for any other line. The answer texts are kept here, in one place.
 function Get-JavaEntityData([string]$line) {
   $m = Get-JavaLogMessage $line
   if ($null -eq $m) { return $null }
@@ -166,6 +167,9 @@ function Get-JavaEntityData([string]$line) {
     return @{ Name = $name; Numbers = $values.ToArray() }
   }
   if ($m -cmatch ('^(?:System chat: )?(' + $n + ') has the following entity data: "([a-z0-9_.:/-]{1,64})"$')) { return @{ Name = $Matches[1]; Text = $Matches[2] } }
+  if ($m -cmatch ('^(?:System chat: )?(' + $n + ') has the following entity data: (-?[0-9]{1,10}(\.[0-9]+)?)[bsldfBSLDF]?$')) {
+    return @{ Name = $Matches[1]; Numbers = [double[]]@([double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture)) }
+  }
   return $null
 }
 
@@ -175,20 +179,25 @@ function Test-JavaNoEntity([string]$line) {
   return ($null -ne $m -and $m -cmatch '^(?:System chat: )?No entity was found')
 }
 
-# Commands that read a player's position (the answers are caught by the host, not logged); $null for an invalid name.
+# Commands that read a player's position and XP level (the answers are caught by the host, not logged), in the order of
+# $JavaPositionFields; $null for an invalid name.
+$JavaPositionFields = @('Pos', 'Dim', 'Rot', 'Xp')
 function Get-JavaPositionCommands([string]$name) {
   if (-not (Test-JavaPlayerName $name)) { return $null }
-  return @(('data get entity ' + $name + ' Pos'), ('data get entity ' + $name + ' Dimension'), ('data get entity ' + $name + ' Rotation'))
+  return @(('data get entity ' + $name + ' Pos'), ('data get entity ' + $name + ' Dimension'), ('data get entity ' + $name + ' Rotation'), ('data get entity ' + $name + ' XpLevel'))
 }
 
-# Position record like Bedrock's (positions.json): Dimension 0 overworld, 1 nether, 2 end; Yaw from the rotation.
-function New-JavaPositionRecord([string]$name, $pos, [string]$dimension, $rotation) {
+# Position record like Bedrock's (positions.json): Dimension 0 overworld, 1 nether, 2 end; Yaw from the rotation; XpLevel (Java
+# only; $null if not answered).
+function New-JavaPositionRecord([string]$name, $pos, [string]$dimension, $rotation, $xp = $null) {
   if ($null -eq $pos -or @($pos).Count -lt 3) { return $null }
   $d = 0
   if ($dimension -and $JavaDimensions.ContainsKey($dimension)) { $d = $JavaDimensions[$dimension] }
   $yaw = 0
   if ($null -ne $rotation -and @($rotation).Count -ge 1) { $yaw = [math]::Round([double]$rotation[0]) }
-  return [ordered]@{ Name = $name; Dimension = $d; X = [math]::Round([double]$pos[0], 1); Y = [math]::Round([double]$pos[1], 1); Z = [math]::Round([double]$pos[2], 1); Yaw = $yaw }
+  $level = $null
+  if ($null -ne $xp -and @($xp).Count -ge 1 -and [double]@($xp)[0] -ge 0) { $level = [int][math]::Floor([double]@($xp)[0]) }
+  return [ordered]@{ Name = $name; Dimension = $d; X = [math]::Round([double]$pos[0], 1); Y = [math]::Round([double]$pos[1], 1); Z = [math]::Round([double]$pos[2], 1); Yaw = $yaw; XpLevel = $level }
 }
 
 # Removes legacy colour codes ("§e") from a text; Java colours are set with the JSON "color" field instead.

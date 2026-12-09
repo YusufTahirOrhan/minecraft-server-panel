@@ -60,6 +60,12 @@ $d = Get-JavaEntityData '[12:04:00 INFO]: Alex has the following entity data: [1
 Check ($d.Numbers[0] -eq 0.0001 -and $d.Numbers[1] -eq 2) 'Pos answer with exponent and integer'
 Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: <Bob> Alex has the following entity data: [1d, 2d, 3d]')) 'chat cannot fake a position answer'
 Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: Alex has the following entity data: [a, b]')) 'non-number list refused'
+$d = Get-JavaEntityData '[12:04:00 INFO]: System chat: Alex has the following entity data: 37'
+Check ($d.Name -ceq 'Alex' -and $d.Numbers.Count -eq 1 -and $d.Numbers[0] -eq 37 -and $null -eq $d.Text) 'XpLevel answer (a single number)'
+$d = Get-JavaEntityData '[12:04:00 INFO]: Alex has the following entity data: 2.5f'
+Check ($d.Numbers.Count -eq 1 -and $d.Numbers[0] -eq 2.5) 'single number with a type suffix'
+Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: <Bob> Alex has the following entity data: 99')) 'chat cannot fake a level answer'
+Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: Alex has the following entity data: 12345678901234')) 'overlong number refused'
 Check (Test-JavaNoEntity '[12:04:00 INFO]: No entity was found') 'no entity line'
 Check (-not (Test-JavaNoEntity '[12:04:00 INFO]: <Alex> No entity was found')) 'no entity line: chat refused'
 $d = Get-JavaEntityData '[12:04:00 INFO]: System chat: Alex has the following entity data: [12.5d, 64.0d, -301.25d]'
@@ -70,9 +76,11 @@ Check (Test-JavaNoEntity '[13:41:59 INFO]: System chat: No entity was found') 'n
 Check ($null -eq (Get-JavaEntityData '[12:04:00 INFO]: <Bob> System chat: Alex has the following entity data: [1d, 2d, 3d]')) 'chat cannot fake a 26.x position answer'
 $r = New-JavaPositionRecord 'Alex' @(12.54, 64, -3.21) 'minecraft:the_end' @(-90.6, 0)
 Check ($r.Name -ceq 'Alex' -and $r.Dimension -eq 2 -and $r.X -eq 12.5 -and $r.Y -eq 64 -and $r.Z -eq -3.2 -and $r.Yaw -eq -91) 'position record (end = 2, rounded)'
+$r = New-JavaPositionRecord 'Alex' @(1, 2, 3) 'minecraft:overworld' @(0, 0) @(30)
+Check ($r.XpLevel -eq 30 -and $null -eq (New-JavaPositionRecord 'Alex' @(1, 2, 3) 'minecraft:overworld' @(0, 0)).XpLevel -and $null -eq (New-JavaPositionRecord 'Alex' @(1, 2, 3) 'minecraft:overworld' $null @(-1)).XpLevel) 'position record: XpLevel (none or negative -> null)'
 Check ((New-JavaPositionRecord 'Alex' @(1, 2, 3) 'mod:other' $null).Dimension -eq 0 -and $null -eq (New-JavaPositionRecord 'Alex' @(1, 2) $null $null)) 'position record: unknown dimension -> 0, short Pos -> none'
 $c = Get-JavaPositionCommands 'Alex'
-Check (($c -join '|') -ceq 'data get entity Alex Pos|data get entity Alex Dimension|data get entity Alex Rotation') 'position commands'
+Check (($c -join '|') -ceq 'data get entity Alex Pos|data get entity Alex Dimension|data get entity Alex Rotation|data get entity Alex XpLevel') 'position commands'
 Check ($null -eq (Get-JavaPositionCommands 'Al ex') -and $null -eq (Get-JavaPositionCommands '@a') -and $null -eq (Get-JavaPositionCommands 'a"b')) 'position commands: invalid names refused'
 
 # ---- command builders ----

@@ -293,6 +293,199 @@ namespace MinecraftServerPanel.Stats
             return result;
         }
 
+        // ------------------------------------------------------------ How far they got (progress-<world key>.json)
+        // The server manager samples the positions of the players online (every PositionSampleMs) and keeps, per world and
+        // player, only aggregates: per dimension the first visit, the farthest horizontal distance from 0,0, the lowest and
+        // highest Y and the sampled time, the Java XP level, and the time spent per 16 x 16 block cell (the heatmap). Never a
+        // position trail. All of it is approximate: it depends on the sampling interval.
+        //   { "W": "<world>", "Players": { "<id or name:Name>": { "N": "Steve", "At": "<time>", "Xp": 30, "XpAt": "<time>",
+        //     "Dim": { "0": { "First": "<time>", "Far": 1234.5, "MinY": -50.0, "MaxY": 140.0, "Sec": 3600.0 } },
+        //     "Heat": { "0": { "<cx>,<cz>": <seconds> } } } } }
+        public const int HeatCell = 16;      // blocks per heatmap cell side (the same as server-host.ps1 $StatsHeatCell)
+        public const int HeatMaxCells = 40000;   // cells sent at most (the ones with the most time)
+
+        // The progress file of a world (the same key as the map's minimap\<key>: SHA-1 of the name, 12 hex digits).
+        public static string WorldKey(string world)
+        {
+            using (var sha = SHA1.Create())
+            {
+                var h = sha.ComputeHash(new UTF8Encoding(false).GetBytes(world ?? ""));
+                var b = new StringBuilder();
+                for (int i = 0; i < 6; i++) b.Append(h[i].ToString("x2", CultureInfo.InvariantCulture));
+                return b.ToString();
+            }
+        }
+
+        public static string ProgressFileName(string world) { return "progress-" + WorldKey(world) + ".json"; }
+
+        static Dictionary<string, object> Obj(Dictionary<string, object> d, string key)
+        {
+            object o;
+            return d != null && d.TryGetValue(key, out o) ? o as Dictionary<string, object> : null;
+        }
+
+        static double? Number(Dictionary<string, object> d, string key)
+        {
+            object o;
+            if (d == null || !d.TryGetValue(key, out o) || o == null || o is string || o is bool) return null;
+            try
+            {
+                var v = Convert.ToDouble(o, CultureInfo.InvariantCulture);
+                return double.IsNaN(v) || double.IsInfinity(v) ? (double?)null : v;
+            }
+            catch { return null; }
+        }
+
+        // The players of a progress file (key -> record); empty for a missing or corrupt file.
+        public static Dictionary<string, Dictionary<string, object>> ParseProgress(string text)
+        {
+            var result = new Dictionary<string, Dictionary<string, object>>();
+            if (string.IsNullOrEmpty(text)) return result;
+            Dictionary<string, object> root;
+            try
+            {
+                var json = new JavaScriptSerializer();
+                json.MaxJsonLength = int.MaxValue;
+                root = json.DeserializeObject(text) as Dictionary<string, object>;
+            }
+            catch { return result; }
+            var players = Obj(root, "Players");
+            if (players == null) return result;
+            foreach (var kv in players)
+            {
+                var p = kv.Value as Dictionary<string, object>;
+                if (p != null && !string.IsNullOrEmpty(kv.Key)) result[kv.Key] = p;
+            }
+            return result;
+        }
+
+        static int? DimOf(string key)
+        {
+            int d;
+            return int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out d) && d >= 0 && d <= 2 ? d : (int?)null;
+        }
+
+        // The "progress" of one player for the panel (null if the player was never sampled).
+        public static Dictionary<string, object> ProgressView(Dictionary<string, object> p)
+        {
+            if (p == null) return null;
+            var dims = new List<object>();
+            var dimData = Obj(p, "Dim");
+            if (dimData != null)
+                foreach (var kv in dimData.OrderBy(k => k.Key, StringComparer.Ordinal))
+                {
+                    var dim = DimOf(kv.Key);
+                    var d = kv.Value as Dictionary<string, object>;
+                    if (!dim.HasValue || d == null) continue;
+                    var o = new Dictionary<string, object>();
+                    o["dim"] = dim.Value;
+                    var first = ParseTime(Text(d, "First"));
+                    o["first"] = first.HasValue ? first.Value.ToString(TimeFormat, CultureInfo.InvariantCulture) : null;
+                    var far = Number(d, "Far");
+                    o["far"] = far.HasValue ? (object)Math.Round(far.Value) : null;
+                    var minY = Number(d, "MinY");
+                    var maxY = Number(d, "MaxY");
+                    o["minY"] = minY.HasValue ? (object)Math.Floor(minY.Value) : null;
+                    o["maxY"] = maxY.HasValue ? (object)Math.Floor(maxY.Value) : null;
+                    var sec = Number(d, "Sec");
+                    o["minutes"] = sec.HasValue ? Round(Math.Max(0, sec.Value) / 60) : 0.0;
+                    dims.Add(o);
+                }
+            if (dims.Count == 0) return null;
+            var r = new Dictionary<string, object>();
+            r["dims"] = dims;
+            var xp = Number(p, "Xp");
+            r["xpLevel"] = xp.HasValue && xp.Value >= 0 ? (object)(int)Math.Min(int.MaxValue, Math.Floor(xp.Value)) : null;
+            var xpAt = ParseTime(Text(p, "XpAt"));
+            r["xpAt"] = xpAt.HasValue ? xpAt.Value.ToString(TimeFormat, CultureInfo.InvariantCulture) : null;
+            var at = ParseTime(Text(p, "At"));
+            r["sampledAt"] = at.HasValue ? at.Value.ToString(TimeFormat, CultureInfo.InvariantCulture) : null;
+            return r;
+        }
+
+        // Adds "progress" to each player of a Build() result from the progress file of its world (matched by opaque key).
+        public static void AttachProgress(Dictionary<string, object> result, string progressText)
+        {
+            var progress = ParseProgress(progressText);
+            var byKey = new Dictionary<string, Dictionary<string, object>>();
+            foreach (var kv in progress) byKey[OpaqueKey(kv.Key)] = kv.Value;
+            var players = result != null ? result["players"] as List<object> : null;
+            if (players == null) return;
+            foreach (var o in players)
+            {
+                var r = o as Dictionary<string, object>;
+                if (r == null) continue;
+                Dictionary<string, object> p;
+                r["progress"] = byKey.TryGetValue((string)r["key"], out p) ? ProgressView(p) : null;
+            }
+        }
+
+        // GET /api/stats/heat: time per 16 x 16 block cell in one dimension, for one player (opaque key) or everyone ("").
+        // cells: [cx, cz, seconds] (cell cx covers x = cx*16 .. cx*16+15); the ones with the most time first when cut.
+        public static Dictionary<string, object> Heat(string progressText, string world, string player, int dim)
+        {
+            var progress = ParseProgress(progressText);
+            var sum = new Dictionary<long, double>();
+            var players = new List<object>();
+            var dimsSeen = new SortedSet<int>();
+            foreach (var kv in progress.OrderBy(k => Text(k.Value, "N") ?? k.Key, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var key = OpaqueKey(kv.Key);
+                var heat = Obj(kv.Value, "Heat");
+                if (heat == null) continue;
+                bool any = false;
+                foreach (var h in heat)
+                {
+                    var d = DimOf(h.Key);
+                    var cells = h.Value as Dictionary<string, object>;
+                    if (!d.HasValue || cells == null || cells.Count == 0) continue;
+                    any = true;
+                    if (string.IsNullOrEmpty(player) || player == key) dimsSeen.Add(d.Value);
+                    if (d.Value != dim || !(string.IsNullOrEmpty(player) || player == key)) continue;
+                    foreach (var c in cells)
+                    {
+                        int comma = c.Key.IndexOf(',');
+                        int cx, cz;
+                        if (comma <= 0 || !int.TryParse(c.Key.Substring(0, comma), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out cx)
+                            || !int.TryParse(c.Key.Substring(comma + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out cz)) continue;
+                        double s;
+                        try { s = Convert.ToDouble(c.Value, CultureInfo.InvariantCulture); } catch { continue; }
+                        if (double.IsNaN(s) || s <= 0 || double.IsInfinity(s)) continue;
+                        long k = ((long)cx << 32) ^ (uint)cz;
+                        double v;
+                        sum.TryGetValue(k, out v);
+                        sum[k] = v + s;
+                    }
+                }
+                if (!any) continue;
+                var pl = new Dictionary<string, object>();
+                pl["key"] = key;
+                pl["name"] = Text(kv.Value, "N") ?? "";
+                players.Add(pl);
+            }
+            var list = new List<object>();
+            double max = 0, total = 0;
+            foreach (var kv in sum.OrderByDescending(x => x.Value).Take(HeatMaxCells))
+            {
+                int cx = (int)(kv.Key >> 32), cz = (int)(uint)(kv.Key & 0xffffffffL);
+                list.Add(new object[] { cx, cz, Round(kv.Value) });
+                if (kv.Value > max) max = kv.Value;
+            }
+            foreach (var v in sum.Values) total += v;
+            var r = new Dictionary<string, object>();
+            r["world"] = world ?? "";
+            r["dim"] = dim;
+            r["player"] = player ?? "";
+            r["cell"] = HeatCell;
+            r["dims"] = dimsSeen.ToArray();
+            r["players"] = players;
+            r["cells"] = list;
+            r["cellCount"] = sum.Count;
+            r["maxSeconds"] = Round(max);
+            r["totalSeconds"] = Round(total);
+            return r;
+        }
+
         // Reads a file the server manager may be appending to; null if missing or unreadable.
         public static string ReadShared(string path)
         {

@@ -33,6 +33,12 @@ each player joins and leaves (world, name, Xbox user ID or Java UUID, start and 
 for the Java server). The records stay on your computer: they are not uploaded, not put into backups, and phones
 signed in to the panel see only totals per player, without IDs. **Reset statistics** in the panel deletes them.
 
+While statistics are on and players are online, the server manager also samples their positions (every second by
+default; adjustable under **Management**) and keeps only aggregates per world and player in the same folder: the
+dimensions visited, the farthest distance from 0, 0, the lowest and highest Y, the seconds spent per 16 × 16 block
+square (the heatmap) and, on the Java server, the XP level. No trail of positions is stored. The latest positions are
+also kept briefly in positions.json for the live map (deleted when the server stops).
+
 ## Other network use
 
 - **Update notice** (can be turned off): at most once a day the panel asks GitHub for the latest release of this
@@ -66,7 +72,11 @@ yedekler siz silene kadar hesabınızda kalır.
 oyuncunun giriş ve çıkışını (dünya, ad, Xbox kullanıcı kimliği ya da Java UUID, başlangıç ve bitiş zamanı) pp\stats
 klasörüne (Java sunucusunda pp\java\stats) kaydeder. Kayıtlar bilgisayarınızda kalır: hiçbir yere yüklenmez, yedeklere
 girmez; panele giriş yapmış telefonlar yalnızca oyuncu başına toplamları kimlikler olmadan görür. Paneldeki
-**İstatistikleri sıfırla** bunları siler.
+**İstatistikleri sıfırla** bunları siler. İstatistikler açıkken ve oyuncular bağlıyken yönetim süreci konumlarını da
+örnekler (varsayılan olarak saniyede bir; **Yönetim** altından değiştirilebilir) ve aynı klasörde dünya ve oyuncu başına
+yalnızca toplu değerleri tutar: gidilen boyutlar, merkeze (0, 0) en uzak mesafe, en düşük ve en yüksek Y, 16 × 16
+blokluk karelerde geçirilen saniyeler (ısı haritası) ve Java sunucusunda deneyim seviyesi. Konumların izi saklanmaz.
+Son konumlar canlı harita için kısa süre positions.json dosyasında da tutulur (sunucu kapanınca silinir).
 
 **Diğer ağ kullanımı:** Güncelleme bildirimi (kapatılabilir) günde en fazla bir kez GitHub'a yalnızca panel sürümünü
 göndererek son sürümü sorar. Sunucu, Java, Paper ve Geyser kurulum ve güncellemeleri Microsoft, Adoptium, PaperMC ve

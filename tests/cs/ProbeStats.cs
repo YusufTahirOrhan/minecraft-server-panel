@@ -119,6 +119,61 @@ static class ProbeStats
         var crowd = PlayerStats.Build(many, null, "Alpha", "Alpha", 7, now);
         Check((int)Player(crowd, "P0")["color"] == 1 && (int)Player(crowd, "P7")["color"] == 8 && (int)Player(crowd, "P8")["color"] == 0 && (int)Player(crowd, "P9")["color"] == 0, "eight colours, then 'others'", null);
 
+        // How far they got and the heatmap (progress-<world key>.json, written by the server manager).
+        Check(PlayerStats.WorldKey("Alpha") == "58061aa54439", "world key: first 12 hex digits of SHA-1 (the same as Get-MinimapWorldKey)", PlayerStats.WorldKey("Alpha"));
+        Check(PlayerStats.ProgressFileName("Alpha") == "progress-" + PlayerStats.WorldKey("Alpha") + ".json" && PlayerStats.WorldKey("Alpha") != PlayerStats.WorldKey("Beta"), "progress file name per world", PlayerStats.ProgressFileName("Alpha"));
+        var progress = "{\"W\":\"Alpha\",\"Players\":{"
+            + "\"x1\":{\"N\":\"Steve\",\"At\":\"2027-03-10T11:59:00\",\"Dim\":{\"0\":{\"First\":\"2027-03-01T10:00:00\",\"Far\":1234.56,\"MinY\":-52.3,\"MaxY\":141.9,\"Sec\":3600},\"1\":{\"First\":\"2027-03-05T10:00:00\",\"Far\":80.2,\"MinY\":31,\"MaxY\":90,\"Sec\":120},\"7\":{\"Far\":1}},"
+            + "\"Heat\":{\"0\":{\"0,0\":100,\"-1,2\":50.5,\"bad\":3,\"3,x\":4,\"4,4\":-1},\"1\":{\"5,5\":10}}},"
+            + "\"name:Çağrı\":{\"N\":\"Çağrı\",\"Xp\":30,\"XpAt\":\"2027-03-10T11:00:00\",\"Dim\":{\"0\":{\"Far\":\"far\",\"MinY\":10,\"MaxY\":20,\"Sec\":60}},\"Heat\":{\"0\":{\"0,0\":25}}},"
+            + "\"x2\":{\"N\":\"Alex\",\"Dim\":{}},"
+            + "\"\":{\"N\":\"Nobody\"},"
+            + "\"x3\":\"not an object\"}}";
+        var parsed = PlayerStats.ParseProgress(progress);
+        Check(parsed.Count == 3 && parsed.ContainsKey("x1") && parsed.ContainsKey("name:Çağrı") && parsed.ContainsKey("x2"), "progress parsed: records only (no empty key, no non-objects)", parsed.Count);
+        Check(PlayerStats.ParseProgress("junk {").Count == 0 && PlayerStats.ParseProgress(null).Count == 0 && PlayerStats.ParseProgress("[1,2]").Count == 0, "corrupt or missing progress: none", null);
+        var view = PlayerStats.ProgressView(parsed["x1"]);
+        var dims = (List<object>)view["dims"];
+        var d0 = (Dictionary<string, object>)dims[0];
+        Check(dims.Count == 2 && (int)d0["dim"] == 0 && (double)d0["far"] == 1235 && (double)d0["minY"] == -53 && (double)d0["maxY"] == 141 && (double)d0["minutes"] == 60 && (string)d0["first"] == "2027-03-01T10:00:00",
+            "progress view: Overworld far 1235 (rounded), Y -53 .. 141 (blocks), 60 minutes; unknown dimension skipped", null);
+        Check(view["xpLevel"] == null && (string)view["sampledAt"] == "2027-03-10T11:59:00", "progress view: no XP level on Bedrock; last sample time", null);
+        var cv = PlayerStats.ProgressView(parsed["name:Çağrı"]);
+        Check((int)cv["xpLevel"] == 30 && ((Dictionary<string, object>)((List<object>)cv["dims"])[0])["far"] == null, "progress view: XP level (Java); a non-number distance -> none", null);
+        Check(PlayerStats.ProgressView(parsed["x2"]) == null && PlayerStats.ProgressView(null) == null, "progress view: never sampled -> none", null);
+        var withProgress = PlayerStats.Build(sessions, null, "Alpha", "Alpha", 7, now);
+        PlayerStats.AttachProgress(withProgress, progress);
+        var sp = Player(withProgress, "Steve")["progress"] as Dictionary<string, object>;
+        var cp = Player(withProgress, "Çağrı")["progress"] as Dictionary<string, object>;
+        Check(sp != null && ((List<object>)sp["dims"]).Count == 2 && cp != null && (int)cp["xpLevel"] == 30 && (Player(withProgress, "Alex") == null || Player(withProgress, "Alex")["progress"] == null), "progress attached by player key (id, or name:Name without one)", null);
+        PlayerStats.AttachProgress(withProgress, null);
+        Check(Player(withProgress, "Steve")["progress"] == null, "no progress file: progress null", null);
+
+        var heat = PlayerStats.Heat(progress, "Alpha", "", 0);
+        var cells = (List<object>)heat["cells"];
+        var first = (object[])cells[0];
+        Check(cells.Count == 2 && (int)first[0] == 0 && (int)first[1] == 0 && (double)first[2] == 125 && (double)heat["maxSeconds"] == 125 && (double)heat["totalSeconds"] == 175.5 && (int)heat["cell"] == 16,
+            "heat, everyone: cells summed (0,0 = 100 + 25), invalid cells and negative times skipped, most time first", cells.Count);
+        var second = (object[])cells[1];
+        Check((int)second[0] == -1 && (int)second[1] == 2, "heat: negative cell coordinates kept", null);
+        var hp = (List<object>)heat["players"];
+        Check(hp.Count == 2 && (string)((Dictionary<string, object>)hp[0])["name"] == "Çağrı" && (string)((Dictionary<string, object>)hp[1])["key"] == PlayerStats.OpaqueKey("x1"), "heat: players with heat data, by name, opaque keys only", hp.Count);
+        var dimsSeen = (int[])heat["dims"];
+        Check(dimsSeen.Length == 2 && dimsSeen[0] == 0 && dimsSeen[1] == 1, "heat: dimensions with data", null);
+        var steveHeat = PlayerStats.Heat(progress, "Alpha", PlayerStats.OpaqueKey("x1"), 0);
+        Check((double)((object[])((List<object>)steveHeat["cells"])[0])[2] == 100 && (double)steveHeat["totalSeconds"] == 150.5, "heat, one player: only that player's time", steveHeat["totalSeconds"]);
+        var nether = PlayerStats.Heat(progress, "Alpha", "", 1);
+        Check(((List<object>)nether["cells"]).Count == 1 && (int)nether["dim"] == 1, "heat: the Nether", null);
+        var none = PlayerStats.Heat(null, "Alpha", "", 0);
+        Check(((List<object>)none["cells"]).Count == 0 && (int)none["cellCount"] == 0 && ((List<object>)none["players"]).Count == 0, "heat without a file: empty", null);
+        Check(!new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(heat).Contains("x1"), "heat: no player ids in the answer", null);
+        var big = new System.Text.StringBuilder("{\"Players\":{\"x1\":{\"N\":\"Steve\",\"Heat\":{\"0\":{");
+        for (int i = 0; i < PlayerStats.HeatMaxCells + 10; i++) big.Append(i == 0 ? "" : ",").Append("\"" + i + ",0\":" + (i + 1));
+        big.Append("}}}}}");
+        var cut = PlayerStats.Heat(big.ToString(), "Alpha", "", 0);
+        Check(((List<object>)cut["cells"]).Count == PlayerStats.HeatMaxCells && (int)cut["cellCount"] == PlayerStats.HeatMaxCells + 10 && (double)((object[])((List<object>)cut["cells"])[0])[2] == PlayerStats.HeatMaxCells + 10,
+            "heat: at most HeatMaxCells cells, the busiest ones", null);
+
         Console.WriteLine("RESULT good=" + good + " bad=" + bad);
         return bad == 0 ? 0 : 1;
     }

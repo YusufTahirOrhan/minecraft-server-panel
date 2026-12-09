@@ -140,10 +140,140 @@ Check (@(Messages | Where-Object { $_ -match 'could not write the player statist
 Remove-Item -LiteralPath $blocked -Force
 $StatsDir = Join-Path $AppDir 'stats'
 
+# ================= position sampling interval (common.ps1) =================
+Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue
+Check ((Get-ManagementSettings).PositionSampleMs -eq 1000) 'settings: positions sampled every second by default'
+foreach ($ok in 100, 250, 60000) {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"PositionSampleMs":' + $ok + '}')
+  Check ((Get-ManagementSettings).PositionSampleMs -eq $ok) ('settings: interval ' + $ok + ' read')
+}
+foreach ($bad in '"250"', '300', '0', '-100', '100.5', '1e9', 'null', 'true') {
+  [IO.File]::WriteAllText($ManagementSettingsFile, '{"PositionSampleMs":' + $bad + '}')
+  Check ((Get-ManagementSettings).PositionSampleMs -eq 1000) ('settings: invalid interval ' + $bad + ' -> 1000')
+}
+Remove-Item -LiteralPath $ManagementSettingsFile -Force
+
+# ================= how far they got (progress aggregates) =================
+function Reset-Progress { Reset-Stats; $script:statsProgress = @{}; $script:statsSampleAt = @{}; $script:statsProgressSaved = [datetime]::MinValue }
+function P([string]$name, [int]$dim, [double]$x, [double]$y, [double]$z, $xp = $null) { [ordered]@{ Name = $name; Dimension = $dim; X = $x; Y = $y; Z = $z; Yaw = 0; XpLevel = $xp } }
+function Read-Progress { $p = Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey 'Alpha') + '.json'); if (Test-Path -LiteralPath $p) { ConvertFrom-Json ([IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)) } else { $null } }
+Reset-Progress
+$script:settings = @{ PlayerStatsEnabled = $true; PositionSampleMs = 1000; Language = 'en' }
+$status.World = 'Alpha'
+$t0 = D '2026-12-01 10:00:00'
+Open-StatsSession 'Steve' 'x1' $t0
+Open-StatsSession 'Alex' '' $t0
+Update-StatsProgress @((P 'Steve' 0 20.4 64 -3), (P 'Alex' 1 0 30 0 12), (P 'Ghost' 0 1 1 1)) $t0
+Update-StatsProgress @((P 'Steve' 0 40 10 -40)) $t0.AddSeconds(1)
+Update-StatsProgress @((P 'Steve' 0 40 10 -40)) $t0.AddSeconds(11)
+$e = $script:statsProgress['Alpha']
+$s = $e.Root['Players']['x1']
+$d = $s['Dim']['0']
+Check ($s['N'] -ceq 'Steve' -and $d['First'] -ceq '2026-12-01T10:00:00' -and $d['Far'] -eq 56.6 -and $d['MinY'] -eq 10 -and $d['MaxY'] -eq 64) 'progress: first visit, farthest from 0,0 (56.6), lowest and highest Y'
+Check ($d['Sec'] -eq 4 -and $s['Heat']['0']['1,-1'] -eq 1 -and $s['Heat']['0']['2,-3'] -eq 3) 'progress: weights 1 s (first), 1 s, then capped at two intervals after a 10 s gap; heat cells by floor(x/16), floor(z/16)'
+$a = $e.Root['Players']['name:Alex']
+Check ($a -and $a['Dim']['1']['MinY'] -eq 30 -and $a['Xp'] -eq 12 -and -not $a['Dim'].ContainsKey('0') -and -not $e.Root['Players'].ContainsKey('name:Ghost')) 'progress: a player without an id by name, Nether only, XP level; a player without a session is ignored'
+Check ($null -eq (Read-Progress)) 'progress: not written on every sample'
+Save-StatsProgress $t0.AddSeconds(11)
+$p = Read-Progress
+Check ($p -and $p.W -ceq 'Alpha' -and $p.Players.x1.Dim.'0'.Far -eq 56.6 -and $p.Players.'name:Alex'.Xp -eq 12) 'progress: written to stats\progress-<world key>.json'
+$raw = [IO.File]::ReadAllText((Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey 'Alpha') + '.json')))
+Check (-not $raw.Contains('"X"') -and -not $raw.Contains('20.4') -and -not $raw.Contains('"Z"')) 'progress: no raw positions stored (aggregates only)'
+Update-StatsProgress @((P 'Steve' 0 500 -50 0)) $t0.AddSeconds(12)
+Save-StatsProgress $t0.AddSeconds(40)
+Check ((Read-Progress).Players.x1.Dim.'0'.Far -eq 56.6 -and $e.Dirty) 'progress: at most one write a minute'
+Save-StatsProgress $t0.AddSeconds(72)
+Check ((Read-Progress).Players.x1.Dim.'0'.Far -eq 500 -and (Read-Progress).Players.x1.Dim.'0'.MinY -eq -50) 'progress: written a minute later'
+Close-StatsSession 'Alex' 'leave' $t0.AddSeconds(73)
+Check (-not $script:statsSampleAt.ContainsKey('Alex')) 'progress: leaving forgets the time of the previous sample'
+# the panel's reset deletes the file: what the host still holds is dropped, not written back
+Remove-Item -LiteralPath (Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey 'Alpha') + '.json')) -Force
+Update-StatsProgress @((P 'Steve' 0 1 70 1)) $t0.AddSeconds(80)
+Save-StatsProgress $t0.AddSeconds(200) $true
+Check ($null -eq (Read-Progress) -and -not $script:statsProgress.ContainsKey('Alpha')) 'progress: a file deleted by the reset is not written back'
+Update-StatsProgress @((P 'Steve' 0 3 71 4)) $t0.AddSeconds(81)
+Save-StatsProgress $t0.AddSeconds(300) $true
+$p = Read-Progress
+Check ($p -and $p.Players.x1.Dim.'0'.Far -eq 5 -and $null -eq $p.Players.'name:Alex') 'progress: after a reset it starts over'
+[IO.File]::WriteAllText((Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey 'Alpha') + '.json')), 'not json {')
+$script:statsProgress = @{}
+Update-StatsProgress @((P 'Steve' 2 8 50 6)) $t0.AddSeconds(400)
+Save-StatsProgress $t0.AddSeconds(500) $true
+Check ((Read-Progress).Players.x1.Dim.'2'.MaxY -eq 50) 'progress: a corrupt file starts over'
+$script:settings.PlayerStatsEnabled = $false
+$before = [IO.File]::ReadAllText((Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey 'Alpha') + '.json')))
+Update-StatsProgress @((P 'Steve' 0 900 1 900)) $t0.AddSeconds(501)
+Save-StatsProgress $t0.AddSeconds(600) $true
+Check ([IO.File]::ReadAllText((Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey 'Alpha') + '.json'))) -ceq $before) 'progress: nothing gathered with the statistics off'
+$script:settings.PlayerStatsEnabled = $true
+
+# ================= sampling timer and the main loop pause =================
+$script:requests = 0
+function Request-Positions { $script:requests++ }
+$script:positionQueue = New-Object System.Collections.Queue
+$playerDetails = [ordered]@{ Steve = @{ Name = 'Steve' } }
+$status.Status = 'running'
+$now = D '2026-12-01 12:00:00'
+$script:positionNextAt = [datetime]::MinValue
+$script:positionWatchUntil = [datetime]::MinValue
+Check (Test-PositionSamplingActive $now) 'sampling: on while players are online and the statistics are on'
+$script:settings.PlayerStatsEnabled = $false
+Check (-not (Test-PositionSamplingActive $now)) 'sampling: off with the statistics off and no panel watching'
+$script:positionWatchUntil = $now.AddSeconds(15)
+Check (Test-PositionSamplingActive $now) 'sampling: on for a while after a panel asked (__POSITION__)'
+$script:settings.PlayerStatsEnabled = $true
+$playerDetails = [ordered]@{}
+Check (-not (Test-PositionSamplingActive $now)) 'sampling: off with nobody online'
+$playerDetails = [ordered]@{ Steve = @{ Name = 'Steve' } }
+$script:settings.PositionSampleMs = 250
+Invoke-PositionSampling $now
+Invoke-PositionSampling $now.AddMilliseconds(100)
+Check ($script:requests -eq 1 -and $script:positionNextAt -eq $now.AddMilliseconds(250)) 'sampling: one sample, the next one an interval later'
+Invoke-PositionSampling $now.AddMilliseconds(250)
+Check ($script:requests -eq 2) 'sampling: due after the interval'
+$script:positionQueue.Enqueue(@{ Name = 'Steve'; Time = $now.AddMilliseconds(250) })
+Invoke-PositionSampling $now.AddMilliseconds(600)
+Check ($script:requests -eq 2) 'sampling: waits for the answers of the previous sample'
+Invoke-PositionSampling $now.AddSeconds(10)
+Check ($script:requests -eq 3) 'sampling: answers missing for over 5 s do not block it'
+$script:positionQueue.Clear()
+Invoke-PositionSampling $now.AddSeconds(-30)
+Check ($script:requests -eq 4) 'sampling: a clock moved backwards does not stop it'
+$script:positionNextAt = $now.AddMilliseconds(80)
+Check ((Get-LoopSleepMs $now) -eq 80 -and (Get-LoopSleepMs $now.AddSeconds(1)) -eq 10) 'loop pause: until the next sample under a second (at least 10 ms)'
+$script:positionQueue.Enqueue(@{ Name = 'Steve'; Time = $now })
+Check ((Get-LoopSleepMs $now.AddSeconds(1)) -eq 200) 'loop pause: 200 ms while answers are awaited (an output line ends it)'
+$script:positionQueue.Clear()
+$script:settings.PositionSampleMs = 1000
+Check ((Get-LoopSleepMs $now) -eq 200) 'loop pause: 200 ms with samples a second or more apart'
+$playerDetails = [ordered]@{}
+$script:settings.PositionSampleMs = 100
+Check ((Get-LoopSleepMs $now) -eq 200) 'loop pause: 200 ms while not sampling'
+$script:settings.PositionSampleMs = 9999
+Check ((Get-PositionSampleMs) -eq 1000) 'sampling: an interval not among the choices -> 1000 ms'
+
+# ================= Bedrock answers kept out of the log =================
+$script:javaMode = $false
+$script:positionQueue.Clear()
+$script:positionBuffer = $null
+$script:positionResults = New-Object 'System.Collections.Generic.List[object]'
+$script:positionBlankUntil = (Get-Date).AddSeconds(5)
+Check ((Receive-PositionLine '') -and -not (Receive-PositionLine 'Some other line')) 'the empty line after an answer is not logged; other lines are'
+$script:positionBlankUntil = (Get-Date).AddSeconds(-1)
+Check (-not (Receive-PositionLine '')) 'an empty line long after the last request is logged as usual'
+$script:positionQueue.Enqueue(@{ Name = 'Steve'; Time = (Get-Date) })
+Check (Receive-PositionLine '[2026-12-01 12:00:00:000 INFO] Target data: [{"dimension":1,"position":{"x":1.54,"y":64.0,"z":-2.06},"uniqueId":"-4294967295","yRot":90.4}]') 'a querytarget answer is caught'
+$r = $script:positionResults.ToArray()
+Check ($r.Count -eq 1 -and $r[0].Name -ceq 'Steve' -and $r[0].Dimension -eq 1 -and $r[0].X -eq 1.5 -and $r[0].Z -eq -2.1 -and $r[0].Yaw -eq 90) ('answer parsed: ' + ($r | ConvertTo-Json -Compress))
+$pj = ConvertFrom-Json ([IO.File]::ReadAllText($PositionsFile))
+Check (@($pj.Players).Count -eq 1 -and $pj.Players[0].Name -ceq 'Steve' -and $pj.Players[0].Y -eq 64 -and $pj.Time) 'positions.json written in place'
+$sd = $script:statsProgress['Alpha'].Root['Players']['x1']['Dim']
+Check ($sd.ContainsKey('1') -and $sd['1']['MaxY'] -eq 64 -and @(Messages | Where-Object { $_ -match 'could not write the player statistics' }).Count -eq 0) 'a finished sample (a List of records) updates the progress, without warnings'
 # ================= wiring in the host =================
 $hostText = [IO.File]::ReadAllText($hostPath, [Text.Encoding]::UTF8)
 Check ($hostText.Contains("  Read-PlayerHistory`r`n  Restore-OpenStatsSessions (Get-Date)`r`n")) 'start: open sessions recovered right after reading players.json'
 Check ($hostText.Contains("      Update-StatsHeartbeat (Get-Date)`r`n")) 'main loop: heartbeat'
+Check ($hostText.Contains('if (-not $shutdown) { Invoke-PositionSampling (Get-Date) }') -and $hostText.Contains('Wait-ServerOutput $outputTask (Get-LoopSleepMs (Get-Date))')) 'main loop: position sampling and a pause that ends with the next output line'
 Check ($hostText.Contains("try { Set-PlayerLeft `$name 'stop' } catch { }")) 'stop: the players still online are logged with How=stop'
 Check ($hostText.Contains('Open-StatsSession $name $xuid ([datetime]$now)') -and $hostText.Contains('Close-StatsSession $name $how (Get-Date)')) 'join and leave open and close the session'
 

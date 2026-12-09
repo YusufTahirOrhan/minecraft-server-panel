@@ -308,7 +308,7 @@ void main() {
   let instance = null;
 
   // o: { canvas, overlay (2D canvas for player markers), map ({ cx, cz, scale }, shared with panel.js), t, tileUrl(level,
-  // x, z) -> URL or null, players() -> [{ name, position }], playerColour(name), redraw() (asks panel.js for a frame),
+  // x, z) -> URL or null, players() -> [{ name, position }], heat() -> heatmap cells or null, playerColour(name), redraw() (asks panel.js for a frame),
   // onStatus({ text, note }) }
   function attach(o) {
     if (instance) return instance.api;
@@ -825,6 +825,27 @@ void main() {
       g.font = '600 12px system-ui, sans-serif';
       g.lineJoin = 'round';
       const three = loads3d(map.scale, L, cut);
+      // Heatmap overlay (panel.js: o.heat() -> { cell, max, cells: [[cx, cz, seconds]], colours, level }): cells on the ground
+      // plane, under the player dots. A cell whose centre is far off screen is skipped.
+      const heat = o.heat ? o.heat() : null;
+      if (heat) {
+        g.globalAlpha = 0.65;
+        const plane = planeY() - ty, n = heat.cell;
+        for (const [cx, cz, v] of heat.cells) {
+          const x0 = cx * n - map.cx, z0 = cz * n - map.cz;
+          const mid = project(cam, x0 + n / 2, plane, z0 + n / 2);
+          if (!mid || mid[0] < -200 || mid[1] < -200 || mid[0] > cam.w + 200 || mid[1] > cam.h + 200) continue;
+          const pts = [[x0, z0], [x0 + n, z0], [x0 + n, z0 + n], [x0, z0 + n]].map(([x, z]) => project(cam, x, plane, z));
+          if (pts.some((p) => !p)) continue;
+          g.beginPath();
+          g.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < 4; i++) g.lineTo(pts[i][0], pts[i][1]);
+          g.closePath();
+          g.fillStyle = heat.colours[heat.level(v, heat.max) - 1];
+          g.fill();
+        }
+        g.globalAlpha = 1;
+      }
       for (const p of o.players()) {
         const x = Number(p.position.x), z = Number(p.position.z), py = Number(p.position.y);
         const y = three && Number.isFinite(py) ? py : planeY();

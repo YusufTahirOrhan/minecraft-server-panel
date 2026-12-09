@@ -1,5 +1,6 @@
-// Player statistics through the panel: GET /api/stats (phones too), POST /api/stats/reset (server computer only) and the
-// PlayerStatsEnabled setting. Synthetic session files in the fake install only.
+// Player statistics through the panel: GET /api/stats and /api/stats/heat (phones too), POST /api/stats/reset (server
+// computer only), GET /api/positions (the live dots) and the PlayerStatsEnabled and PositionSampleMs settings. Synthetic
+// session, progress and position files in the fake install only.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -65,6 +66,63 @@ static partial class ProbeFeatures
         Equal(Message(Post("/api/management", "{\"values\":{\"playerStatsEnabled\":false}}")), "Kaydedildi.", "local POST: saved", null);
         Check((ReadSettings() ?? "").Contains("\"PlayerStatsEnabled\":false"), "file has PlayerStatsEnabled false", ReadSettings());
         Check(!(bool)D(J(Get("/api/stats")), "enabled"), "/api/stats reports collecting off", null);
+
+        // How far they got and the heatmap: progress-<world key>.json from the server manager; opaque keys only.
+        var stats = P.Assembly.GetType("MinecraftServerPanel.Stats.PlayerStats");
+        var progressName = (string)stats.GetMethod("ProgressFileName").Invoke(null, new object[] { "Alpha" });
+        File.WriteAllText(Path.Combine(dir, progressName), "{\"W\":\"Alpha\",\"Players\":{\"2535400000000001\":{\"N\":\"Steve\",\"At\":\"" + s(now) + "\","
+            + "\"Dim\":{\"0\":{\"First\":\"" + s(start) + "\",\"Far\":321.4,\"MinY\":-40.5,\"MaxY\":120,\"Sec\":600},\"1\":{\"Far\":12,\"MinY\":40,\"MaxY\":60,\"Sec\":30}},"
+            + "\"Heat\":{\"0\":{\"2,-3\":400,\"0,0\":200},\"1\":{\"0,0\":30}}}}}", new UTF8Encoding(false));
+        r = J(Get("/api/stats?days=30"));
+        steve = ((object[])D(r, "players")).Cast<Dictionary<string, object>>().FirstOrDefault(p => (string)p["name"] == "Steve");
+        var prog = steve != null ? steve["progress"] as Dictionary<string, object> : null;
+        Check(prog != null && ((object[])prog["dims"]).Length == 2 && Convert.ToDouble(((Dictionary<string, object>)((object[])prog["dims"])[0])["far"]) == 321
+            && Convert.ToDouble(((Dictionary<string, object>)((object[])prog["dims"])[0])["minY"]) == -41 && Convert.ToInt32(D(r, "sampleMs")) == 1000, "/api/stats: Steve's progress (far 321, deepest Y -41) and the sampling interval", prog);
+        var heat = J(Get("/api/stats/heat?world=Alpha&dim=0"));
+        var cells = (object[])D(heat, "cells");
+        Check(cells.Length == 2 && Convert.ToInt32(((object[])cells[0])[0]) == 2 && Convert.ToInt32(((object[])cells[0])[1]) == -3 && Convert.ToDouble(((object[])cells[0])[2]) == 400 && (int)D(heat, "cell") == 16,
+            "/api/stats/heat: the cells of the Overworld, busiest first", heat);
+        Check(!Body(Get("/api/stats/heat?world=Alpha&dim=0")).Contains("2535400000000001"), "/api/stats/heat: no xuid", null);
+        Check(((object[])D(J(Get("/api/stats/heat?world=Alpha&dim=1")), "cells")).Length == 1 && (int)D(J(Get("/api/stats/heat?dim=9")), "dim") == 0, "/api/stats/heat: the Nether; an invalid dimension -> Overworld; the current world by default", null);
+        var key = (string)((Dictionary<string, object>)((object[])D(heat, "players"))[0])["key"];
+        Check(((object[])D(J(Get("/api/stats/heat?world=Alpha&dim=0&player=" + key)), "cells")).Length == 2 && ((object[])D(J(Get("/api/stats/heat?world=Alpha&dim=0&player=pnobody")), "cells")).Length == 0, "/api/stats/heat: one player by opaque key", key);
+        Check(!(bool)P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { "/api/stats/heat" }) && !(bool)P.GetMethod("IsLocalOnly", SF).Invoke(null, new object[] { "/api/positions" }), "heatmap and live positions are allowed for phones", null);
+
+        // Live positions (GET /api/positions): only while the server manager runs; the sampling interval with them.
+        var positionsFile = Path.Combine(AppDir, "positions.json");
+        File.WriteAllText(positionsFile, "{\"Time\":\"" + s(DateTime.Now) + "\",\"Players\":[{\"Name\":\"Steve\",\"Dimension\":0,\"X\":1.5,\"Y\":64,\"Z\":-2.5,\"Yaw\":90}]}", new UTF8Encoding(false));
+        var pos = J(Get("/api/positions"));
+        Check(((object[])D(pos, "players")).Length == 0 && Convert.ToInt32(D(pos, "sampleMs")) == 1000, "/api/positions without a running server manager: none; interval 1000 ms", pos);
+        WithServerRunning(() =>
+        {
+            var lp = J(Get("/api/positions"));
+            var one = ((object[])D(lp, "players")).Cast<Dictionary<string, object>>().FirstOrDefault();
+            Check(one != null && (string)one["name"] == "Steve" && Convert.ToDouble(one["x"]) == 1.5 && Convert.ToDouble(one["yaw"]) == 90 && !one.ContainsKey("time"), "/api/positions while it runs: name, dimension, x, y, z, yaw", lp);
+            File.WriteAllText(positionsFile, "{\"Time\":\"" + s(DateTime.Now.AddMinutes(-5)) + "\",\"Players\":[{\"Name\":\"Steve\",\"X\":1,\"Y\":2,\"Z\":3}]}", new UTF8Encoding(false));
+            Check(((object[])D(J(Get("/api/positions")), "players")).Length == 0, "/api/positions: an old file is ignored", null);
+        });
+        File.Delete(positionsFile);
+
+        // The sampling interval: a number among the choices, server computer only.
+        WriteSettings("{}");
+        Equal(D(J(Get("/api/management")), "values", "positionSampleMs"), 1000, "positionSampleMs 1000 by default", null);
+        WriteSettings("{\"PositionSampleMs\":\"250\"}");
+        Equal(D(J(Get("/api/management")), "values", "positionSampleMs"), 1000, "a string in the file -> 1000 (like common.ps1)", null);
+        WriteSettings("{\"PositionSampleMs\":300}");
+        Equal(D(J(Get("/api/management")), "values", "positionSampleMs"), 1000, "a value not among the choices -> 1000", null);
+        WriteSettings("{}");
+        Equal(Message(Post("/api/management", "{\"values\":{\"positionSampleMs\":\"250\"}}")), "Geçersiz değer.", "a string refused", null);
+        Equal(Message(Post("/api/management", "{\"values\":{\"positionSampleMs\":300}}")), "Geçersiz değer.", "an interval not among the choices refused", null);
+        var sv = new Dictionary<string, object>();
+        sv["positionSampleMs"] = 250;
+        var sg = new Dictionary<string, object>();
+        sg["values"] = sv;
+        var sr = (Dictionary<string, object>)P.GetMethod("SaveManagement", SF).Invoke(null, new object[] { sg, false });
+        Equal(sr["message"], "Oyuncu istatistikleri ayarı yalnızca sunucu bilgisayarından değiştirilebilir.", "interval: phone request refused", sr);
+        Check(!(ReadSettings() ?? "").Contains("PositionSampleMs"), "nothing written after the phone request", ReadSettings());
+        Equal(Message(Post("/api/management", "{\"values\":{\"positionSampleMs\":250}}")), "Kaydedildi.", "local POST: 250 ms saved", null);
+        Check((ReadSettings() ?? "").Contains("\"PositionSampleMs\":250") && Convert.ToInt32(D(J(Get("/api/positions")), "sampleMs")) == 250, "file has PositionSampleMs 250; /api/positions reports it", ReadSettings());
+        WriteSettings("{}");
 
         // Reset: the statistics files only.
         File.WriteAllText(Path.Combine(dir, "progress-alpha.json"), "{}");
