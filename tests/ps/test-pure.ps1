@@ -248,7 +248,9 @@ Check ($claim -ceq '{"code":"0011223344556677","agent_type":"self-managed","vers
 $utf8e = New-Object Text.UTF8Encoding($false)
 Remove-Item -LiteralPath $ManagementSettingsFile -Force -ErrorAction SilentlyContinue
 $a = Get-ManagementSettings
-Check ($a.ServerEdition -ceq 'bedrock' -and $a.JavaMemoryMB -eq 4096 -and $a.Keys.Count -eq 19) 'edition: defaults bedrock / 4096 MB; 19 keys'
+Check ($a.ServerEdition -ceq 'bedrock' -and $a.JavaMemoryMB -eq 4096 -and (Test-SettingKeys $a)) 'edition: defaults bedrock / 4096 MB; the expected keys'
+$k = @{}; foreach ($x in $a.Keys) { $k[$x] = $a[$x] }; $k.Remove('JavaMemoryMB'); $extra = @{}; foreach ($x in $a.Keys) { $extra[$x] = $a[$x] }; $extra['NotASetting'] = 1
+Check (-not (Test-SettingKeys $k) -and -not (Test-SettingKeys $extra) -and $ExpectedSettingKeys -notcontains 'PinHash' -and $ExpectedSettingKeys -ccontains 'ServerEdition') 'settings keys: a missing or an extra key is caught; panel-only keys excluded'
 Check ((Get-ServerEdition) -ceq 'bedrock') 'edition: Get-ServerEdition without a settings file -> bedrock'
 [IO.File]::WriteAllText($ManagementSettingsFile, '{"ServerEdition":"java","JavaMemoryMB":6144}', $utf8e)
 $a = Get-ManagementSettings

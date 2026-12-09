@@ -46,6 +46,16 @@ foreach ($forbidden in 'MinecraftServerPanel''', 'Local\MinecraftServerPanel.Int
 [void][IO.Directory]::CreateDirectory((Join-Path $fakeRoot 'bedrock'))   # v3.0 layout: the Bedrock server lives in <root>\bedrock
 [IO.File]::WriteAllText((Join-Path $fakeRoot 'bedrock\server.properties'), "server-name=Test`r`nserver-port=19132`r`nserver-portv6=19133`r`nserver-udp-ports=19132`r`ntransport=nethernet`r`nlevel-name=Test`r`nallow-list=true`r`n", (New-Object System.Text.UTF8Encoding($false)))
 
+# Keys of management-settings.json that Get-ManagementSettings returns: the panel's ManagementKeys (ServerPanel.cs) minus the
+# keys only the panel uses. Tests compare against this list, so a new setting needs no test edits, and a key added to only one
+# of the two sides fails.
+$PanelOnlySettingKeys = @('PinHash', 'World3DPackPath')
+$mk = [regex]::Match([IO.File]::ReadAllText((Join-Path $Live 'src\ServerPanel.cs'), [Text.Encoding]::UTF8), 'static readonly string\[\] ManagementKeys = \{([^}]*)\}')
+if (-not $mk.Success) { throw 'ManagementKeys not found in ServerPanel.cs' }
+$ExpectedSettingKeys = @([regex]::Matches($mk.Groups[1].Value, '"([A-Za-z0-9]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $PanelOnlySettingKeys -notcontains $_ } | Sort-Object)
+if ($ExpectedSettingKeys.Count -lt 10) { throw 'ManagementKeys in ServerPanel.cs could not be read' }
+function Test-SettingKeys($a) { return ((@($a.Keys | ForEach-Object { [string]$_ } | Sort-Object) -join ',') -ceq ($ExpectedSettingKeys -join ',')) }
+
 $script:testPassCount = 0; $script:testFailCount = 0
 function Check([bool]$cond, [string]$itemName) {
   if ($cond) { $script:testPassCount++; Write-Host ('PASS  ' + $itemName) } else { $script:testFailCount++; Write-Host ('FAIL  ' + $itemName) -ForegroundColor Red }
