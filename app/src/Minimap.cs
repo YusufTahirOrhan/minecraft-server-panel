@@ -3,9 +3,10 @@
 // no LOCK file is taken and nothing is ever written next to them.
 // This file does not depend on the panel (ServerPanel.cs); the tests compile it on its own.
 //   ServerPanel.exe --minimap-inspect <db dir>   prints what the reader finds (tables, logs, compression, keys, subchunks, blocks).
-//   ServerPanel.exe --minimap-worker --source <db dir> --out <dir> [--force]
-//                                                renders the overworld into tiles\0\<level>\<x>_<z>.png (manual mode).
-//   ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--force]
+//   ServerPanel.exe --minimap-worker --source <db dir or Java region folder> --out <dir> [--force]
+//                                                renders the overworld into tiles\0\<level>\<x>_<z>.png (manual mode; a folder
+//                                                of r.<x>.<z>.mca files is drawn by JavaMap.cs).
+//   ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--edition java] [--force]
 //                                                one refresh started by the panel: snapshot (SnapshotManager), then render into
 //                                                app\minimap\<world key>\ (background priority, duty cycle).
 
@@ -1609,6 +1610,10 @@ namespace MinecraftServerPanel.Minimap
     class RenderStats
     {
         public long Chunks, ChunksDecoded, SubchunksDecoded, SubchunkErrors, LegacySubchunks, RuntimeSubchunks;
+        // Java region files (JavaMap.cs): chunks that could not be read (damaged, unknown compression), stored with LZ4 (not read),
+        // stored outside the region file (c.<x>.<z>.mcc, not read), and from before 1.13 (numeric block ids, not read).
+        public long ChunkErrors, Lz4Chunks, ExternalChunks, OldChunks;
+        public string FirstError;
         public readonly Dictionary<string, long> UnknownBlocks = new Dictionary<string, long>(StringComparer.Ordinal);
     }
 
@@ -1632,6 +1637,37 @@ namespace MinecraftServerPanel.Minimap
         // subchunks: (subchunk index, SubChunkPrefix value).
         internal static ChunkResult Scan(int cx, int cz, List<KeyValuePair<int, byte[]>> subchunks, RenderStats stats)
         {
+            var l = new List<KeyValuePair<int, Func<Decoded>>>();
+            foreach (var kv in subchunks)
+            {
+                var k = kv;
+                l.Add(new KeyValuePair<int, Func<Decoded>>(k.Key, () => Decode(k.Key, k.Value, stats)));
+            }
+            return ScanCore(cx, cz, l, stats);
+        }
+
+        // Java chunks (JavaMap.cs): (section y, its blocks as a SubChunk made on demand: palette + XZY indices). Sections below the
+        // lowest one needed are never made. An InvalidDataException counts as a subchunk error (the section is skipped).
+        internal static ChunkResult ScanSections(int cx, int cz, List<KeyValuePair<int, Func<SubChunk>>> sections, RenderStats stats)
+        {
+            var l = new List<KeyValuePair<int, Func<Decoded>>>();
+            foreach (var kv in sections)
+            {
+                var k = kv;
+                l.Add(new KeyValuePair<int, Func<Decoded>>(k.Key, () =>
+                {
+                    SubChunk s;
+                    try { s = k.Value(); }
+                    catch (InvalidDataException) { stats.SubchunkErrors++; return new Decoded { Index = k.Key, Mode = 3 }; }
+                    stats.SubchunksDecoded++;
+                    return Prepare(k.Key, s, stats);
+                }));
+            }
+            return ScanCore(cx, cz, l, stats);
+        }
+
+        static ChunkResult ScanCore(int cx, int cz, List<KeyValuePair<int, Func<Decoded>>> subchunks, RenderStats stats)
+        {
             var r = new ChunkResult();
             r.Cx = cx;
             r.Cz = cz;
@@ -1652,7 +1688,7 @@ namespace MinecraftServerPanel.Minimap
                         if (!resolved[c] && inWater[c]) waterDepth[c] += 16 * (previousIndex - kv.Key - 1);
                 previousIndex = kv.Key;
                 ResolveDeepWater(r, resolved, inWater, waterTop, waterDepth, ref left, null);
-                var d = Decode(kv.Key, kv.Value, stats);
+                var d = kv.Value();
                 if (d.Mode == 3) continue;
                 if (d.AllTransparent)
                 {
@@ -1731,11 +1767,18 @@ namespace MinecraftServerPanel.Minimap
 
         static Decoded Decode(int index, byte[] value, RenderStats stats)
         {
+            SubChunk s;
+            try { s = SubChunkDecoder.Decode(value, true); }
+            catch (InvalidDataException) { stats.SubchunkErrors++; return new Decoded { Index = index, Mode = 3 }; }
+            stats.SubchunksDecoded++;
+            return Prepare(index, s, stats);
+        }
+
+        static Decoded Prepare(int index, SubChunk s, RenderStats stats)
+        {
             var d = new Decoded();
             d.Index = index;
-            try { d.S = SubChunkDecoder.Decode(value, true); }
-            catch (InvalidDataException) { stats.SubchunkErrors++; d.Mode = 3; return d; }
-            stats.SubchunksDecoded++;
+            d.S = s;
             if (d.S.Legacy) { stats.LegacySubchunks++; d.Mode = 1; return d; }
             if (d.S.Runtime) { stats.RuntimeSubchunks++; d.Mode = 2; return d; }
             if (d.S.Empty || d.S.Palette == null) { d.AllTransparent = true; return d; }
@@ -2117,6 +2160,7 @@ namespace MinecraftServerPanel.Minimap
         public TextWriter Log;
         public MapPalette Palette;     // colours from the 3D view's atlas; null = the built-in table
         public int RecolourRegions = 16;   // after a colour change: existing regions redrawn per run (the others in later runs)
+        public bool Java;              // Source is a folder of Java region files (r.<x>.<z>.mca; JavaMap.cs JavaRender)
     }
 
     class WorkerResult
@@ -2256,7 +2300,7 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // recolour.txt: regions ("x z" per line) still drawn with the previous map colours.
-        static List<long> ReadRegionList(string path)
+        internal static List<long> ReadRegionList(string path)
         {
             var l = new List<long>();
             if (!File.Exists(path)) return l;
@@ -2270,7 +2314,7 @@ namespace MinecraftServerPanel.Minimap
             return l;
         }
 
-        static void WriteRegionList(string path, IEnumerable<long> regions)
+        internal static void WriteRegionList(string path, IEnumerable<long> regions)
         {
             var sb = new StringBuilder();
             foreach (var k in regions) sb.Append(RegionKey.X(k).ToString(CultureInfo.InvariantCulture)).Append(' ').Append(RegionKey.Z(k).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
@@ -2282,8 +2326,103 @@ namespace MinecraftServerPanel.Minimap
         {
             var previous = MinimapColors.Palette;
             MinimapColors.Palette = o.Palette;
-            try { return RenderWithPalette(o); }
+            try { return o.Java ? JavaRender.Render(o) : RenderWithPalette(o); }
             finally { MinimapColors.Palette = previous; }
+        }
+
+        // The region compose step shared by both world formats (this file's database renderer and JavaMap.cs JavaRender): regions are
+        // taken from Dirty north to south (their north neighbour's bottom row shades their top row), then the overview levels.
+        internal sealed class Compose
+        {
+            public string OutDir;
+            public HashSet<long> Existing;                 // regions that have tiles (level 0 .dat)
+            public SortedSet<long> Dirty;                  // regions still to draw (row-major order)
+            public readonly Dictionary<long, short[]> BottomRows = new Dictionary<long, short[]>();
+            public readonly HashSet<long> ChangedTiles = new HashSet<long>();
+            public Dictionary<string, int> Versions;
+            public int Generation;
+            public WorkerResult Result;
+
+            internal static SortedSet<long> NewDirty() { return new SortedSet<long>(Comparer<long>.Create(RegionKey.CompareRowMajor)); }
+        }
+
+        // The last step of one region: its tiles are deleted when no chunk is left; else it is saved (if modified), shaded and
+        // written as a PNG. A south neighbour with tiles is drawn again when this region's bottom row changed.
+        internal static void FinishRegion(Compose c, RegionData r, short[] oldBottom, bool modified)
+        {
+            var result = c.Result;
+            int rx = r.Rx, rz = r.Rz;
+            long key = RegionKey.Of(rx, rz);
+            var datPath = TilePath(c.OutDir, 0, rx, rz, ".dat");
+            var pngPath = TilePath(c.OutDir, 0, rx, rz, ".png");
+            if (!r.Any())
+            {
+                DeleteFile(datPath, result);
+                DeleteFile(pngPath, result);
+                c.Versions.Remove(VersionKey(0, rx, rz));
+                c.Existing.Remove(key);
+                result.RegionsDeleted++;
+                c.ChangedTiles.Add(key);
+                c.BottomRows[key] = null;
+                if (oldBottom != null) MarkSouth(rx, rz, c.Existing, c.Dirty, result);
+                return;
+            }
+            if (modified) r.Save(datPath); else result.RegionsReshaded++;
+            c.Existing.Add(key);
+            short[] north;
+            long northKey = RegionKey.Of(rx, rz - 1);
+            if (!c.BottomRows.TryGetValue(northKey, out north))
+            {
+                var nr = c.Existing.Contains(northKey) ? RegionData.Load(TilePath(c.OutDir, 0, rx, rz - 1, ".dat"), rx, rz - 1, false) : null;
+                north = nr != null ? nr.BottomRow() : null;
+            }
+            var png = TileFiles.EncodePng(Shading.Shade(r, north), RegionData.Size);
+            TileFiles.WriteAtomic(pngPath, png);
+            result.Written.Add(pngPath);
+            c.Versions[VersionKey(0, rx, rz)] = c.Generation;
+            if (modified) result.RegionsWritten++;
+            c.ChangedTiles.Add(key);
+            var bottom = r.BottomRow();
+            c.BottomRows[key] = bottom;
+            if (oldBottom == null || !oldBottom.SequenceEqual(bottom)) MarkSouth(rx, rz, c.Existing, c.Dirty, result);
+        }
+
+        // Overview levels: each parent tile = its four children, each scaled down 2:1.
+        internal static void WriteOverviews(Compose c)
+        {
+            var result = c.Result;
+            var changedTiles = c.ChangedTiles;
+            for (int level = 1; level <= Levels && changedTiles.Count > 0; level++)
+            {
+                var parents = new HashSet<long>();
+                foreach (var k in changedTiles) parents.Add(RegionKey.Of(RegionKey.X(k) >> 1, RegionKey.Z(k) >> 1));
+                foreach (var p in parents)
+                {
+                    Throttle.Tick();
+                    int px = RegionKey.X(p), pz = RegionKey.Z(p);
+                    var pixels = new uint[RegionData.Pixels];
+                    int children = 0;
+                    for (int q = 0; q < 4; q++)
+                    {
+                        var child = TileFiles.DecodePng(TilePath(c.OutDir, level - 1, 2 * px + (q & 1), 2 * pz + (q >> 1), ".png"), RegionData.Size);
+                        if (child == null) continue;
+                        children++;
+                        TileFiles.DownscaleInto(child, pixels, q & 1, q >> 1, RegionData.Size);
+                    }
+                    var path = TilePath(c.OutDir, level, px, pz, ".png");
+                    if (children == 0)
+                    {
+                        if (DeleteFile(path, result)) result.OverviewsDeleted++;
+                        c.Versions.Remove(VersionKey(level, px, pz));
+                        continue;
+                    }
+                    TileFiles.WriteAtomic(path, TileFiles.EncodePng(pixels, RegionData.Size));
+                    result.Written.Add(path);
+                    result.OverviewsWritten++;
+                    c.Versions[VersionKey(level, px, pz)] = c.Generation;
+                }
+                changedTiles = parents;
+            }
         }
 
         // Map colours (o.Palette): their key is kept in cache.txt ("colours"; none = built in). When it differs from the last run, every
@@ -2493,17 +2632,14 @@ namespace MinecraftServerPanel.Minimap
                     foreach (var k in existing) if (!seen.ContainsKey(k)) dirty.Add(k);
                 }
 
-                var bottomRows = new Dictionary<long, short[]>();
-                var changedTiles = new HashSet<long>();
+                var compose = new Compose { OutDir = outDir, Existing = existing, Dirty = dirty, Versions = versions, Generation = generation, Result = result };
                 while (dirty.Count > 0)
                 {
                     long key = dirty.Min;
                     dirty.Remove(key);
                     Throttle.Tick();
                     int rx = RegionKey.X(key), rz = RegionKey.Z(key);
-                    var datPath = TilePath(outDir, 0, rx, rz, ".dat");
-                    var pngPath = TilePath(outDir, 0, rx, rz, ".png");
-                    var r = existing.Contains(key) ? RegionData.Load(datPath, rx, rz, false) : null;
+                    var r = existing.Contains(key) ? RegionData.Load(TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, false) : null;
                     var oldBottom = r != null ? r.BottomRow() : null;
                     if (r == null) r = RegionData.Empty(rx, rz);
                     bool modified = false;
@@ -2518,70 +2654,9 @@ namespace MinecraftServerPanel.Minimap
                     foreach (var c in spool.Read(key)) { r.Apply(c); modified = true; }
                     List<ChunkResult> l;
                     if (pending.TryGetValue(key, out l)) { foreach (var c in l) r.Apply(c); modified = true; pending.Remove(key); }
-                    if (!r.Any())
-                    {
-                        DeleteFile(datPath, result);
-                        DeleteFile(pngPath, result);
-                        versions.Remove(VersionKey(0, rx, rz));
-                        existing.Remove(key);
-                        result.RegionsDeleted++;
-                        changedTiles.Add(key);
-                        bottomRows[key] = null;
-                        if (oldBottom != null) MarkSouth(rx, rz, existing, dirty, result);
-                        continue;
-                    }
-                    if (modified) r.Save(datPath); else result.RegionsReshaded++;
-                    existing.Add(key);
-                    short[] north;
-                    long northKey = RegionKey.Of(rx, rz - 1);
-                    if (!bottomRows.TryGetValue(northKey, out north))
-                    {
-                        var nr = existing.Contains(northKey) ? RegionData.Load(TilePath(outDir, 0, rx, rz - 1, ".dat"), rx, rz - 1, false) : null;
-                        north = nr != null ? nr.BottomRow() : null;
-                    }
-                    var png = TileFiles.EncodePng(Shading.Shade(r, north), RegionData.Size);
-                    TileFiles.WriteAtomic(pngPath, png);
-                    result.Written.Add(pngPath);
-                    versions[VersionKey(0, rx, rz)] = generation;
-                    if (modified) result.RegionsWritten++;
-                    changedTiles.Add(key);
-                    var bottom = r.BottomRow();
-                    bottomRows[key] = bottom;
-                    if (oldBottom == null || !oldBottom.SequenceEqual(bottom)) MarkSouth(rx, rz, existing, dirty, result);
+                    FinishRegion(compose, r, oldBottom, modified);
                 }
-
-                // Overview levels: each parent tile = its four children, each scaled down 2:1.
-                for (int level = 1; level <= Levels && changedTiles.Count > 0; level++)
-                {
-                    var parents = new HashSet<long>();
-                    foreach (var k in changedTiles) parents.Add(RegionKey.Of(RegionKey.X(k) >> 1, RegionKey.Z(k) >> 1));
-                    foreach (var p in parents)
-                    {
-                        Throttle.Tick();
-                        int px = RegionKey.X(p), pz = RegionKey.Z(p);
-                        var pixels = new uint[RegionData.Pixels];
-                        int children = 0;
-                        for (int q = 0; q < 4; q++)
-                        {
-                            var child = TileFiles.DecodePng(TilePath(outDir, level - 1, 2 * px + (q & 1), 2 * pz + (q >> 1), ".png"), RegionData.Size);
-                            if (child == null) continue;
-                            children++;
-                            TileFiles.DownscaleInto(child, pixels, q & 1, q >> 1, RegionData.Size);
-                        }
-                        var path = TilePath(outDir, level, px, pz, ".png");
-                        if (children == 0)
-                        {
-                            if (DeleteFile(path, result)) result.OverviewsDeleted++;
-                            versions.Remove(VersionKey(level, px, pz));
-                            continue;
-                        }
-                        TileFiles.WriteAtomic(path, TileFiles.EncodePng(pixels, RegionData.Size));
-                        result.Written.Add(path);
-                        result.OverviewsWritten++;
-                        versions[VersionKey(level, px, pz)] = generation;
-                    }
-                    changedTiles = parents;
-                }
+                WriteOverviews(compose);
 
                 result.Recoloured = forced.Count;
                 stale.ExceptWith(forced);
@@ -2612,7 +2687,7 @@ namespace MinecraftServerPanel.Minimap
             if (existing.Contains(south) && dirty.Add(south)) { }
         }
 
-        static bool DeleteFile(string path, WorkerResult result)
+        internal static bool DeleteFile(string path, WorkerResult result)
         {
             if (!File.Exists(path)) return false;
             File.Delete(path);
@@ -2628,12 +2703,12 @@ namespace MinecraftServerPanel.Minimap
                 && int.TryParse(m.Groups[2].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out z);
         }
 
-        static string VersionKey(int level, int x, int z)
+        internal static string VersionKey(int level, int x, int z)
         {
             return Dimension + " " + level + " " + x.ToString(CultureInfo.InvariantCulture) + " " + z.ToString(CultureInfo.InvariantCulture);
         }
 
-        static Dictionary<string, int> ReadVersions(string path)
+        internal static Dictionary<string, int> ReadVersions(string path)
         {
             var d = new Dictionary<string, int>(StringComparer.Ordinal);
             if (!File.Exists(path)) return d;
@@ -2647,7 +2722,7 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // tiles.txt: "<d> <level> <x> <z> <version>" per tile (the version is the generation that last wrote it).
-        static void WriteVersions(string path, Dictionary<string, int> d)
+        internal static void WriteVersions(string path, Dictionary<string, int> d)
         {
             var sb = new StringBuilder();
             foreach (var kv in d.OrderBy(k => k.Key, StringComparer.Ordinal))
@@ -2655,7 +2730,7 @@ namespace MinecraftServerPanel.Minimap
             TileFiles.WriteAtomic(path, Encoding.ASCII.GetBytes(sb.ToString()));
         }
 
-        static string Json(string s)
+        internal static string Json(string s)
         {
             var sb = new StringBuilder("\"");
             foreach (var ch in s)
@@ -2667,7 +2742,7 @@ namespace MinecraftServerPanel.Minimap
             return sb.Append('"').ToString();
         }
 
-        static void WriteState(string path, WorkerResult r, Dictionary<string, int> versions)
+        internal static void WriteState(string path, WorkerResult r, Dictionary<string, int> versions)
         {
             int minX = 0, maxX = -1, minZ = 0, maxZ = -1;
             bool any = false;
@@ -2696,10 +2771,15 @@ namespace MinecraftServerPanel.Minimap
                 .Append(", \"regionsDeleted\": ").Append(r.RegionsDeleted).Append(", \"overviewsWritten\": ").Append(r.OverviewsWritten)
                 .Append(", \"spooled\": ").Append(r.SpooledChunks).Append(", \"filtered\": ").Append(r.Filtered ? "true" : "false").Append(", \"dirtyChunks\": ").Append(r.DirtyChunks)
                 .Append(", \"chunksChecked\": ").Append(r.ChunksChecked).Append(", \"blocksRead\": ").Append(r.BlocksRead).Append(", \"blocksSkipped\": ").Append(r.BlocksSkipped).Append(" },\r\n");
-            sb.Append("  \"counters\": { \"legacySubchunks\": ").Append(st.LegacySubchunks).Append(", \"runtimeSubchunks\": ").Append(st.RuntimeSubchunks)
-                .Append(", \"subchunkErrors\": ").Append(st.SubchunkErrors).Append(", \"unsupportedBlocks\": ").Append(db.UnsupportedBlocks)
-                .Append(", \"badBlockCrc\": ").Append(db.BadBlockCrc).Append(", \"tablesSkipped\": ").Append(db.TablesSkipped)
-                .Append(", \"logBadRecords\": ").Append(db.LogBadRecords).Append(" },\r\n");
+            if (db != null)
+                sb.Append("  \"counters\": { \"legacySubchunks\": ").Append(st.LegacySubchunks).Append(", \"runtimeSubchunks\": ").Append(st.RuntimeSubchunks)
+                    .Append(", \"subchunkErrors\": ").Append(st.SubchunkErrors).Append(", \"unsupportedBlocks\": ").Append(db.UnsupportedBlocks)
+                    .Append(", \"badBlockCrc\": ").Append(db.BadBlockCrc).Append(", \"tablesSkipped\": ").Append(db.TablesSkipped)
+                    .Append(", \"logBadRecords\": ").Append(db.LogBadRecords).Append(" },\r\n");
+            else   // Java region files
+                sb.Append("  \"counters\": { \"subchunkErrors\": ").Append(st.SubchunkErrors).Append(", \"chunkErrors\": ").Append(st.ChunkErrors)
+                    .Append(", \"lz4Chunks\": ").Append(st.Lz4Chunks).Append(", \"externalChunks\": ").Append(st.ExternalChunks)
+                    .Append(", \"oldChunks\": ").Append(st.OldChunks).Append(" },\r\n");
             sb.Append("  \"unknownBlocks\": {");
             bool first = true;
             foreach (var kv in st.UnknownBlocks.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal).Take(30))
@@ -2708,7 +2788,8 @@ namespace MinecraftServerPanel.Minimap
                 first = false;
             }
             sb.Append(first ? "},\r\n" : " },\r\n");
-            sb.Append("  \"lastError\": ").Append(db.Errors.Count > 0 ? Json(db.Errors[0]) : "null").Append("\r\n");
+            var lastError = db != null ? (db.Errors.Count > 0 ? db.Errors[0] : null) : st.FirstError;
+            sb.Append("  \"lastError\": ").Append(lastError != null ? Json(lastError) : "null").Append("\r\n");
             sb.Append("}\r\n");
             TileFiles.WriteAtomic(path, new UTF8Encoding(false).GetBytes(sb.ToString()));
         }
@@ -2719,7 +2800,7 @@ namespace MinecraftServerPanel.Minimap
         // palette: map colours for the panel mode (--app); the manual mode always uses the built-in table.
         internal static int Run(string[] args, TextWriter o, Func<MapPalette> palette)
         {
-            string source = null, outDir = null, app = null, world = null;
+            string source = null, outDir = null, app = null, world = null, edition = null;
             bool force = false, fullScan = false;
             for (int i = 1; i < args.Length; i++)
             {
@@ -2727,6 +2808,7 @@ namespace MinecraftServerPanel.Minimap
                 else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
                 else if (args[i] == "--app" && i + 1 < args.Length) app = args[++i];
                 else if (args[i] == "--world" && i + 1 < args.Length) world = args[++i];
+                else if (args[i] == "--edition" && i + 1 < args.Length && (args[i + 1] == "java" || args[i + 1] == "bedrock")) edition = args[++i];
                 else if (args[i] == "--force") force = true;
                 else if (args[i] == "--full-scan") fullScan = true;   // manual mode only: read every chunk (measurements)
                 else { o.WriteLine("unknown argument: " + args[i]); return 2; }
@@ -2735,20 +2817,29 @@ namespace MinecraftServerPanel.Minimap
             {
                 // Panel mode: the world name must be a plain folder name.
                 if (app == null || string.IsNullOrWhiteSpace(world) || world.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || world.Contains("..") || source != null || outDir != null)
-                { o.WriteLine("usage: ServerPanel.exe --minimap-worker --app <app folder> --world <world folder name> [--force]"); return 2; }
+                { o.WriteLine("usage: ServerPanel.exe --minimap-worker --app <app folder> --world <world folder name> [--edition bedrock|java] [--force]"); return 2; }
                 app = Path.GetFullPath(app).TrimEnd('\\');
                 if (!Directory.Exists(app)) { o.WriteLine("not found: " + app); return 2; }
-                try { return PanelWorker.Run(new PanelWorkerOptions { AppDir = app, World = world, Force = force, Palette = palette }, o); }
+                try { return PanelWorker.Run(new PanelWorkerOptions { AppDir = app, World = world, Force = force, Palette = palette, Java = edition == "java" }, o); }
                 catch (Exception e) { o.WriteLine("ERROR " + e.GetType().Name + ": " + e.Message); return 1; }
             }
-            if (source == null || outDir == null) { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db --out <folder> [--force] [--full-scan]"); return 2; }
+            if (source == null || outDir == null || edition != null)
+            { o.WriteLine("usage: ServerPanel.exe --minimap-worker --source <world>\\db or <Java region folder> --out <folder> [--force] [--full-scan]"); return 2; }
             source = Path.GetFullPath(source).TrimEnd('\\');
             outDir = Path.GetFullPath(outDir).TrimEnd('\\');
             if (!Directory.Exists(source)) { o.WriteLine("not found: " + source); return 2; }
-            // The output never goes into the world folder (the world is only read).
+            // A folder of Java region files (r.<x>.<z>.mca) without a database: the Java renderer.
+            bool java = !File.Exists(Path.Combine(source, "CURRENT")) && JavaWorld.RegionFiles(source).Count > 0;
+            // The output never goes into the world folder (the world is only read). Java: region\ sits one or four levels below it.
             var worldDir = Path.GetDirectoryName(source) ?? source;
-            if ((outDir + "\\").StartsWith(worldDir + "\\", StringComparison.OrdinalIgnoreCase)) { o.WriteLine("the output folder must not be inside the world folder"); return 2; }
-            var opt = new WorkerOptions { Source = source, Out = outDir, Force = force, FullScan = fullScan, Log = o };
+            if (java)
+            {
+                var dims = Path.GetDirectoryName(Path.GetDirectoryName(worldDir) ?? "") ?? "";   // <world>\dimensions\minecraft\<dimension>\region
+                if (string.Equals(Path.GetFileName(dims), "dimensions", StringComparison.OrdinalIgnoreCase)) worldDir = Path.GetDirectoryName(dims) ?? worldDir;
+            }
+            if ((outDir + "\\").StartsWith(worldDir + "\\", StringComparison.OrdinalIgnoreCase) || (outDir + "\\").StartsWith(source + "\\", StringComparison.OrdinalIgnoreCase))
+            { o.WriteLine("the output folder must not be inside the world folder"); return 2; }
+            var opt = new WorkerOptions { Source = source, Out = outDir, Force = force, FullScan = fullScan, Log = o, Java = java };
             var cpu = System.Diagnostics.Process.GetCurrentProcess();
             WorkerResult r;
             try { r = Render(opt); }
@@ -2762,6 +2853,9 @@ namespace MinecraftServerPanel.Minimap
                     + (r.Filtered ? "; filtered: " + r.DirtyChunks + " dirty chunks, " + r.ChunksChecked + " checked, blocks read " + r.BlocksRead + ", skipped " + r.BlocksSkipped : "; full scan, blocks read " + r.BlocksRead));
             o.WriteLine("cpu " + (long)cpu.TotalProcessorTime.TotalMilliseconds + " ms, peak working set " + (cpu.PeakWorkingSet64 / (1024 * 1024)) + " MB, peak private "
                 + (cpu.PeakPagedMemorySize64 / (1024 * 1024)) + " MB");
+            if (java && r.Render != null)
+                o.WriteLine("java chunks: errors " + r.Render.ChunkErrors + ", lz4 " + r.Render.Lz4Chunks + ", external " + r.Render.ExternalChunks + ", before 1.13 "
+                    + r.Render.OldChunks + (r.Render.FirstError != null ? "; first error: " + r.Render.FirstError : ""));
             if (r.Render != null && r.Render.UnknownBlocks.Count > 0)
                 o.WriteLine("unknown blocks (columns): " + string.Join(", ", r.Render.UnknownBlocks.OrderByDescending(k => k.Value).Take(15).Select(k => k.Key + " " + k.Value)));
             return 0;
@@ -2795,7 +2889,7 @@ namespace MinecraftServerPanel.Minimap
 
     class SnapshotOptions
     {
-        public string LiveDb;              // <world>\db of the server (only read)
+        public string LiveDb;              // <world>\db of the server (only read); Java: the world's overworld region folder
         public string OutDir;              // minimap\<world key>; the snapshot goes to its snapshot\ folder
         public string World;               // world folder name (the host's answer must name the same world)
         public string CommandsDir;         // app\commands: the host reads __MINIMAP_SNAPSHOT__:<id> from here
@@ -2808,6 +2902,7 @@ namespace MinecraftServerPanel.Minimap
         public Action BeforeRecheck;       // tests: runs between the stopped-server copy and its re-check
         public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
         public TimeSpan SnapshotMutexWait = TimeSpan.FromSeconds(30);
+        public bool Java;                  // a Java world: region files (r.<x>.<z>.mca) instead of a database (JavaMap.cs JavaSnapshot)
     }
 
     class SnapshotResult
@@ -2937,11 +3032,11 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // Database files of a folder: name -> "length:last write ticks".
-        static SortedDictionary<string, string> Listing(string dir)
+        static SortedDictionary<string, string> Listing(string dir, bool java)
         {
             var d = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in new DirectoryInfo(dir).GetFiles())
-                if (DbFileName.IsMatch(f.Name)) d[f.Name] = f.Length.ToString(CultureInfo.InvariantCulture) + ":" + f.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+                if (java ? JavaWorld.IsRegionFileName(f.Name) : DbFileName.IsMatch(f.Name)) d[f.Name] = f.Length.ToString(CultureInfo.InvariantCulture) + ":" + f.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
             return d;
         }
 
@@ -2959,12 +3054,12 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // Removes snapshot files that are not in the live set (and leftovers: *.tmp, old answers).
-        static void Prune(string snap, ICollection<string> live, SnapshotResult r)
+        static void Prune(string snap, ICollection<string> live, SnapshotResult r, bool java)
         {
             var keep = new HashSet<string>(live, StringComparer.OrdinalIgnoreCase);
             foreach (var f in new DirectoryInfo(snap).GetFiles())
             {
-                bool db = DbFileName.IsMatch(f.Name);
+                bool db = java ? JavaWorld.IsRegionFileName(f.Name) : DbFileName.IsMatch(f.Name);
                 bool leftover = f.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || (f.Name.StartsWith("ready-", StringComparison.OrdinalIgnoreCase) && f.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-10));
                 if ((db && !keep.Contains(f.Name)) || leftover)
                 {
@@ -2977,12 +3072,16 @@ namespace MinecraftServerPanel.Minimap
         {
             var r = new SnapshotResult();
             var snap = SnapshotDir(o.OutDir);
-            if (!Directory.Exists(o.LiveDb)) { r.Skipped = "world database not found"; return r; }
+            if (!Directory.Exists(o.LiveDb)) { r.Skipped = o.Java ? "the world has no region files yet" : "world database not found"; return r; }
             Directory.CreateDirectory(snap);
-            PreCopyTables(o, snap, r);   // only adds tables that no MANIFEST of the snapshot names yet: no lock needed
+            // Bedrock: only adds tables that no MANIFEST of the snapshot names yet. Java: changed region files are copied to
+            // snapshot\incoming first. No lock needed for either.
+            if (o.Java) JavaSnapshot.PreCopy(o, snap, r);
+            else PreCopyTables(o, snap, r);
             using (var guard = SnapshotLock.Acquire(o.SnapshotMutex, o.SnapshotMutexWait))
             {
                 if (guard == null) { r.Skipped = "the snapshot is being read"; return r; }
+                if (o.Java) JavaSnapshot.MoveIncoming(snap);
                 TakeLocked(o, snap, r);
             }
             return r;
@@ -3004,11 +3103,17 @@ namespace MinecraftServerPanel.Minimap
 
         static void TakeStopped(SnapshotOptions o, string snap, SnapshotResult r)
         {
-            var before = Listing(o.LiveDb);
+            var before = Listing(o.LiveDb, o.Java);
             foreach (var name in before.Keys)
             {
                 var target = Path.Combine(snap, name);
-                if (TableFileName.IsMatch(name))
+                if (o.Java)
+                {
+                    // Region files change in place: copied when they differ from the snapshot's copy (length or header).
+                    if (JavaSnapshot.SameRegionFile(Path.Combine(o.LiveDb, name), target)) continue;
+                    CopyFile(Path.Combine(o.LiveDb, name), target, -1, 0, false);
+                }
+                else if (TableFileName.IsMatch(name))
                 {
                     var have = new FileInfo(target);
                     if (have.Exists && have.Length == new FileInfo(Path.Combine(o.LiveDb, name)).Length) continue;
@@ -3020,9 +3125,9 @@ namespace MinecraftServerPanel.Minimap
             if (o.BeforeRecheck != null) o.BeforeRecheck();
             // The copy counts only if the server stayed stopped and nothing changed meanwhile.
             if (MutexExists(o.HostMutex) || File.Exists(o.StatusFile) || ServerProcessRunning(o.ServerExe)) { r.Skipped = "the server started while copying"; return; }
-            var after = Listing(o.LiveDb);
+            var after = Listing(o.LiveDb, o.Java);
             if (!before.SequenceEqual(after)) { r.Skipped = "the world changed while copying"; return; }
-            Prune(snap, before.Keys, r);
+            Prune(snap, before.Keys, r, o.Java);
             r.Mode = "stopped";
         }
 
@@ -3086,12 +3191,13 @@ namespace MinecraftServerPanel.Minimap
             foreach (Match f in Regex.Matches(text, "\\{\"Name\":\"([A-Za-z0-9.-]{1,40})\",\"Length\":([0-9]{1,15})\\}"))
             {
                 var file = new FileInfo(Path.Combine(snap, f.Groups[1].Value));
-                if (!DbFileName.IsMatch(file.Name) || !file.Exists || file.Length != long.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture))
+                if (!(o.Java ? JavaWorld.IsRegionFileName(file.Name) : DbFileName.IsMatch(file.Name)) || !file.Exists || file.Length != long.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture))
                 { r.Error = "snapshot incomplete: " + file.Name; return; }
                 live.Add(file.Name);
             }
-            if (!live.Any(n => n.Equals("CURRENT", StringComparison.OrdinalIgnoreCase))) { r.Error = "snapshot has no CURRENT"; return; }
-            Prune(snap, live, r);
+            if (o.Java && live.Count == 0) { r.Error = "snapshot has no region files"; return; }
+            if (!o.Java && !live.Any(n => n.Equals("CURRENT", StringComparison.OrdinalIgnoreCase))) { r.Error = "snapshot has no CURRENT"; return; }
+            Prune(snap, live, r, o.Java);
             r.Copied = live.Count;
             r.Mode = "hold";
         }
@@ -3132,10 +3238,12 @@ namespace MinecraftServerPanel.Minimap
         public Action BeforeRecheck;
         public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
         public Func<MapPalette> Palette;   // map colours (ServerPanel.cs: from the 3D view's atlas); asked just before drawing; null = built in
+        public bool Java;                  // the Java server's world (..\java\worlds\<world>, region files; --edition java)
     }
 
-    // ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--force]: one refresh started by the panel
-    // (MinimapScheduler). One at a time (WorkerMutex); stops early if the map was turned off or another world was selected.
+    // ServerPanel.exe --minimap-worker --app <app folder> --world <name> [--edition java] [--force]: one refresh started by the panel
+    // (MinimapScheduler). One at a time (WorkerMutex); stops early if the map was turned off, another world was selected or the
+    // server type was switched.
     // Result of every run: minimap\<world key>\run.txt (time, result, mode, error, ms); the tiles and state.json come from Render.
     static class PanelWorker
     {
@@ -3152,7 +3260,13 @@ namespace MinecraftServerPanel.Minimap
             }
         }
 
-        internal static string OutDir(string appDir, string world) { return Path.Combine(Path.Combine(appDir, "minimap"), WorldKey(world)); }
+        internal static string OutDir(string appDir, string world) { return OutDir(appDir, world, false); }
+
+        // Map folder of a world: minimap\<world key>; a Java world's key is that of "java:" + its name (':' is never part of a
+        // folder name), so a Bedrock and a Java world of the same name never share a cache (common.ps1 Get-MinimapDirKey).
+        internal static string DirKey(string world, bool java) { return WorldKey(java ? "java:" + world : world); }
+
+        internal static string OutDir(string appDir, string world, bool java) { return Path.Combine(Path.Combine(appDir, "minimap"), DirKey(world, java)); }
 
         // Is the map still wanted for this world (MinimapEnabled in the settings, the same world selected)?
         internal static string StillWanted(PanelWorkerOptions o)
@@ -3160,8 +3274,9 @@ namespace MinecraftServerPanel.Minimap
             string settings = null, properties = null;
             try { settings = Encoding.UTF8.GetString(Bin.ReadAllShared(Path.Combine(o.AppDir, "management-settings.json"))); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (settings == null || !Regex.IsMatch(settings, "\"MinimapEnabled\"\\s*:\\s*true\\b")) return "the map was turned off";
+            if (Regex.IsMatch(settings, "\"ServerEdition\"\\s*:\\s*\"java\"") != o.Java) return "the server type was switched";
             var root = Path.GetDirectoryName(o.AppDir) ?? o.AppDir;
-            try { properties = Encoding.UTF8.GetString(Bin.ReadAllShared(Path.Combine(Path.Combine(root, "bedrock"), "server.properties"))); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { properties = Encoding.UTF8.GetString(Bin.ReadAllShared(Path.Combine(Path.Combine(root, o.Java ? "java" : "bedrock"), "server.properties"))); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             string level = null;
             if (properties != null)
                 foreach (var line in properties.Split('\n'))
@@ -3192,8 +3307,9 @@ namespace MinecraftServerPanel.Minimap
             if (o.Background) NativeMethods.EnterBackgroundMode();
             Throttle.Enabled = o.Background;
             var root = Path.GetDirectoryName(o.AppDir) ?? o.AppDir;
-            var bedrock = Path.Combine(root, "bedrock");
-            var outDir = OutDir(o.AppDir, o.World);
+            var server = Path.Combine(root, o.Java ? "java" : "bedrock");
+            var worldDir = Path.Combine(Path.Combine(server, "worlds"), o.World);
+            var outDir = OutDir(o.AppDir, o.World, o.Java);
             Directory.CreateDirectory(outDir);
             var runPath = Path.Combine(outDir, "run.txt");
             var run = MinimapWorker.ReadKeyValues(runPath);
@@ -3218,12 +3334,14 @@ namespace MinecraftServerPanel.Minimap
                 && DateTime.UtcNow - new DateTime(lockedTicks, DateTimeKind.Utc) < LockedRetry;
             var snap = SnapshotManager.Take(new SnapshotOptions
             {
-                LiveDb = Path.Combine(Path.Combine(Path.Combine(bedrock, "worlds"), o.World), "db"),
+                // Java: the overworld's region folder (the 26.x layout or the classic one; the 26.x path while the world has none).
+                LiveDb = o.Java ? JavaWorld.RegionDir(worldDir, 0) ?? JavaWorld.ModernRegionDir(worldDir, 0) : Path.Combine(worldDir, "db"),
                 OutDir = outDir,
                 World = o.World,
                 CommandsDir = Path.Combine(o.AppDir, "commands"),
                 StatusFile = Path.Combine(o.AppDir, "status.json"),
-                ServerExe = Path.Combine(bedrock, "bedrock_server.exe"),
+                ServerExe = o.Java ? Path.Combine(Path.Combine(Path.Combine(server, "runtime"), "bin"), "java.exe") : Path.Combine(server, "bedrock_server.exe"),
+                Java = o.Java,
                 HostMutex = o.HostMutex,
                 ReadyTimeout = o.ReadyTimeout,
                 CopyBytesPerSecond = o.CopyBytesPerSecond,
@@ -3252,7 +3370,7 @@ namespace MinecraftServerPanel.Minimap
             try
             {
                 r = MinimapWorker.Render(new WorkerOptions { Source = SnapshotManager.SnapshotDir(outDir), Out = outDir, Force = o.Force, Mode = mode, Log = log,
-                    Palette = o.Palette != null ? o.Palette() : null });
+                    Palette = o.Palette != null ? o.Palette() : null, Java = o.Java });
             }
             catch (Exception e) { return finish("error", e.GetType().Name + ": " + e.Message); }
             run["generation"] = r.Generation.ToString(CultureInfo.InvariantCulture);

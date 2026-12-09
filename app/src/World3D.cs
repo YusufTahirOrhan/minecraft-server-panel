@@ -1445,14 +1445,40 @@ namespace MinecraftServerPanel.World3D
                     catch (InvalidDataException) { skipped++; continue; }
                     catch (ArgumentException) { skipped++; continue; }
                     if (s.Legacy || s.Runtime) { skipped++; continue; }
-                    if (s.Empty || s.Storages.Count == 0) continue;
-                    var sub = new Sub { Y = kv.Key, Blocks = s.Storages[0] };
-                    if (s.Storages.Count > 1 && !OnlyInvisible(s.Storages[1], res)) sub.Water = s.Storages[1];
-                    if (OnlyInvisible(sub.Blocks, res) && sub.Water == null) continue;
-                    l.Add(sub);
+                    AddSub(l, kv.Key, s, res);
                 }
                 decoded[c] = l;
             }
+            return Write(decoded, skipped, res, sx, sz, y1, depth, generation, atlasKey, st, clock);
+        }
+
+        // The same body from subchunks decoded elsewhere (a Java world: JavaMap.cs JavaArea, with Bedrock-style storages);
+        // skipped: subchunks or chunks that could not be read.
+        internal static byte[] Write(SortedDictionary<int, SubChunk>[] chunks, int skipped, BlockResolver res, int sx, int sz, int y1, int depth, uint generation, string atlasKey, AreaStats st)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var decoded = new List<Sub>[chunks.Length];
+            for (int c = 0; c < chunks.Length; c++)
+            {
+                var l = new List<Sub>();
+                foreach (var kv in chunks[c]) AddSub(l, kv.Key, kv.Value, res);
+                decoded[c] = l;
+            }
+            return Write(decoded, skipped, res, sx, sz, y1, depth, generation, atlasKey, st, clock);
+        }
+
+        static void AddSub(List<Sub> l, int y, SubChunk s, BlockResolver res)
+        {
+            if (s.Empty || s.Storages.Count == 0) return;
+            var sub = new Sub { Y = y, Blocks = s.Storages[0] };
+            if (s.Storages.Count > 1 && !OnlyInvisible(s.Storages[1], res)) sub.Water = s.Storages[1];
+            if (OnlyInvisible(sub.Blocks, res) && sub.Water == null) return;
+            l.Add(sub);
+        }
+
+        static byte[] Write(List<Sub>[] decoded, int skipped, BlockResolver res, int sx, int sz, int y1, int depth, uint generation, string atlasKey, AreaStats st,
+            System.Diagnostics.Stopwatch clock)
+        {
             int topLimit = FloorDiv(y1, 16);
             bool reduced = false;
             byte[] body;
@@ -1607,6 +1633,7 @@ namespace MinecraftServerPanel.World3D
         string readerDir;
         uint readerGeneration;
         BlockResolver resolver;
+        JavaBlocks javaBlocks;      // Java block names mapped (kept between areas)
         string resolverKey = "";
         bool resolverAtlas;
         readonly LinkedList<KeyValuePair<string, byte[]>> lru = new LinkedList<KeyValuePair<string, byte[]>>();
@@ -1621,13 +1648,22 @@ namespace MinecraftServerPanel.World3D
         static readonly System.Text.RegularExpressions.Regex DbFile = new System.Text.RegularExpressions.Regex(@"^(CURRENT|MANIFEST-[0-9]{1,20}|[0-9]{1,20}\.(ldb|sst|log))$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-        // State of the snapshot: FNV-1a over the database files' names, lengths and times; 0 if there is no snapshot (no CURRENT).
+        // A Java world's snapshot: region files (r.<x>.<z>.mca) and no database.
+        internal static bool IsJava(string snapDir)
+        {
+            return snapDir != null && !File.Exists(Path.Combine(snapDir, "CURRENT")) && JavaWorld.RegionFiles(snapDir).Count > 0;
+        }
+
+        // State of the snapshot: FNV-1a over the database files' names, lengths and times (Java: the region files'); 0 if there is
+        // no snapshot (no CURRENT, no region file).
         internal static uint Generation(string snapDir)
         {
-            if (snapDir == null || !File.Exists(Path.Combine(snapDir, "CURRENT"))) return 0;
+            if (snapDir == null || !Directory.Exists(snapDir)) return 0;
+            bool java = IsJava(snapDir);
+            if (!java && !File.Exists(Path.Combine(snapDir, "CURRENT"))) return 0;
             var parts = new List<string>();
             foreach (var f in new DirectoryInfo(snapDir).GetFiles())
-                if (DbFile.IsMatch(f.Name))
+                if (java ? JavaWorld.IsRegionFileName(f.Name) : DbFile.IsMatch(f.Name))
                     parts.Add(f.Name + ":" + f.Length.ToString(CultureInfo.InvariantCulture) + ":" + f.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
             parts.Sort(StringComparer.Ordinal);
             uint h = 2166136261;
@@ -1697,7 +1733,9 @@ namespace MinecraftServerPanel.World3D
         {
             if (BeforeBuild != null) BeforeBuild();
             var st = new AreaStats();
-            SortedDictionary<int, byte[]>[] chunks;
+            SortedDictionary<int, byte[]>[] chunks = null;
+            SortedDictionary<int, SubChunk>[] javaChunks = null;
+            int javaSkipped = 0;
             uint g;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             using (var guard = SnapshotLock.Acquire(SnapshotMutex, SnapshotWait))
@@ -1707,7 +1745,18 @@ namespace MinecraftServerPanel.World3D
                 if (g == 0) return new Result { Code = 404 };
                 var hit = Lookup(CacheKey(g, atlasKey, sx, sz, y1, depth));   // built while this request waited
                 if (hit != null) return new Result { Code = 200, Gzip = hit, Generation = g, Cached = true };
-                try
+                if (IsJava(snapDir))
+                {
+                    // Region files are read whole (a few MB each, only while the area is built): no reader is kept open.
+                    try
+                    {
+                        lock (sync) { if (reader != null) reader.Dispose(); reader = null; }
+                        if (javaBlocks == null || javaBlocks.Count > 16384) javaBlocks = new JavaBlocks();
+                        javaChunks = JavaArea.Read(snapDir, sx * AreaFormat.SectionChunks, sz * AreaFormat.SectionChunks, AreaFormat.SectionChunks, javaBlocks, out javaSkipped);
+                    }
+                    catch (Exception e) { return new Result { Code = 500, Error = e.GetType().Name + ": " + e.Message }; }
+                }
+                else try
                 {
                     DbReader db;
                     lock (sync)
@@ -1742,7 +1791,9 @@ namespace MinecraftServerPanel.World3D
                     resolverKey = atlasKey ?? "";
                     resolverAtlas = a != null;   // a description that cannot be read is not tried again until the key changes
                 }
-                var body = AreaFormat.Write(chunks, resolver, sx, sz, y1, depth, g, resolverAtlas ? resolverKey : null, st);
+                var body = javaChunks != null
+                    ? AreaFormat.Write(javaChunks, javaSkipped, resolver, sx, sz, y1, depth, g, resolverAtlas ? resolverKey : null, st)
+                    : AreaFormat.Write(chunks, resolver, sx, sz, y1, depth, g, resolverAtlas ? resolverKey : null, st);
                 var gz = AreaFormat.Gzip(body);
                 Builds++;
                 Store(CacheKey(g, atlasKey, sx, sz, y1, depth), gz);

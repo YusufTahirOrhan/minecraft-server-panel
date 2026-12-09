@@ -237,6 +237,92 @@ Start-MinimapSnapshot '..\x' (Get-Date)
 Start-MinimapSnapshot '' (Get-Date)
 Check ($script:rawItems.Count -eq 0 -and $null -eq $script:minimap -and -not (Test-Path -LiteralPath $snap)) 'invalid id ignored'
 
+# ================= Java: save-off -> save-all flush -> region files copied -> save-on =================
+. (Join-Path $fakeApp 'java.ps1')
+$script:javaMode = $true
+$jworld = 'Java Dünya'
+$jsnap = Get-MinimapSnapshotDir $jworld
+Check ($jsnap -ceq (Join-Path (Join-Path $MinimapDir (Get-MinimapDirKey $jworld $true)) 'snapshot') -and $jsnap -ne (Join-Path (Join-Path $MinimapDir (Get-MinimapWorldKey $jworld)) 'snapshot')) 'Java: snapshot folder of the "java:" key'
+$jregion = [IO.Path]::Combine($WorldsDir, $jworld, 'dimensions', 'minecraft', 'overworld', 'region')
+[void][IO.Directory]::CreateDirectory($jregion)
+[IO.File]::WriteAllBytes((Join-Path $jregion 'r.0.0.mca'), (New-Bytes 9000 5))
+[IO.File]::WriteAllBytes((Join-Path $jregion 'r.-3.7.mca'), (New-Bytes 100 6))
+[IO.File]::WriteAllBytes((Join-Path $jregion 'r.0.0.mca.tmp'), (New-Bytes 10 7))
+Check ((Get-JavaRegionDir (Join-Path $WorldsDir $jworld)) -ceq $jregion -and $null -eq (Get-JavaRegionDir (Join-Path $WorldsDir 'none'))) 'Java: region folder found (26.x layout); none -> $null'
+function Reset-JavaMapState {
+  Reset-MapState
+  $script:status.World = $jworld
+  if (Test-Path -LiteralPath $jsnap) { Remove-Item -LiteralPath $jsnap -Recurse -Force }
+}
+function Read-JavaResult([string]$id) {
+  $p = Join-Path $jsnap ('ready-' + $id + '.json')
+  if (-not (Test-Path -LiteralPath $p)) { return $null }
+  return ([IO.File]::ReadAllText($p, $utf8) | ConvertFrom-Json)
+}
+Reset-JavaMapState
+$t0 = Get-Date
+Start-MinimapSnapshot 'j1' $t0
+Check (($script:rawItems -join '|') -ceq 'save-off' -and $script:minimap.Stage -ceq 'off') 'Java: save-off sent first'
+Check (-not (Receive-MinimapLine '[12:00:01 INFO]: <Ali> System chat: Automatic saving is now disabled') -and -not $script:minimap.OffAck) 'Java: a chat line is not an answer'
+Check ((Receive-MinimapLine '[12:00:01 INFO]: System chat: Automatic saving is now disabled') -and $script:minimap.OffAck) 'Java: save-off answer taken (kept out of the log)'
+Step-MinimapSnapshot $t0.AddMilliseconds(100)
+Check (($script:rawItems -join '|') -ceq 'save-off|save-all flush' -and $script:minimap.Stage -ceq 'flush') 'Java: then save-all flush'
+Check ((Receive-MinimapLine '[12:00:02 INFO]: System chat: Saving the game (this may take a moment!)') -and -not $script:minimap.Flushed) 'Java: "Saving the game" taken, still waiting'
+Step-MinimapSnapshot $t0.AddMilliseconds(200)
+Check ($null -ne $script:minimap -and ($script:rawItems -join '|') -ceq 'save-off|save-all flush') 'Java: nothing copied before "Saved the game"'
+Check ((Receive-MinimapLine '[12:00:03 INFO]: System chat: Saved the game') -and $script:minimap.Flushed) 'Java: "Saved the game" taken'
+Step-MinimapSnapshot $t0.AddMilliseconds(300)
+$jr = Read-JavaResult 'j1'
+Check ($null -eq $script:minimap -and ($script:rawItems -join '|') -ceq 'save-off|save-all flush|save-on') 'Java: copied, then save-on'
+Check ($jr.Ok -eq $true -and $jr.Mode -ceq 'hold' -and $jr.World -ceq $jworld -and @($jr.Files).Count -eq 2 -and @($jr.Files | Where-Object { $_.Name -ceq 'r.0.0.mca' -and $_.Length -eq 9000 }).Count -eq 1) ('Java: result lists the region files: ' + ($jr | ConvertTo-Json -Compress -Depth 3))
+Check ((Test-SameRegionFile (Join-Path $jregion 'r.0.0.mca') (Join-Path $jsnap 'r.0.0.mca')) -and [IO.File]::Exists((Join-Path $jsnap 'r.-3.7.mca')) -and -not [IO.File]::Exists((Join-Path $jsnap 'r.0.0.mca.tmp'))) 'Java: region files copied, other files not'
+Check ((Receive-MinimapLine '[12:00:04 INFO]: System chat: Automatic saving is now enabled') -and -not (Receive-MinimapLine '[12:00:04 INFO]: Ali joined the game')) 'Java: the late save-on answer is swallowed, other lines are not'
+# A copy that is already the same is not written again (same length and header).
+$copyTime = [IO.File]::GetLastWriteTimeUtc((Join-Path $jsnap 'r.0.0.mca'))
+$script:minimapLastHold = [datetime]::MinValue
+$script:rawItems.Clear()
+Start-MinimapSnapshot 'j2' $t0.AddMinutes(5)
+[void](Receive-MinimapLine '[12:05:01 INFO]: System chat: Saving is already turned off')
+Step-MinimapSnapshot $t0.AddMinutes(5).AddMilliseconds(100)
+[void](Receive-MinimapLine '[12:05:02 INFO]: System chat: Saved the game')
+Step-MinimapSnapshot $t0.AddMinutes(5).AddMilliseconds(200)
+Check ((Read-JavaResult 'j2').Ok -eq $true -and [IO.File]::GetLastWriteTimeUtc((Join-Path $jsnap 'r.0.0.mca')) -eq $copyTime -and ($script:rawItems -join '|') -ceq 'save-off|save-all flush|save-on') 'Java: an unchanged region file is not copied again ("already turned off" accepted)'
+# save-all fails: save-on, error.
+Reset-JavaMapState
+Start-MinimapSnapshot 'j3' $t0
+[void](Receive-MinimapLine '[12:00:01 INFO]: System chat: Automatic saving is now disabled')
+Step-MinimapSnapshot $t0.AddMilliseconds(100)
+[void](Receive-MinimapLine '[12:00:02 INFO]: System chat: Unable to save the game (is there enough disk space?)')
+Step-MinimapSnapshot $t0.AddMilliseconds(200)
+Check ($null -eq $script:minimap -and ($script:rawItems -join '|') -ceq 'save-off|save-all flush|save-on' -and (Read-JavaResult 'j3').Mode -ceq 'error' -and (Read-JavaResult 'j3').Reason -ceq (Get-LocalizedText 'sunucu dünyayı kaydedemedi' 'the server could not save the world')) 'Java: save-all failed -> save-on, error'
+# No answer: save-on after the cap.
+Reset-JavaMapState
+Start-MinimapSnapshot 'j4' $t0
+Step-MinimapSnapshot $t0.AddSeconds(29)
+Check ($null -ne $script:minimap) 'Java: still waiting at 29 s'
+Step-MinimapSnapshot $t0.AddSeconds(30)
+Check ($null -eq $script:minimap -and ($script:rawItems -join '|') -ceq 'save-off|save-on' -and (Read-JavaResult 'j4').Reason -ceq ((Get-LocalizedText 'sunucu dünyayı {0} saniyede kaydetmedi' 'the server did not save the world within {0} seconds') -f 30) -and @(Get-Messages | Where-Object { $_ -like ((Get-LocalizedText 'WARNING: harita anlık görüntüsü alınamadı' 'WARNING: the map snapshot failed') + '*') }).Count -eq 1) 'Java: no answer -> save-on at the cap, warning'
+# A save command typed on the console during a snapshot ends it (save-on first); the typed save-off is tracked.
+Reset-JavaMapState
+Start-MinimapSnapshot 'j5' $t0
+Register-ConsoleCommand 'save-all' $t0
+Check ($null -eq $script:minimap -and ($script:rawItems -join '|') -ceq 'save-off|save-on' -and (Read-JavaResult 'j5').Mode -ceq 'error') 'Java: a typed save command ends the snapshot (save-on)'
+Register-ConsoleCommand '/save-off' $t0
+Start-MinimapSnapshot 'j6' $t0.AddMinutes(5)
+Check ((Read-JavaResult 'j6').Reason -ceq 'user save hold') 'Java: refused while the user turned saving off'
+Register-ConsoleCommand 'save-on' $t0
+# A world without region files: save-on, error.
+Reset-JavaMapState
+$script:status.World = 'No Regions'
+Start-MinimapSnapshot 'j7' $t0
+[void](Receive-MinimapLine '[12:00:01 INFO]: System chat: Automatic saving is now disabled')
+Step-MinimapSnapshot $t0.AddMilliseconds(100)
+[void](Receive-MinimapLine '[12:00:02 INFO]: System chat: Saved the game')
+Step-MinimapSnapshot $t0.AddMilliseconds(200)
+$j7 = [IO.File]::ReadAllText((Join-Path (Get-MinimapSnapshotDir 'No Regions') 'ready-j7.json'), $utf8) | ConvertFrom-Json
+Check ($j7.Mode -ceq 'error' -and $j7.Reason -like ('*' + (Get-LocalizedText 'dünyada bölge dosyası yok' 'the world has no region files')) -and ($script:rawItems -join '|') -ceq 'save-off|save-all flush|save-on') 'Java: no region folder -> error, save-on'
+$script:javaMode = $false
+
 # ================= wiring in the host source =================
 $src = [IO.File]::ReadAllText((Join-Path $fakeApp 'server-host.ps1'), [Text.Encoding]::UTF8)
 $catchAt = $src.LastIndexOf("`r`n} catch {`r`n")

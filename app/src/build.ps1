@@ -82,7 +82,7 @@ foreach ($dimension in 180, 192, 512) {
   [IO.File]::WriteAllBytes((Join-Path $webRoot ('icon-' + $dimension + '.png')), (New-IconBitmap $dimension $true))
 }
 
-# Sources: every .cs file in this folder (ServerPanel.cs, Minimap.cs; setup.ps1 copies src\*.cs).
+# Sources: every .cs file in this folder (ServerPanel.cs, Minimap.cs, JavaMap.cs, ...; setup.ps1 copies src\*.cs).
 $sources = @(Get-ChildItem -LiteralPath $src -File | Where-Object { $_.Extension -ieq '.cs' } | Sort-Object Name | ForEach-Object { $_.FullName })
 # The version attributes are compiled from a temporary file (deleted right after), so nothing is written into the source folder.
 $versionSource = Join-Path ([IO.Path]::GetTempPath()) ('ServerPanel-version-' + [Guid]::NewGuid().ToString('N') + '.cs')

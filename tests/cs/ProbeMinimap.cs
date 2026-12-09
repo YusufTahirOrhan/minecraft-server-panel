@@ -8,7 +8,7 @@ using System.Linq;
 using System.Text;
 using MinecraftServerPanel.Minimap;
 
-static class ProbeMinimap
+static partial class ProbeMinimap
 {
     static int good, bad;
     static string Work;
@@ -42,7 +42,8 @@ static class ProbeMinimap
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
         var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests,
-            DecoderTests, RenderTests, PaletteTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke };
+            DecoderTests, RenderTests, PaletteTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke,
+            JavaNbtTests, JavaRegionFileTests, JavaSectionTests, JavaBlockNameTests, JavaLayoutTests, JavaRenderTests, JavaSnapshotTests };
         foreach (var t in tests)
         {
             try { t(); }

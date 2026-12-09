@@ -14,8 +14,9 @@
 #    starts anything; a server started after the time is only stopped at the next day's time.
 #  - If online play is on (InternetEnabled), starts and watches the playit agent (playitd) when the server is ready;
 #    stops it before the server stops.
-#  - If the world map is on (MinimapEnabled), copies the world database for the panel's map worker when it asks
-#    (__MINIMAP_SNAPSHOT__: save hold / save query / save resume, see "Map snapshot" below).
+#  - If the world map is on (MinimapEnabled), copies the world database (Java: the overworld's region files) for the panel's map
+#    worker when it asks (__MINIMAP_SNAPSHOT__: save hold / save query / save resume; Java: save-off / save-all flush / save-on;
+#    see "Map snapshot" below).
 #  - On shutdown, backs up the world (last 10 backups) and restores the power (if changed) and sleep settings.
 #  - When Windows shuts down or the user signs out (notified through a hidden window), restores the changed power settings at once and
 #    sends 'stop' to the server (the world is saved).
@@ -571,7 +572,7 @@ function Update-ManagementSettings {
   $script:settingTime = Get-Date
   $new = Get-ManagementSettings -Strict
   if ($null -eq $new) { return }   # the file could not be read right now (the panel is writing it): keep the old settings, retry in 5 s
-  if ($script:javaMode) { $new.InternetEnabled = $false; $new.MinimapEnabled = $false }   # Bedrock-only features
+  if ($script:javaMode) { $new.InternetEnabled = $false }   # Bedrock-only feature
   if ($new.AutoShutdownMinutes -ne $script:settings.AutoShutdownMinutes) { Write-Log ((Get-LocalizedText 'Otomatik kapanma ayarı değişti. ' 'Automatic shutdown setting changed. ') + (Get-AutoShutdownDescription $new.AutoShutdownMinutes)) }
   if ($new.WelcomeEnabled -ne $script:settings.WelcomeEnabled) {
     if ($new.WelcomeEnabled) { Write-Log (Get-LocalizedText 'Hoş geldin mesajı açıldı.' 'Welcome message turned on.') } else { Write-Log (Get-LocalizedText 'Hoş geldin mesajı kapatıldı.' 'Welcome message turned off.') }
@@ -833,6 +834,8 @@ function Receive-JavaPositionLine([string]$s) {
 # CURRENT, MANIFEST-*, *.log (and tables the worker has not copied yet) are copied to app\minimap\<world key>\snapshot, each
 # cut to the length BDS listed -> 'save resume'. Once 'save hold' was sent, 'save resume' is ALWAYS sent: right after the copy
 # (finally), after $MinimapHoldCapSeconds at the latest, before a shutdown goes on (Start-ServerShutdown) and in the outer catch.
+# Java: 'save-off' -> 'save-all flush' (until "Saved the game") -> the overworld's region files that differ from the snapshot's copy
+# (length or 8 KiB header) are copied whole -> 'save-on', with the same "always resume" rule; Files then lists every region file.
 # The answer for the worker is snapshot\ready-<id>.json (Ok, Mode: hold | locked | refused | error, Reason, Files). The BDS lines
 # of this exchange are not written to the log. No snapshot while the user holds saving from the console ('save hold' typed),
 # during a shutdown, before the server is ready, with the map turned off, or within $MinimapHoldGapSeconds of the last hold.
@@ -897,7 +900,7 @@ function ConvertFrom-SaveQueryList([string]$line, [string]$world, [switch]$AllFi
   return @{ Files = $files; Rejected = $rejected }
 }
 
-function Get-MinimapSnapshotDir([string]$world) { Join-Path (Join-Path $MinimapDir (Get-MinimapWorldKey $world)) 'snapshot' }
+function Get-MinimapSnapshotDir([string]$world) { Join-Path (Join-Path $MinimapDir (Get-MinimapDirKey $world ([bool]$script:javaMode))) 'snapshot' }
 
 # Copies exactly $length bytes of a world database file (opened so that BDS can keep writing, renaming and deleting it) to
 # <target>.tmp, then puts it in place. A file shorter than listed is an error.
@@ -951,7 +954,7 @@ function Write-MinimapResult($m) {
 
 # Why a snapshot cannot start now ($null: it can).
 function Get-MinimapRefusal([datetime]$now) {
-  if ($script:javaMode -or -not $script:settings.MinimapEnabled) { return 'disabled' }   # no world map for the Java server
+  if (-not $script:settings.MinimapEnabled) { return 'disabled' }
   if ($shutdown) { return 'stopping' }
   if ([string]$status.Status -ne 'running') { return 'not running' }
   if (-not $status.World) { return 'no world' }
@@ -965,7 +968,8 @@ function Start-MinimapSnapshot([string]$id, [datetime]$now) {
   if ($id -cnotmatch '^[0-9A-Za-z]{1,40}$') { return }
   $world = [string]$status.World
   $m = @{ Id = $id; World = $world; Dir = $null; HoldSent = $null; ResumeTime = $null; NextQuery = $null; Ready = $false; List = $null
-          Listed = @(); Queries = 0; Ok = $false; Mode = 'refused'; Reason = $null }
+          Listed = @(); Queries = 0; Ok = $false; Mode = 'refused'; Reason = $null; Java = [bool]$script:javaMode; Stage = 'hold'; OffAck = $false
+          Flushed = $false; FlushFailed = $false }
   if ($world) { $m.Dir = Get-MinimapSnapshotDir $world }
   $m.Reason = Get-MinimapRefusal $now
   if ($m.Reason) { Write-MinimapResult $m; return }
@@ -978,11 +982,18 @@ function Start-MinimapSnapshot([string]$id, [datetime]$now) {
   $m.HoldSent = $now
   $m.NextQuery = $now.AddMilliseconds($MinimapQueryFirstMs)
   $m.Mode = 'error'
+  if ($m.Java) {
+    $m.Stage = 'off'
+    try { Send-ServerInputRaw $LiveBackupJava.Off }
+    catch { Stop-MinimapSnapshot ((Get-LocalizedText 'save-off gönderilemedi: ' 'could not send save-off: ') + $_.Exception.Message) $now }
+    return
+  }
   try { Send-ServerInputRaw $MinimapBds.Hold }
   catch { Stop-MinimapSnapshot ((Get-LocalizedText 'save hold gönderilemedi: ' 'could not send save hold: ') + $_.Exception.Message) $now }
 }
 
-# Ends the snapshot in progress: 'save resume' (always, once 'save hold' was sent), then the result for the worker.
+# Ends the snapshot in progress: 'save resume' (always, once 'save hold' was sent; Java: 'save-on' once 'save-off' was sent), then
+# the result for the worker.
 # $reason: $null on success, else why it ended early (also logged as a warning).
 function Stop-MinimapSnapshot([string]$reason, [datetime]$now) {
   $m = $script:minimap
@@ -991,8 +1002,10 @@ function Stop-MinimapSnapshot([string]$reason, [datetime]$now) {
     if ($m.HoldSent -and -not $m.ResumeTime) {
       $m.ResumeTime = $now
       $script:minimapSwallowUntil = $now.AddSeconds($MinimapSwallowSeconds)
-      try { Send-ServerInputRaw $MinimapBds.Resume }
-      catch { Write-Log ((Get-LocalizedText 'WARNING: harita için save resume gönderilemedi: ' 'WARNING: could not send save resume for the map: ') + $_.Exception.Message) }
+      $command = $MinimapBds.Resume
+      if ($m.Java) { $command = $LiveBackupJava.On }
+      try { Send-ServerInputRaw $command }
+      catch { Write-Log (((Get-LocalizedText 'WARNING: harita için kayıt sürdürülemedi ({0}): ' 'WARNING: could not resume saving for the map ({0}): ') -f $command) + $_.Exception.Message) }
     }
   } finally {
     $script:minimap = $null
@@ -1012,9 +1025,11 @@ function Step-MinimapSnapshot([datetime]$now) {
   $m = $script:minimap
   if (-not $m) { return }
   if (($now - $m.HoldSent).TotalSeconds -ge $MinimapHoldCapSeconds) {
-    Stop-MinimapSnapshot ((Get-LocalizedText 'BDS {0} saniyede dosya listesini vermedi' 'BDS did not list the files within {0} seconds') -f $MinimapHoldCapSeconds) $now
+    if ($m.Java) { Stop-MinimapSnapshot ((Get-LocalizedText 'sunucu dünyayı {0} saniyede kaydetmedi' 'the server did not save the world within {0} seconds') -f $MinimapHoldCapSeconds) $now }
+    else { Stop-MinimapSnapshot ((Get-LocalizedText 'BDS {0} saniyede dosya listesini vermedi' 'BDS did not list the files within {0} seconds') -f $MinimapHoldCapSeconds) $now }
     return
   }
+  if ($m.Java) { Step-JavaMinimapSnapshot $m $now; return }
   if ($null -ne $m.List) {
     $reason = $null
     $copyTime = [Diagnostics.Stopwatch]::StartNew()
@@ -1049,9 +1064,53 @@ function Step-MinimapSnapshot([datetime]$now) {
   }
 }
 
+# Java: after "Saved the game" the region files are copied (saving is off), then 'save-on' (Stop-MinimapSnapshot).
+function Step-JavaMinimapSnapshot($m, [datetime]$now) {
+  if ($m.Stage -eq 'off') {
+    if ($m.OffAck) {
+      try { $m.Stage = 'flush'; Send-ServerInputRaw $LiveBackupJava.Flush }
+      catch { Stop-MinimapSnapshot ((Get-LocalizedText 'save-all gönderilemedi: ' 'could not send save-all: ') + $_.Exception.Message) $now }
+    }
+    return
+  }
+  if ($m.FlushFailed) { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu dünyayı kaydedemedi' 'the server could not save the world') $now; return }
+  if (-not $m.Flushed) { return }
+  $reason = $null
+  $copyTime = [Diagnostics.Stopwatch]::StartNew()
+  try {
+    $dir = Get-JavaRegionDir (Join-Path $WorldsDir $m.World)
+    if (-not $dir) { throw (Get-LocalizedText 'dünyada bölge dosyası yok' 'the world has no region files') }
+    $listed = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter 'r.*.mca' | Where-Object { $_.Name -match $JavaRegionFilePattern })) {
+      $target = Join-Path $m.Dir $f.Name
+      if (-not (Test-SameRegionFile $f.FullName $target)) { Copy-SnapshotFile $f.FullName $target $f.Length }
+      $listed.Add(@{ Name = $f.Name; Length = [long]$f.Length })
+    }
+    if ($listed.Count -eq 0) { throw (Get-LocalizedText 'dünyada bölge dosyası yok' 'the world has no region files') }
+    $m.Listed = $listed.ToArray()
+    $m.Ok = $true
+    $m.Mode = 'hold'
+  } catch {
+    if (Test-SharingViolation $_.Exception) {
+      $m.Mode = 'locked'
+      $reason = (Get-LocalizedText 'sunucu dünya dosyalarını kilitli tutuyor; harita yalnızca sunucu kapalıyken yenilenir: ' 'the server keeps the world files locked; the map only refreshes while the server is stopped: ') + $_.Exception.GetBaseException().Message
+    } else { $reason = (Get-LocalizedText 'dosyalar kopyalanamadı: ' 'could not copy the files: ') + $_.Exception.GetBaseException().Message }
+  } finally { Stop-MinimapSnapshot $reason ($now + $copyTime.Elapsed) }
+}
+
 # If a server output line belongs to the snapshot exchange, takes it and returns $true (such lines are not logged).
 function Receive-MinimapLine([string]$s) {
   $m = $script:minimap
+  if ($script:javaMode) {
+    if (-not $m -and (Get-Date) -gt $script:minimapSwallowUntil) { return $false }
+    $k = Get-JavaSaveAnswer $s
+    if (-not $k) { return $false }
+    if (-not $m) { return $true }   # 'save-on' answered shortly after the resume
+    if ($k -ceq 'OffAck' -and $m.Stage -eq 'off') { $m.OffAck = $true }
+    elseif ($k -ceq 'FlushAck' -and $m.Stage -eq 'flush') { $m.Flushed = $true }
+    elseif ($k -ceq 'Failed' -and $m.Stage -eq 'flush') { $m.FlushFailed = $true }
+    return $true
+  }
   if (-not $m) {
     if ((Get-Date) -gt $script:minimapSwallowUntil) { return $false }
     # Shortly after the resume: its answer and a late answer to an earlier query.
@@ -1085,6 +1144,7 @@ function Register-ConsoleCommand([string]$line, [datetime]$now) {
   if ($script:javaMode) {
     if ($line -notmatch '^\s*/?save-(on|off|all)\b') { return }
     if ($script:liveBackup) { Stop-LiveBackup $typed $now }
+    if ($script:minimap) { Stop-MinimapSnapshot $typed $now }
     if ($line -match '^\s*/?save-off\b') { $script:userSaveHold = $true }
     elseif ($line -match '^\s*/?save-on\b') { $script:userSaveHold = $false }
     return
@@ -2420,9 +2480,8 @@ try {
     if ($script:javaLoadError) { throw ((Get-LocalizedText 'java.ps1 yüklenemedi: ' 'Could not load java.ps1: ') + $script:javaLoadError) }
     if (-not (Test-Path -LiteralPath $ServerExe) -or -not (Test-Path -LiteralPath $PaperJar)) { throw (Get-LocalizedText 'Java sunucusu kurulu değil (java\paper.jar ya da java\runtime eksik). Panelde Java sunucusunu kurun.' 'The Java server is not installed (java\paper.jar or java\runtime is missing). Install the Java server in the panel.') }
     if (-not (Test-JavaEula (Join-Path $ServerDir 'eula.txt'))) { throw (Get-LocalizedText 'Minecraft EULA kabul edilmemiş (java\eula.txt). Panelde Java sunucusu kurulurken EULA''yı kabul edin.' 'The Minecraft EULA has not been accepted (java\eula.txt). Accept the EULA in the panel when installing the Java server.') }
-    # Bedrock-only features stay off for the Java server: online play (playit) and the world map.
+    # A Bedrock-only feature stays off for the Java server: online play (playit).
     $script:settings.InternetEnabled = $false
-    $script:settings.MinimapEnabled = $false
     [void][IO.Directory]::CreateDirectory($JavaStateDir)   # app\java: player history and positions of the Java server
     $script:paperInfo = Read-PaperInfo
     $script:serverVersion = Get-PaperVersionText $script:paperInfo

@@ -97,7 +97,7 @@ $expectedSorted = [string[]]$expected.Clone(); [Array]::Sort($expectedSorted, [S
 $entries = Get-ZipEntries $Zip
 $names = @($entries | ForEach-Object { $_.Name })
 Check (($names -join '|') -ceq ($expectedSorted -join '|')) ('B ZIP holds exactly the tracked release files, in ordinal order (' + $names.Count + ')') (($names -join ', ') + ' VS ' + ($expectedSorted -join ', '))
-foreach ($must in @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'app/VERSION', 'app/common.ps1', 'app/uninstall.ps1', 'app/migrate.ps1', 'app/java.ps1', 'app/java-update.ps1', 'app/live-backup.ps1', 'app/update.ps1', 'app/auto-update.ps1', 'app/app-update.ps1', 'app/src/ServerPanel.cs', 'app/src/build.ps1', 'app/panel/index.html', 'app/panel/panel.js', 'app/panel/world3d.js', 'app/panel/world3d-mesh.js', 'app/panel/world3d-worker.js')) {
+foreach ($must in @('Setup.cmd', 'setup.ps1', 'Uninstall.cmd', 'README.md', 'README.tr.md', 'app/VERSION', 'app/common.ps1', 'app/uninstall.ps1', 'app/migrate.ps1', 'app/java.ps1', 'app/java-update.ps1', 'app/live-backup.ps1', 'app/update.ps1', 'app/auto-update.ps1', 'app/app-update.ps1', 'app/src/ServerPanel.cs', 'app/src/JavaMap.cs', 'app/src/build.ps1', 'app/panel/index.html', 'app/panel/panel.js', 'app/panel/world3d.js', 'app/panel/world3d-mesh.js', 'app/panel/world3d-worker.js')) {
   Check ($names -ccontains $must) ('B ZIP contains ' + $must)
 }
 Check (@($names | Where-Object { $_ -match '^(tests|tools|\.github|dist)/|^\.git|\.(exe|dll|pdb|json|zip|log|tmp)$|/icon-[0-9]+\.png$' }).Count -eq 0) 'B no tests, tools, CI, git files, executables, runtime data or build output' (($names | Where-Object { $_ -match '^(tests|tools|\.github)/|^\.git|\.(exe|json)$' }) -join ', ')
@@ -123,7 +123,7 @@ $repoFiles = @(Invoke-Git $Repo @('-c', 'core.quotepath=off', 'ls-files', '--cac
 $packFiles = @(@($repoFiles) + @($names) | Where-Object { $_ -imatch $mojang })
 Check ($packFiles.Count -eq 0) 'B licence guard: no terrain_texture.json, blocks.json, flipbook/biome files, textures/blocks/*, .tga, atlas or map-colours.txt in the repository or the ZIP' ($packFiles -join ', ')
 Check (@(@('textures/blocks/stone.png', 'x/resource_pack/blocks.json', 'textures/terrain_texture.json', 'world3d/atlas/0123456789ab/atlas.png', 'app/world3d/atlas/0123456789ab/map-colours.txt', 'map-colours.txt') | Where-Object { $_ -inotmatch $mojang }).Count -eq 0) 'B licence guard pattern catches pack files and the derived map colours (self-check)'
-Check (@(@('app/src/Minimap.cs', 'docs/map-colours.md', 'tests/cs/ProbeWorld3D.cs', 'app/panel/world3d.js') | Where-Object { $_ -imatch $mojang }).Count -eq 0) 'B licence guard pattern does not catch the app''s own files (self-check)'
+Check (@(@('app/src/Minimap.cs', 'app/src/JavaMap.cs', 'docs/map-colours.md', 'tests/cs/ProbeWorld3D.cs', 'app/panel/world3d.js') | Where-Object { $_ -imatch $mojang }).Count -eq 0) 'B licence guard pattern does not catch the app''s own files (self-check)'
 
 # ------------------------------------------------------------------ C. reproducible
 Start-Sleep -Seconds 2

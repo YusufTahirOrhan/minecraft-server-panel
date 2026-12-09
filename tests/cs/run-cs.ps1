@@ -39,13 +39,14 @@ Copy-Item -LiteralPath (Join-Path $b 'app\panel') -Destination $k2 -Recurse   # 
 if ($LASTEXITCODE -ne 0) { throw 'feature probe compile failed' }
 & (Join-Path $w 'ProbeFeatures.exe') (Join-Path $k2 'ServerPanel.exe')
 $second = $LASTEXITCODE
-# Minimap reader/renderer (app\src\Minimap.cs): compiled directly with the synthetic LevelDB fixture; writes only below minimap-work.
-& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeMinimap.exe')) /r:System.Drawing.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $src 'src\Minimap.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeMinimap.cs')
+# Minimap reader/renderer (app\src\Minimap.cs; Java worlds: app\src\JavaMap.cs): compiled directly with the synthetic LevelDB and
+# region-file fixtures; writes only below minimap-work.
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeMinimap.exe')) /r:System.Drawing.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\JavaMap.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'JavaRegionFixture.cs') (Join-Path $t 'ProbeMinimap.cs') (Join-Path $t 'ProbeJavaMap.cs')
 if ($LASTEXITCODE -ne 0) { throw 'minimap probe compile failed' }
 & (Join-Path $w 'ProbeMinimap.exe') (Join-Path $w 'minimap-work')
 $third = $LASTEXITCODE
 # 3D view (app\src\World3D.cs with Minimap.cs): synthetic packs and worlds only; writes only below world3d-work.
-& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'ProbeWorld3D.cs') (Join-Path $t 'ProbeWorld3DModels.cs') (Join-Path $t 'ProbeWorld3DArea.cs')
+& $csc /nologo /optimize+ ('/out:' + (Join-Path $w 'ProbeWorld3D.exe')) /r:System.Drawing.dll /r:System.IO.Compression.dll (Join-Path $src 'src\MutexNames.cs') (Join-Path $src 'src\Minimap.cs') (Join-Path $src 'src\JavaMap.cs') (Join-Path $src 'src\World3D.cs') (Join-Path $t 'LevelDbFixture.cs') (Join-Path $t 'JavaRegionFixture.cs') (Join-Path $t 'ProbeWorld3D.cs') (Join-Path $t 'ProbeWorld3DModels.cs') (Join-Path $t 'ProbeWorld3DArea.cs') (Join-Path $t 'ProbeWorld3DJava.cs')
 if ($LASTEXITCODE -ne 0) { throw 'world3d probe compile failed' }
 & (Join-Path $w 'ProbeWorld3D.exe') (Join-Path $w 'world3d-work')
 $fourth = $LASTEXITCODE

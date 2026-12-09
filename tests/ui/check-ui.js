@@ -88,7 +88,10 @@ console.log('$() id count:', jsIds.size, 'HTML ids:', ids.length);
 // Server type (Bedrock / Java): Bedrock-only cards carry data-bedrock; quick commands whose Bedrock form is not valid on the
 // Java server have a data-command-java variant; the switch and the Java setup card exist.
 const tagOf = (id) => { const m = html.match(new RegExp('<[a-z]+[^>]*\\sid="' + id + '"[^>]*>')); return m ? m[0] : ''; };
-for (const id of ['cardMap', 'cardInternet', 'cardPacks', 'importWorld']) if (!/\sdata-bedrock[\s>]/.test(tagOf(id))) fail('Bedrock-only part without data-bedrock: ' + id);
+for (const id of ['cardInternet', 'cardPacks', 'importWorld']) if (!/\sdata-bedrock[\s>]/.test(tagOf(id))) fail('Bedrock-only part without data-bedrock: ' + id);
+// The world map, its settings and the 3D view work for Java worlds too.
+for (const id of ['cardMap', 'rowMinimap', 'rowMinimapInterval', 'noteMinimap', 'rowWorld3dPack', 'noteWorld3dAtlas', 'noteWorld3dPack']) if (/\sdata-bedrock[\s>]/.test(tagOf(id))) fail('map part hidden for Java (data-bedrock): ' + id);
+if (/s\.view3d\.classList\.toggle\('hidden', !\(!isJava\(\)/.test(js)) fail('3D view button hidden for Java');
 for (const id of ['cardJavaSetup', 'allowlistOnlineMode', 'rowPvp']) if (!/\sdata-java[\s>]/.test(tagOf(id))) fail('Java-only part without data-java: ' + id);
 for (const id of ['editionSwitch', 'btnEditionBedrock', 'btnEditionJava', 'formJavaSetup', 'javaEula', 'javaMemory', 'btnJavaInstall']) if (!tagOf(id)) fail('missing: ' + id);
 for (const m of html.matchAll(/<button[^>]*\sdata-command="([^"]*)"[^>]*>/g)) {

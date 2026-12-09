@@ -759,6 +759,13 @@ function Get-MinimapWorldKey([string]$world) {
   return (-join ($h[0..5] | ForEach-Object { $_.ToString('x2') }))
 }
 
+# Map folder name of a world: Get-MinimapWorldKey of its name, of "java:" + its name for the Java server's worlds (':' is never part of
+# a folder name, so a Bedrock and a Java world of the same name never share a map; the panel's PanelWorker.DirKey).
+function Get-MinimapDirKey([string]$world, [bool]$java) {
+  if ($java) { return (Get-MinimapWorldKey ('java:' + $world)) }
+  return (Get-MinimapWorldKey $world)
+}
+
 # Escapes text to go inside a JSON string (without the surrounding quotes). Non-ASCII characters become
 # \uXXXX, so tellraw texts sent to the game and restore.ps1's result line survive whatever code
 # page they are read with.

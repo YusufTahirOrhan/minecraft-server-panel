@@ -183,7 +183,7 @@ static partial class ProbeFeatures
             Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("EULA"), "start refused without the EULA", y);
 
             WriteSettings("{\"ServerEdition\":\"java\",\"MinimapEnabled\":true}");
-            Equal(P.GetMethod("MinimapTick", SF).Invoke(null, new object[] { DateTime.UtcNow }), "java", "world map: no run for the Java server", null);
+            JavaMapTickTests(javaRoot);
 
             y = J(Post("/api/edition", "{\"edition\":\"bedrock\"}"));
             Check((bool)D(y, "done") && CurrentEdition() == "bedrock" && ReadSettings().Contains("\"ServerEdition\":\"bedrock\""), "switch back to Bedrock", y);
@@ -201,6 +201,41 @@ static partial class ProbeFeatures
             else WriteSettings(saved);
             try { if (Directory.Exists(javaRoot)) Directory.Delete(javaRoot, true); } catch { }
             try { File.Delete(Path.Combine(AppDir, "versions-java.json")); } catch { }
+        }
+    }
+
+    // The map scheduler with the Java server: the world's overworld region folder decides "no world"; the worker is started for the
+    // Java world (the panel adds --edition java). The scheduler state is put back afterwards.
+    static void JavaMapTickTests(string javaRoot)
+    {
+        var names = new[] { "minimapStarter", "minimapRunNow", "minimapLastStart", "minimapPlayersSeen", "minimapDbStamp", "minimapStampWorld", "minimapStampAfterRun" };
+        var old = names.Select(n => P.GetField(n, SF).GetValue(null)).ToArray();
+        var props = Path.Combine(javaRoot, "server.properties");
+        var oldProps = File.Exists(props) ? File.ReadAllText(props) : null;
+        var starts = new List<string>();
+        try
+        {
+            P.GetField("minimapStarter", SF).SetValue(null, new Func<string, bool, bool>((w, f) => { starts.Add(w); return true; }));
+            Directory.CreateDirectory(javaRoot);
+            File.WriteAllText(props, "level-name=Map World\r\n", new UTF8Encoding(false));
+            P.GetField("minimapRunNow", SF).SetValue(null, true);
+            Equal(P.GetMethod("MinimapTick", SF).Invoke(null, new object[] { DateTime.UtcNow }), "no world", "world map (Java): no region folder yet -> no world", null);
+            Directory.CreateDirectory(Path.Combine(javaRoot, @"worlds\Map World\dimensions\minecraft\overworld\region"));
+            var why = P.GetMethod("MinimapTick", SF).Invoke(null, new object[] { DateTime.UtcNow });
+            Check(why == null && starts.Count == 1 && starts[0] == "Map World", "world map (Java): a run is started for the Java world", why);
+            var dir = (string)P.GetMethod("MinimapWorldDir", SF).Invoke(null, new object[] { "Map World" });
+            Func<string, string> key = s =>
+            {
+                using (var sha = System.Security.Cryptography.SHA1.Create())
+                    return string.Concat(sha.ComputeHash(new UTF8Encoding(false).GetBytes(s)).Take(6).Select(b => b.ToString("x2")));
+            };
+            Check(Path.GetFileName(dir) == key("java:Map World") && key("java:Map World") != key("Map World"), "world map (Java): its own map folder (key of \"java:\" + name)", dir);
+        }
+        finally
+        {
+            for (int i = 0; i < names.Length; i++) P.GetField(names[i], SF).SetValue(null, old[i]);
+            if (oldProps == null) File.Delete(props); else File.WriteAllText(props, oldProps, new UTF8Encoding(false));
+            try { Directory.Delete(Path.Combine(javaRoot, @"worlds\Map World"), true); } catch { }
         }
     }
 
@@ -429,11 +464,14 @@ static partial class ProbeFeatures
             SetEdition("java");
             var notJava = "Not available for the Java server.";
             Equal(Message(Get("/api/packs")), notJava, "GET /api/packs refused", null);
-            Equal(Message(Get("/api/minimap/tile?d=0&l=0&x=0&z=0")), notJava, "GET /api/minimap/tile refused", null);
-            foreach (var path in new[] { "/api/packs/enable", "/api/packs/remove", "/api/world/export", "/api/minimap/refresh", "/api/internet", "/api/internet/install" })
+            // The world map and the 3D view work for Java worlds too: their routes are not refused (no tile yet -> 404).
+            foreach (var path in new[] { "/api/minimap/tile?d=0&l=0&x=0&z=0", "/api/world3d/area?d=0&sx=0&sz=0", "/api/world3d/atlas?a=0123456789ab" })
+                Check(Message(Get(path)) != notJava, "GET " + path.Substring(0, path.IndexOf('?')) + " not refused for Java", null);
+            foreach (var path in new[] { "/api/packs/enable", "/api/packs/remove", "/api/world/export", "/api/internet", "/api/internet/install" })
                 Equal(Message(Post(path, "{}")), notJava, "POST " + path + " refused", null);
+            Equal(Message(Post("/api/minimap/refresh", "{}")), "The world map is off.", "POST /api/minimap/refresh answered for Java (the map is off here)", null);
             Equal(Message(Upload("/api/world/import", new byte[] { 1, 2, 3 }, null)), notJava, "world import refused before reading the upload", null);
-            Check(J(Get("/api/minimap")) != null && J(Get("/api/internet")) != null, "state GETs still answer (the page hides those cards)", null);
+            Check(J(Get("/api/minimap")) != null && J(Get("/api/internet")) != null, "state GETs still answer (the page hides the internet card)", null);
 
             var y = J(Post("/api/kick", "{\"name\":\"Bad Name\"}"));
             Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("Java player name"), "kick: Java name rule", y);
