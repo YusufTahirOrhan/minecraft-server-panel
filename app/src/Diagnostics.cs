@@ -280,6 +280,75 @@ namespace MinecraftServerPanel.Diagnostics
     }
 
     // What the connection check knows (the panel fills it; tests build it directly).
+    // Geyser's config.yml (java\plugins\Geyser-Spigot\config.yml), read only: the panel never changes an existing file. Gives the
+    // Bedrock port and the settings that can stop phones on the local network from joining. A small line reader for the nested
+    // keys Geyser writes (block style, spaces); lists, anchors and anything else it does not understand are skipped.
+    public sealed class GeyserConfig
+    {
+        public const int DefaultPort = 19132;
+        public int? Port;               // bedrock.port (null: missing or not a port number)
+        public string Address;          // bedrock.address
+        public string Transport;        // bedrock.transport: nethernet (the default), both; older builds: raknet
+        public string SignalingMode;    // bedrock.signaling.mode: builtin (the default) or nxs
+        public readonly List<string> Warnings = new List<string>();   // transport, address, port, nxs (texts: panel.js geyser.problem.*)
+
+        public int EffectivePort { get { return Port ?? DefaultPort; } }
+
+        public static GeyserConfig Parse(string text)
+        {
+            var g = new GeyserConfig();
+            if (text == null) return g;
+            var path = new List<KeyValuePair<int, string>>();   // the open sections: indentation, key
+            foreach (var raw in text.Replace("\r", "").Split('\n'))
+            {
+                var body = raw.TrimStart(' ');
+                if (body.Length == 0 || body[0] == '#' || body[0] == '-' || body.StartsWith("\t", StringComparison.Ordinal)) continue;
+                int indent = raw.Length - body.Length;
+                int colon = body.IndexOf(':');
+                if (colon <= 0) continue;
+                var key = Unquote(body.Substring(0, colon).Trim());
+                var value = Value(body.Substring(colon + 1));
+                while (path.Count > 0 && path[path.Count - 1].Key >= indent) path.RemoveAt(path.Count - 1);
+                var full = string.Join(".", path.Select(p => p.Value).Concat(new[] { key }));
+                if (value.Length == 0) { path.Add(new KeyValuePair<int, string>(indent, key)); continue; }
+                switch (full)
+                {
+                    case "bedrock.port":
+                        int port;
+                        g.Port = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out port) && port >= 1 && port <= 65535 ? (int?)port : null;
+                        break;
+                    case "bedrock.address": g.Address = value; break;
+                    case "bedrock.transport": g.Transport = value.ToLowerInvariant(); break;
+                    case "bedrock.signaling.mode":
+                    case "signaling.mode": g.SignalingMode = value.ToLowerInvariant(); break;
+                }
+            }
+            if (g.Transport != null && g.Transport != "nethernet") g.Warnings.Add("transport");   // "both" moves play to webrtc-port (no firewall rule)
+            if (g.Address == "127.0.0.1" || g.Address == "::1" || string.Equals(g.Address, "localhost", StringComparison.OrdinalIgnoreCase)) g.Warnings.Add("address");
+            if (g.Port.HasValue && g.Port.Value != DefaultPort) g.Warnings.Add("port");   // the firewall rules allow only 19132
+            if (g.SignalingMode == "nxs") g.Warnings.Add("nxs");
+            return g;
+        }
+
+        // A scalar value without its quotes or a trailing comment ("" for a section or an empty value).
+        static string Value(string s)
+        {
+            s = s.Trim();
+            if (s.Length > 0 && (s[0] == '"' || s[0] == '\''))
+            {
+                int end = s.IndexOf(s[0], 1);
+                return end > 0 ? s.Substring(1, end - 1) : s.Substring(1);
+            }
+            int hash = s.IndexOf(" #", StringComparison.Ordinal);
+            return (hash >= 0 ? s.Substring(0, hash) : s).Trim();
+        }
+
+        static string Unquote(string s)
+        {
+            return s.Length >= 2 && (s[0] == '"' || s[0] == '\'') && s[s.Length - 1] == s[0] ? s.Substring(1, s.Length - 2) : s;
+        }
+    }
+
     public sealed class Facts
     {
         public string Edition = "bedrock";      // bedrock | java
@@ -290,7 +359,8 @@ namespace MinecraftServerPanel.Diagnostics
         public Func<int, string> ProcessName;   // name of another program holding a port (null: unknown)
         public int ServerPort = 19132;          // Bedrock: server-port; Java: server-port
         public int ServerPortV6 = 19133;        // Bedrock: server-portv6
-        public int GeyserPort = 19132;
+        public int GeyserPort = 19132;          // Java + Geyser: bedrock.port of Geyser's config.yml
+        public List<string> GeyserWarnings = new List<string>();   // Java + Geyser: GeyserConfig.Warnings
         public NetCheckResult Net;              // null: the check script could not be run
         public bool? RulesOk;                   // the panel group's rules for the server program (null: unknown)
         public HashSet<int> GatewayInterfaces;  // interfaces with an IPv4 default gateway (null: unknown)
@@ -494,6 +564,8 @@ namespace MinecraftServerPanel.Diagnostics
             {
                 Add(items, "joinJava", "info", P("ip", ip, "port", f.ServerPort), null);
                 if (f.Geyser) Add(items, "joinGeyser", "info", P("ip", ip, "port", f.GeyserPort), null);
+                if (f.Geyser)
+                    foreach (var w in f.GeyserWarnings ?? new List<string>()) Add(items, "geyserConfig", "warn", P("setting", w), "geyserCard");
             }
             else
             {

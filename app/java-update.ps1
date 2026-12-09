@@ -360,7 +360,7 @@ function Install-Geyser {
   $info.Status = 'done'
   $info.Stage = Get-LocalizedText 'Tamamlandı' 'Done'
   $info.Percent = 100
-  $info.Message = (Get-LocalizedText 'Bedrock oyuncuları açık: {0}. Sunucu bir sonraki açılışında Bedrock oyuncularını (telefon, tablet, konsol) bu bilgisayarın adresinden, bağlantı noktası 19132 ile kabul eder.' 'Bedrock players are on: {0}. From its next start the server accepts Bedrock players (phones, tablets, consoles) at this computer''s address, port 19132.') -f $info.New
+  $info.Message = (Get-LocalizedText 'Bedrock oyuncuları açık: {0}. Sunucu bir sonraki açılışında Bedrock oyuncularını (telefon, tablet) bu bilgisayarın adresinden, bağlantı noktası 19132 ile kabul eder.' 'Bedrock players are on: {0}. From its next start the server accepts Bedrock players (phones, tablets) at this computer''s address, port 19132.') -f $info.New
   if ($offline) { $info.Message += ' ' + (Get-LocalizedText 'GeyserMC''ye ulaşılamadığı için önceki kopyalar kullanıldı; daha yeni bir yapı olup olmadığı denetlenemedi.' 'GeyserMC could not be reached, so the earlier copies are used; whether a newer build exists could not be checked.') }
   if ($Auto) { $info.Message = (Get-LocalizedText 'Geyser ve Floodgate otomatik güncellendi: {0}.' 'Geyser and Floodgate were updated automatically: {0}.') -f $info.New }
   Write-Log $info.Message

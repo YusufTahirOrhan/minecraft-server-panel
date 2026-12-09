@@ -129,6 +129,13 @@ The phone and the computer must be on the **same home network**.
 
 The IP address can change when the router restarts; the panel always shows the current address.
 
+**Add to Minecraft.** The Status card can add the server to Minecraft on a phone in one step: on the computer it
+shows a QR code to scan with the phone's camera, and on a phone that opened the panel it shows **Add to Minecraft
+(on this phone)**. Both use the `minecraft://?addExternalServer=<name>|<address>:<port>` link of Bedrock Edition:
+Minecraft opens and the server is added to the Servers list without joining. The link is documented by the
+community, not by Mojang; on some devices it only opens the game, and it does not work on consoles. The address
+is always shown as text next to it, so it can also be entered by hand.
+
 If a phone cannot join, press **Can't join? Run a check** in the panel's Status card. The check only reads and
 changes nothing; it looks at:
 
@@ -317,18 +324,21 @@ What is different for the Java server:
 
 ### Bedrock players on the Java server (Geyser, optional)
 
-Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java server through
-[Geyser](https://geysermc.org) and [Floodgate](https://geysermc.org/wiki/floodgate/):
+Phones and tablets (Minecraft: Bedrock Edition) can also join the Java server through
+[Geyser](https://geysermc.org) and [Floodgate](https://geysermc.org/wiki/floodgate/). Consoles (Xbox,
+PlayStation, Switch) cannot, because they cannot add their own servers to the Servers list.
 
-1. Stop the server. In the **Bedrock players (Geyser)** card turn on *Allow joining from phones, tablets and
-   consoles* (on this computer). The panel downloads `Geyser-Spigot.jar` and `floodgate-spigot.jar` from GeyserMC's
+1. Stop the server. In the **Bedrock players (Geyser)** card turn on *Allow joining from phones and tablets*
+   (on this computer). The panel downloads `Geyser-Spigot.jar` and `floodgate-spigot.jar` from GeyserMC's
    official download API (`download.geysermc.org`), checks their SHA-256 checksums and puts them into
    `java\plugins`. Geyser's settings are written with Bedrock port **19132** and `auth-type: floodgate` (an
    existing `config.yml` is never overwritten).
 2. Start the server. On the phone: *Play > Servers > Add Server*, address: **this computer's IP address** (shown in
    the panel), port **19132**. The phone must be on the same network. Bedrock players sign in with their Xbox
    account; no Java account is needed. Unlike the Bedrock server, the Java server does not appear under **LAN
-   Games**: each player adds it once this way and then joins from the Servers tab.
+   Games**: each player adds it once this way (or with **Add to Minecraft**, see *Connecting from phones*) and
+   then joins from the Servers tab. On the first join the game asks once whether to trust the server
+   ("Trust"); answer Yes.
 3. Windows firewall: **Add the rules** (the panel notice) and setup add two more rules for the Java server's
    `java.exe` in the same single prompt: UDP and TCP 19132 allowed only on private networks and only from the local
    network (Geyser uses the port over both). The Java server's block rule keeps public and domain networks closed.
@@ -341,6 +351,10 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
   takes them back (and updates them if a newer build exists).
 - The Bedrock server also uses port 19132, but only one of the two servers can run at a time; the panel and
   **Start Server** refuse to start one while the other is running.
+- The panel reads Geyser's settings file `java\plugins\Geyser-Spigot\config.yml` but never changes it. The card
+  shows the Bedrock port written there and warns about settings that can stop phones on the local network from
+  joining: `bedrock.address` set to `127.0.0.1`, a `bedrock.port` other than 19132 (the firewall rules allow only
+  19132), a `bedrock.transport` other than `nethernet`, and the `nxs` signaling mode.
 
 ## Backups and restore
 

@@ -84,7 +84,7 @@
     <h2 id="hGeyser" data-i18n="geyser.title">Bedrock oyuncuları (Geyser)</h2>
     <label class="key-line">
       <input type="checkbox" class="key" id="geyserEnabled" role="switch" disabled>
-      <span><span data-i18n="geyser.key">Telefon, tablet ve konsoldan (Bedrock Edition) girilebilsin</span><span class="alt" id="geyserStatus"></span></span>
+      <span><span data-i18n="geyser.key">Telefon ve tabletlerden (Bedrock Edition) girilebilsin</span><span class="alt" id="geyserStatus"></span></span>
     </label>
     <p class="note" data-i18n="geyser.note">Açılınca Geyser ve Floodgate eklentileri GeyserMC'nin resmî sitesinden indirilir, özetleri doğrulanır ve Java sunucusuna kurulur. Bedrock oyuncuları Xbox hesaplarıyla girer; adlarının başına Floodgate öneki (varsayılan ".") eklenir. Kapatınca eklentiler silinmez, java\plugins-disabled klasörüne taşınır. Yalnızca sunucu kapalıyken değiştirilebilir.</p>
     <div class="button-line hidden" id="geyserButtons" data-local>
@@ -97,6 +97,8 @@
     </div>
     <p class="message hidden" id="geyserResult" role="status"></p>
     <p class="note hidden" id="geyserJoin"></p>
+    <p class="note hidden" id="geyserTrust" data-i18n="geyser.trust">İlk girişte oyunun sorduğu "Trust" (güven) sorusuna Evet deyin; bu bir kez sorulur.</p>
+    <ul class="note-list warning-text hidden" id="geyserWarnings"></ul>
   </section>
 
   <section class="card" id="cardStatus" aria-labelledby="hStatus">
@@ -104,6 +106,10 @@
     <dl class="info-list">
       <div><dt data-i18n="status.title">Durum</dt><dd id="dStatus">—</dd></div>
       <div><dt id="dAddressLabel" data-i18n="status.address">Telefonlardan bağlanma adresi</dt><dd><span id="dAddress" class="mono">—</span> <button class="link hidden" id="btnCopy" title="Adresi panoya kopyala" aria-label="Bağlanma adresini kopyala" data-i18n="common.copy" data-i18n-title="common.copyAddress" data-i18n-aria-label="status.addressCopyLabel">Kopyala</button><span class="alt" id="dPort"></span><span class="alt hidden" id="dOtherAddress"></span></dd></div>
+      <div class="full hidden" id="joinRow"><dt data-i18n="join.title">Telefonda Minecraft'a ekle</dt><dd>
+        <a class="button secondary small hidden" id="joinLink" href="#" data-i18n="join.link">Minecraft'a ekle (bu telefonda)</a><span class="alt hidden" id="joinLinkNote"></span>
+        <details class="join-qr hidden" id="joinQrBox"><summary data-i18n="join.qrShow">Telefon kamerasıyla eklemek için QR kodu</summary><div class="qr" id="joinQr"></div></details>
+      </dd></div>
       <div><dt data-i18n="status.world">Dünya</dt><dd id="dWorld">—</dd></div>
       <div><dt data-i18n="player.title">Oyuncular</dt><dd id="dPlayer">—</dd></div>
       <div><dt data-i18n="status.version">Sunucu sürümü</dt><dd id="dVersion">—</dd></div>

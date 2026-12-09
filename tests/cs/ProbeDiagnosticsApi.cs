@@ -167,6 +167,38 @@ static partial class ProbeFeatures
                 && DiagStatus(y, "joinJava") == "info" && DiagStatus(y, "version") == null, "Java + Geyser: java.exe rules with the Geyser rules ok; a newer Geyser -> warn", y);
             diagNetOutput = DiagJavaRules.Replace("RULE|java|Inbound|Allow|True|2|UDP|19132|LocalSubnet\n", "") + "DONE\n";
             Check(DiagStatus(Diagnose(), "firewallRules") == "warn", "Geyser on but its UDP rule missing: warn", null);
+
+            Console.WriteLine("== Geyser config.yml (read only)");
+            var geyserFolder = Path.Combine(RootDir, "java", "plugins", "Geyser-Spigot");
+            var geyserConfig = Path.Combine(geyserFolder, "config.yml");
+            bool geyserExisted = Directory.Exists(Path.Combine(RootDir, "java"));
+            Directory.CreateDirectory(geyserFolder);
+            try
+            {
+                st = J(Get("/api/status"));
+                Check(Convert.ToInt32(D(st, "editions", "java", "geyser", "port")) == 19132 && ((object[])D(st, "editions", "java", "geyser", "warnings")).Length == 0, "no config.yml: port 19132, no warnings", D(st, "editions", "java", "geyser"));
+                var bytes = Encoding.UTF8.GetBytes("bedrock:\r\n  address: 127.0.0.1\r\n  port: 19140\r\n  transport: nethernet\r\njava:\r\n  auth-type: floodgate\r\n");
+                File.WriteAllBytes(geyserConfig, bytes);
+                var written = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                File.SetLastWriteTimeUtc(geyserConfig, written);
+                st = J(Get("/api/status"));
+                var warnings = string.Join(",", ((object[])D(st, "editions", "java", "geyser", "warnings")).Cast<string>());
+                Check(Convert.ToInt32(D(st, "editions", "java", "geyser", "port")) == 19140 && warnings == "address,port", "status: the real port from config.yml and its warnings", D(st, "editions", "java", "geyser"));
+                diagNetOutput = DiagJavaRules + "DONE\n";
+                DiagPort("UDP", false, 19140, 999998);
+                y = Diagnose();
+                var items = ((object[])D(y, "items")).Cast<Dictionary<string, object>>().ToList();
+                Check(items.Count(x => (string)x["id"] == "geyserConfig") == 2 && Convert.ToInt32(D(DiagItem(y, "joinGeyser"), "params", "port")) == 19140
+                    && Convert.ToInt32(D(DiagItem(y, "customPort"), "params", "port")) == 19140 && Convert.ToInt32(D(DiagItem(y, "ports"), "params", "port")) == 19140,
+                    "the check: two Geyser warnings, the join text, the changed-port warning and the port owner use 19140", y);
+                diagPorts.Clear();
+                Check(File.ReadAllBytes(geyserConfig).SequenceEqual(bytes) && File.GetLastWriteTimeUtc(geyserConfig) == written && Directory.GetFiles(geyserFolder).Length == 1,
+                    "config.yml is only read: same bytes, same time, no other file", null);
+            }
+            finally
+            {
+                try { if (geyserExisted) File.Delete(geyserConfig); else Directory.Delete(Path.Combine(RootDir, "java"), true); } catch { }
+            }
         }
         finally
         {

@@ -124,6 +124,13 @@ Telefon ile bilgisayar **aynı ev ağında** olmalı.
 
 Modem yeniden başlayınca IP adresi değişebilir; panelde her zaman güncel adres yazar.
 
+**Minecraft'a ekle.** Durum kartı sunucuyu telefondaki Minecraft'a tek adımda ekleyebilir: bilgisayarda telefonun
+kamerasıyla taranacak bir QR kodu, paneli açan telefonda ise **Minecraft'a ekle (bu telefonda)** düğmesi gösterir.
+İkisi de Bedrock Edition'ın `minecraft://?addExternalServer=<ad>|<adres>:<bağlantı noktası>` bağlantısını kullanır:
+Minecraft açılır ve sunucu, girilmeden Sunucular listesine eklenir. Bu bağlantı Mojang'ın değil topluluğun
+belgelediği bir yoldur; bazı cihazlarda yalnızca oyunu açar, konsollarda çalışmaz. Adres her zaman yanında yazı
+olarak da görünür, elle de girilebilir.
+
 Bir telefon giremiyorsa paneldeki Durum kartında **Bağlanamıyor musun? Kontrol et** düğmesine basın. Kontrol
 yalnızca okur, hiçbir şeyi değiştirmez; şunlara bakar:
 
@@ -306,18 +313,21 @@ Java sunucusunda farklı olanlar:
 
 ### Java sunucusunda Bedrock oyuncuları (Geyser, isteğe bağlı)
 
-Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](https://geysermc.org) ve
-[Floodgate](https://geysermc.org/wiki/floodgate/) ile Java sunucusuna girebilir:
+Telefonlar ve tabletler (Minecraft: Bedrock Edition) da [Geyser](https://geysermc.org) ve
+[Floodgate](https://geysermc.org/wiki/floodgate/) ile Java sunucusuna girebilir. Konsollar (Xbox, PlayStation,
+Switch) giremez, çünkü Sunucular listesine kendi sunucularını ekleyemezler.
 
-1. Sunucuyu kapatın. **Bedrock oyuncuları (Geyser)** kartında *Telefon, tablet ve konsoldan girilebilsin*
-   anahtarını açın (bu bilgisayarda). Panel `Geyser-Spigot.jar` ve `floodgate-spigot.jar` dosyalarını GeyserMC'nin
+1. Sunucuyu kapatın. **Bedrock oyuncuları (Geyser)** kartında *Telefon ve tabletlerden girilebilsin* anahtarını
+   açın (bu bilgisayarda). Panel `Geyser-Spigot.jar` ve `floodgate-spigot.jar` dosyalarını GeyserMC'nin
    resmî indirme hizmetinden (`download.geysermc.org`) indirir, SHA-256 özetlerini doğrular ve `java\plugins`
    klasörüne koyar. Geyser ayarları Bedrock bağlantı noktası **19132** ve `auth-type: floodgate` ile yazılır (var
    olan bir `config.yml` hiç değiştirilmez).
 2. Sunucuyu başlatın. Telefonda: *Oyna > Sunucular > Sunucu Ekle*, adres: **bu bilgisayarın IP adresi** (panelde
    görünür), bağlantı noktası **19132**. Telefon aynı ağda olmalıdır. Bedrock oyuncuları Xbox hesaplarıyla girer;
    Java hesabı gerekmez. Java sunucusu, Bedrock sunucusu gibi **LAN Oyunları** listesinde görünmez: her oyuncu
-   sunucuyu bir kez bu şekilde ekler, sonra Sunucular sekmesinden girer.
+   sunucuyu bir kez bu şekilde (ya da **Minecraft'a ekle** ile, bkz. *Telefonlardan bağlanma*) ekler, sonra
+   Sunucular sekmesinden girer. İlk girişte oyun sunucuya güvenilip güvenilmeyeceğini bir kez sorar ("Trust");
+   Evet deyin.
 3. Windows güvenlik duvarı: **Kuralları ekle** (panel bildirimi) ve kurulum, Java sunucusunun `java.exe` dosyası
    için aynı tek izinde iki kural daha ekler: UDP ve TCP 19132 yalnızca özel ağlarda ve yalnızca yerel ağdan
    (Geyser bağlantı noktasını ikisiyle de kullanır). Java sunucusunun engelleme kuralı ortak ve etki alanı ağlarını
@@ -332,6 +342,10 @@ Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](http
   geri alınır (yeni yapı varsa güncellenir).
 - Bedrock sunucusu da 19132 bağlantı noktasını kullanır, ama iki sunucudan aynı anda yalnızca biri çalışabilir;
   panel ve **Sunucuyu Başlat** biri açıkken ötekini başlatmaz.
+- Panel Geyser'in ayar dosyasını (`java\plugins\Geyser-Spigot\config.yml`) okur ama hiç değiştirmez. Kart orada
+  yazan Bedrock bağlantı noktasını gösterir ve yerel ağdaki telefonların girmesini engelleyebilecek ayarlar için
+  uyarır: `127.0.0.1` olan `bedrock.address`, 19132 dışında bir `bedrock.port` (güvenlik duvarı kuralları yalnızca
+  19132'ye izin verir), `nethernet` dışında bir `bedrock.transport` ve `nxs` signaling modu.
 
 ## Yedekler ve geri yükleme
 

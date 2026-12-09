@@ -21,7 +21,7 @@ static class ProbeDiagnostics
     static int Main()
     {
         Console.OutputEncoding = new UTF8Encoding(false);
-        foreach (var t in new Action[] { PortTableTests, ParserTests, RuleSetTests, DiskTests, ReportTests })
+        foreach (var t in new Action[] { PortTableTests, ParserTests, RuleSetTests, DiskTests, ReportTests, GeyserConfigTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -119,6 +119,45 @@ static class ProbeDiagnostics
         Check(DiskSpace.FailBelow(5 * GB) == fail && DiskSpace.WarnBelow(5 * GB) == warn, "5 GB backup: fail below 6.5 GB, warn below 16 GB", null);
         Check(level(fail - 1, 5 * GB) == "fail" && level(fail, 5 * GB) == "warn" && level(warn - 1, 5 * GB) == "warn" && level(warn, 5 * GB) == "ok", "5 GB backup: the boundaries", null);
         Check(level(0, -5) == "fail" && DiskSpace.FailBelow(-5) == GB, "a negative size counts as none", null);
+    }
+
+    // ---------------------------------------------------------------- Geyser config.yml (read only)
+    const string GeyserFull = "# Geyser configuration\r\nbedrock:\r\n  # The IP address that will listen for connections.\r\n  address: 0.0.0.0\r\n  port: 19133   # changed\r\n"
+        + "  clone-remote-port: false\r\n  motd1: \"Geyser: a server\"\r\n  transport: both\r\n  signaling:\r\n    mode: nxs\r\n    advertise-addresses:\r\n      - 192.168.1.20\r\n"
+        + "java:\r\n  address: auto\r\n  port: 25565\r\n  auth-type: floodgate\r\n";
+
+    static void GeyserConfigTests()
+    {
+        Console.WriteLine("== Geyser config.yml");
+        var g = GeyserConfig.Parse(null);
+        Check(g.Port == null && g.EffectivePort == 19132 && g.Warnings.Count == 0, "no file: port 19132, no warnings", null);
+        g = GeyserConfig.Parse("# Written by Minecraft Server Panel because the file was missing.\r\nbedrock:\r\n  port: 19132\r\njava:\r\n  auth-type: floodgate\r\n");
+        Check(g.Port == 19132 && g.Warnings.Count == 0, "the file the panel writes: port 19132, no warnings", g.Warnings);
+        g = GeyserConfig.Parse(GeyserFull);
+        Check(g.Port == 19133 && g.Address == "0.0.0.0" && g.Transport == "both" && g.SignalingMode == "nxs" && string.Join(",", g.Warnings) == "transport,port,nxs",
+            "nested keys, comments, quotes and lists: bedrock.port (not java.port), transport both, signaling nxs", g.Warnings);
+        g = GeyserConfig.Parse("bedrock:\n  address: \"127.0.0.1\"\n  transport: NetherNet\n  signaling:\n    mode: builtin\n");
+        Check(g.Port == null && g.Transport == "nethernet" && string.Join(",", g.Warnings) == "address", "address 127.0.0.1 (quoted): warning; nethernet and builtin: fine", g.Warnings);
+        g = GeyserConfig.Parse("bedrock:\n  port: abc\n  transport: raknet\nsignaling:\n  mode: 'nxs'\n");
+        Check(g.Port == null && g.EffectivePort == 19132 && string.Join(",", g.Warnings) == "transport,nxs", "a port that is not a number counts as missing; raknet and a top-level signaling block", g.Warnings);
+        g = GeyserConfig.Parse("bedrock:\n    port: 19140\n    address: localhost\nother:\n  port: 1\n");
+        Check(g.Port == 19140 && string.Join(",", g.Warnings) == "address,port", "four-space indentation; a later section does not count", g.Warnings);
+        g = GeyserConfig.Parse("port: 19140\nbedrock: {}\n");
+        Check(g.Port == null && g.Warnings.Count == 0, "keys outside bedrock and flow style are ignored", g.Warnings);
+
+        var f = new Facts();
+        f.Edition = "java";
+        f.Geyser = true;
+        f.ServerPort = 25565;
+        f.Addresses = new List<string> { "192.168.1.20" };
+        f.GeyserPort = 19140;
+        f.GeyserWarnings = new List<string> { "address", "port" };
+        var r = Report.Build(f);
+        var warnings = Items(r).Where(x => (string)x["id"] == "geyserConfig").ToList();
+        Check(warnings.Count == 2 && (string)((Dictionary<string, object>)warnings[0]["params"])["setting"] == "address" && (string)warnings[1]["fix"] == "geyserCard" && (string)warnings[1]["status"] == "warn"
+            && (int)Param(r, "joinGeyser", "port") == 19140 && StatusOf(r, "customPort") == "warn", "Java + Geyser: one warning per setting, the real port in the join text and a changed-port warning", Items(r));
+        f.Geyser = false;
+        Check(StatusOf(Report.Build(f), "geyserConfig") == null, "Geyser off: no Geyser warnings", null);
     }
 
     // ---------------------------------------------------------------- items

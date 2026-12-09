@@ -678,6 +678,11 @@ input[type="checkbox"].key:disabled { opacity: .5; }
 
 .qr { display: grid; justify-items: center; gap: 4px; flex: none; }
 .qr-image { display: block; width: 176px; height: 176px; border: 1px solid var(--line); border-radius: 8px; }
+/* "Add to Minecraft" in the Status card: the link (phones) and its QR code (computer, folded). */
+#joinRow dd { display: grid; justify-items: start; gap: 6px; }
+.join-qr summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.join-qr .qr { justify-items: start; margin-top: 8px; }
+.join-qr .qr-image { width: 208px; height: 208px; }
 
 .pin-title #pinStatus { font-weight: 500; }
 .pin-form { margin-top: 6px; }

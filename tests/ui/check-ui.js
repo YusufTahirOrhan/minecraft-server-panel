@@ -44,6 +44,7 @@ for (const m of js.slice(end).matchAll(/'([a-z]+\.[A-Za-z0-9.]+)'/g)) {
 const prefixes = { 'status.name.': ['off', 'starting', 'running', 'stopping', 'orphaned', 'disconnected'], 'mode.': ['survival', 'creative', 'adventure'],
   'difficulty.': ['peaceful', 'easy', 'normal', 'hard'], 'dimension.': ['0', '1', '2'], 'releaseType.': ['stable', 'preview'],
   'internet.status.': ['off', 'starting', 'on', 'error'],   // tunnel state "connecting" is shown with internet.status.starting
+  'geyser.problem.': ['transport', 'address', 'port', 'nxs'],   // Diagnostics.cs GeyserConfig.Warnings
   'rule.': ['showCoordinates', 'keepInventory', 'playersSleepingPercentage', 'doDayLightCycle', 'doWeatherCycle', 'doMobSpawning',
     'mobGriefing', 'pvp', 'doFireTick', 'tntExplodes', 'naturalRegeneration', 'doImmediateRespawn',
     // Java server rules (JAVA_RULES; doDaylightCycle uses the doDayLightCycle text)
@@ -111,6 +112,12 @@ if (!/if \(state\.local\) \{\s*if \(c\.enabled\) parts\.push\(button\(t\('cloud\
 if (!/target: '_blank', rel: 'noopener noreferrer'/.test(js)) fail('sign-in link without noopener');
 if (!/const commandNameOk = \(name\) => safeName\(name\) && \(!isJava\(\) \|\| javaNameOk\(name\)\)/.test(js) || !/isJava\(\) \? !javaNameOk\(name\)/.test(js)) fail('Floodgate names not handled in commands / allow-list');
 if (!/s\.bedrock\.classList\.toggle\('hidden', !\(isJava\(\) && o\.bedrock\)\)/.test(js)) fail('Bedrock badge for online players missing');
+// "Add to Minecraft": the minecraft:// link is built only by joinLink, the Geyser warnings come from the panel's list.
+if (!/'minecraft:\/\/\?addExternalServer=' \+ encodeURIComponent\(clean\) \+ '\|' \+ ip \+ ':' \+ port/.test(js)) fail('join link not built by joinLink');
+if ((js.match(/'minecraft:\/\//g) || []).length !== 1) fail('minecraft:// link built outside joinLink');
+if (!/const GEYSER_PROBLEMS = \['transport', 'address', 'port', 'nxs'\];/.test(js)) fail('Geyser problem codes missing');
+for (const m of fs.readFileSync(diagFile, 'utf8').matchAll(/g\.Warnings\.Add\("(\w+)"\)/g)) if (!(('geyser.problem.' + m[1]) in TEXTS.tr)) fail('Geyser problem text missing: ' + m[1]);
+if (!/<a[^>]*id="joinLink"/.test(html)) fail('join link missing');
 console.log('server type parts checked');
 // Inline styles and events
 if (/\sstyle\s*=/.test(html)) fail('style= present');

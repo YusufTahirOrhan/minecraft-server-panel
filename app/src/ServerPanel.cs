@@ -5452,9 +5452,17 @@ namespace ServerPanel
             var info = ReadJson(Path.Combine(JavaRoot, "geyser.json")) as Dictionary<string, object>;
             var parts = new[] { GeyserVersionText(info, "Geyser"), GeyserVersionText(info, "Floodgate") }.Where(x => x != null).ToArray();
             r["version"] = parts.Length > 0 ? string.Join(", ", parts) : null;
-            r["port"] = GeyserPort;
+            // The real Bedrock port and the settings that can stop phones from joining, from Geyser's config.yml (read only).
+            var config = ReadGeyserConfig();
+            r["port"] = config.EffectivePort;
+            r["warnings"] = config.Warnings;
             return r;
         }
+
+        static string GeyserConfigFile { get { return Path.Combine(Path.Combine(JavaPluginsDir, "Geyser-Spigot"), "config.yml"); } }
+
+        // Geyser's config.yml, only read (java.ps1 writes it only when it is missing; the panel never changes it).
+        internal static Diag.GeyserConfig ReadGeyserConfig() { return Diag.GeyserConfig.Parse(ReadText(GeyserConfigFile)); }
 
         // POST /api/java/geyser { on } (local only; the Java server must be installed and stopped).
         static Dictionary<string, object> SetGeyser(Dictionary<string, object> g)
@@ -7505,6 +7513,12 @@ namespace ServerPanel
             f.ServerPort = PortProperty("server-port", java ? JavaPort : 19132);
             f.ServerPortV6 = PortProperty("server-portv6", 19133);
             f.GeyserPort = GeyserPort;
+            if (f.Geyser)
+            {
+                var geyserConfig = ReadGeyserConfig();
+                f.GeyserPort = geyserConfig.EffectivePort;
+                f.GeyserWarnings = geyserConfig.Warnings;
+            }
 
             string output = null;
             try { output = netCheckRunner(NetCheckScript()); }

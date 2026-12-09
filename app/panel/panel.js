@@ -142,7 +142,7 @@
       'player.operatorBadge': 'yönetici',
       'player.operatorBadgeTitle': 'Bu oyuncu yönetici (operator)',
       'player.bedrockBadge': 'Bedrock',
-      'player.bedrockBadgeTitle': 'Telefon, tablet ya da konsoldan (Bedrock Edition) Geyser ile giriyor',
+      'player.bedrockBadgeTitle': 'Telefon, tablet ya da bilgisayardan (Bedrock Edition) Geyser ile giriyor',
       'player.remove': 'Çıkar',
       'player.removeTitle': '{name} adlı oyuncuyu sunucudan çıkar',
       'player.targetLabel': '{name} kimin yanına ışınlansın',
@@ -715,7 +715,7 @@
       'javaSetup.computerOnly': 'Kurulum yalnızca bilgisayardaki panelden yapılabilir.',
       'javaSetup.progress': 'Java sunucusunun kurulma ilerlemesi',
       'geyser.title': 'Bedrock oyuncuları (Geyser)',
-      'geyser.key': 'Telefon, tablet ve konsoldan (Bedrock Edition) girilebilsin',
+      'geyser.key': 'Telefon ve tabletlerden (Bedrock Edition) girilebilsin',
       'geyser.note': 'Açılınca Geyser ve Floodgate eklentileri GeyserMC\'nin resmî sitesinden indirilir, özetleri doğrulanır ve Java sunucusuna kurulur. Bedrock oyuncuları Xbox hesaplarıyla girer; adlarının başına Floodgate öneki (varsayılan ".") eklenir. Kapatınca eklentiler silinmez, java\\plugins-disabled klasörüne taşınır. Yalnızca sunucu kapalıyken değiştirilebilir.',
       'geyser.update': 'Geyser\'i güncelle',
       'geyser.computerOnly': 'Açıp kapatmak yalnızca bilgisayardaki panelden yapılabilir.',
@@ -731,8 +731,8 @@
       'geyser.turnOffQuestion': 'Bedrock oyuncuları kapatılsın mı?',
       'geyser.turnOffText': 'Geyser ve Floodgate java\\plugins-disabled klasörüne taşınır (silinmez); yeniden açınca oradan geri alınır.',
       'geyser.turnOff': 'Kapat',
-      'geyser.join': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez. Cihaz bu bilgisayarla aynı ağda olmalı ve oyunun sürümünü Geyser desteklemeli (çok yeni bir sürüm Geyser güncellenene kadar giremeyebilir).',
-      'geyser.joinNoNetwork': 'Telefondan, tabletten ya da konsoldan: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez.',
+      'geyser.join': 'Telefondan ya da tabletten: Oyna > Sunucular > Sunucu Ekle; adres {ip}, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez. Cihaz bu bilgisayarla aynı ağda olmalı ve oyunun sürümünü Geyser desteklemeli (çok yeni bir sürüm Geyser güncellenene kadar giremeyebilir). Konsollar (Xbox, PlayStation, Switch) listeye kendi sunucu eklenemediği için giremez.',
+      'geyser.joinNoNetwork': 'Telefondan ya da tabletten: Oyna > Sunucular > Sunucu Ekle; adres bu bilgisayarın yerel ağ adresi, bağlantı noktası {port}. Sunucu "LAN Oyunları" listesinde görünmez.',
       'javaSetup.eulaRequired': "Kurmak için önce Minecraft EULA'yı kabul edin.",
       'javaSetup.stopFirst': 'Kurmak için önce sunucuyu kapatın.',
       'javaSetup.failed': 'Kurulum tamamlanamadı: {message}',
@@ -874,6 +874,21 @@
       'diag.fixAsk': 'Windows bir kez yönetici izni ister.',
       'diag.fixYes': 'Düzelt',
       'diag.fixWaiting': 'Windows izni bekleniyor…',
+      'join.title': 'Telefonda Minecraft\'a ekle',
+      'join.link': 'Minecraft\'a ekle (bu telefonda)',
+      'join.linkNote': 'Minecraft açılır ve sunucu Sunucular listesine eklenir. Açılmazsa adresi elle girin: {address}',
+      'join.qrShow': 'Telefon kamerasıyla eklemek için QR kodu',
+      'join.qrNote': 'Telefonun kamerasıyla tarayın: Minecraft açılır ve sunucu Sunucular listesine eklenir. Konsollarda çalışmaz. Adres:',
+      'join.qrLabel': 'Sunucuyu Minecraft\'a ekleyen QR kodu: {address}',
+      'geyser.trust': 'İlk girişte oyunun sorduğu "Trust" (güven) sorusuna Evet deyin; bu bir kez sorulur.',
+      'geyser.configWarning': 'Geyser ayarı telefonların bağlanmasını engelleyebilir: {problem}',
+      'geyser.configFile': 'Ayar dosyası: java\\plugins\\Geyser-Spigot\\config.yml (panel bu dosyayı değiştirmez).',
+      'geyser.problem.transport': 'bedrock.transport nethernet değil (both ile oyun, güvenlik duvarının izin vermediği webrtc-port bağlantı noktasına geçer)',
+      'geyser.problem.address': 'bedrock.address 127.0.0.1: yalnızca bu bilgisayar bağlanabilir; 0.0.0.0 yapın',
+      'geyser.problem.port': 'bedrock.port 19132 değil: güvenlik duvarı kuralları yalnızca 19132 için',
+      'geyser.problem.nxs': 'signaling mode nxs: girişler Xbox hizmeti üzerinden kurulur; yerel ağ için builtin önerilir',
+      'diag.geyserConfig': 'Geyser ayarları',
+      'diag.geyserConfig.warn': 'Geyser ayarı telefonların bağlanmasını engelleyebilir: {problem}. Ayar dosyası java\\plugins\\Geyser-Spigot\\config.yml; panel bu dosyayı değiştirmez.',
       'banner.diskWarn': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: yedekler yakında sığmayabilir.',
       'banner.diskFail': '{drive} sürücüsünde yalnızca {free} boş yer kaldı: bir sonraki yedek sığmayabilir. Hemen yer açın.',
       'backup.diskFree': '{drive} sürücüsünde {free} boş'
@@ -1011,7 +1026,7 @@
       'player.operatorBadge': 'operator',
       'player.operatorBadgeTitle': 'This player is an operator',
       'player.bedrockBadge': 'Bedrock',
-      'player.bedrockBadgeTitle': 'Joins from a phone, tablet or console (Bedrock Edition) through Geyser',
+      'player.bedrockBadgeTitle': 'Joins from a phone, tablet or computer (Bedrock Edition) through Geyser',
       'player.remove': 'Kick',
       'player.removeTitle': 'Kick {name} from the server',
       'player.targetLabel': 'Player to teleport {name} to',
@@ -1587,7 +1602,7 @@
       'javaSetup.computerOnly': 'The installation can only be started from the panel on the computer.',
       'javaSetup.progress': 'Java server installation progress',
       'geyser.title': 'Bedrock players (Geyser)',
-      'geyser.key': 'Allow joining from phones, tablets and consoles (Bedrock Edition)',
+      'geyser.key': 'Allow joining from phones and tablets (Bedrock Edition)',
       'geyser.note': 'When turned on, the Geyser and Floodgate plugins are downloaded from GeyserMC\'s official site, their checksums are verified and they are installed into the Java server. Bedrock players join with their Xbox account; their names get the Floodgate prefix (default "."). Turning it off does not delete the plugins: they are moved to the java\\plugins-disabled folder. Can only be changed while the server is stopped.',
       'geyser.update': 'Update Geyser',
       'geyser.computerOnly': 'It can only be turned on or off from the panel on the computer.',
@@ -1603,8 +1618,8 @@
       'geyser.turnOffQuestion': 'Turn off Bedrock players?',
       'geyser.turnOffText': 'Geyser and Floodgate are moved to the java\\plugins-disabled folder (not deleted); turning it on again takes them back from there.',
       'geyser.turnOff': 'Turn off',
-      'geyser.join': 'From a phone, tablet or console: Play > Servers > Add Server; address {ip}, port {port}. The server does not appear under "LAN Games". The device must be on the same network as this computer and Geyser must support its game version (a very new version may not get in until Geyser is updated).',
-      'geyser.joinNoNetwork': 'From a phone, tablet or console: Play > Servers > Add Server; address: this computer\'s local network address, port {port}. The server does not appear under "LAN Games".',
+      'geyser.join': 'From a phone or tablet: Play > Servers > Add Server; address {ip}, port {port}. The server does not appear under "LAN Games". The device must be on the same network as this computer and Geyser must support its game version (a very new version may not get in until Geyser is updated). Consoles (Xbox, PlayStation, Switch) cannot join, because they cannot add their own servers to the list.',
+      'geyser.joinNoNetwork': 'From a phone or tablet: Play > Servers > Add Server; address: this computer\'s local network address, port {port}. The server does not appear under "LAN Games".',
       'javaSetup.eulaRequired': 'Accept the Minecraft EULA first to install.',
       'javaSetup.stopFirst': 'Stop the server first to install.',
       'javaSetup.failed': 'The installation could not be completed: {message}',
@@ -1746,6 +1761,21 @@
       'diag.fixAsk': 'Windows asks for administrator permission once.',
       'diag.fixYes': 'Fix',
       'diag.fixWaiting': 'Waiting for Windows permission…',
+      'join.title': 'Add to Minecraft on a phone',
+      'join.link': 'Add to Minecraft (on this phone)',
+      'join.linkNote': 'Minecraft opens and the server is added to the Servers list. If it does not open, enter the address by hand: {address}',
+      'join.qrShow': 'QR code to add it with a phone camera',
+      'join.qrNote': 'Scan it with the phone camera: Minecraft opens and the server is added to the Servers list. It does not work on consoles. Address:',
+      'join.qrLabel': 'QR code that adds the server to Minecraft: {address}',
+      'geyser.trust': 'Answer Yes to the "Trust" question the game asks on the first join; it is asked only once.',
+      'geyser.configWarning': 'A Geyser setting may stop phones from joining: {problem}',
+      'geyser.configFile': 'Settings file: java\\plugins\\Geyser-Spigot\\config.yml (the panel does not change this file).',
+      'geyser.problem.transport': 'bedrock.transport is not nethernet (with both, play moves to webrtc-port, which the firewall does not allow)',
+      'geyser.problem.address': 'bedrock.address is 127.0.0.1: only this computer can connect; set it to 0.0.0.0',
+      'geyser.problem.port': 'bedrock.port is not 19132: the firewall rules cover only 19132',
+      'geyser.problem.nxs': 'signaling mode is nxs: joins are set up through the Xbox service; builtin is recommended on a local network',
+      'diag.geyserConfig': 'Geyser settings',
+      'diag.geyserConfig.warn': 'A Geyser setting may stop phones from joining: {problem}. The settings file is java\\plugins\\Geyser-Spigot\\config.yml; the panel does not change it.',
       'banner.diskWarn': 'Only {free} of free space is left on drive {drive}: backups may soon not fit.',
       'banner.diskFail': 'Only {free} of free space is left on drive {drive}: the next backup may not fit. Free up space now.',
       'backup.diskFree': '{free} free on drive {drive}'
@@ -2216,6 +2246,7 @@
     renderBanner();
     renderDiskNote();
     renderDiagnostics();
+    renderJoin();
     renderOnline();
     renderHistory();
     mapPlayers();
@@ -2521,6 +2552,7 @@
     if (x.id === 'disk') p.free = sizeText(p.free);
     if (x.id === 'ports' && x.status === 'fail' && !p.program) p.program = t('diag.unknownProgram');
     if (x.id === 'networkProfile' && !p.names) p.names = '—';
+    if (x.id === 'geyserConfig') p.problem = geyserProblem(p.setting);
     return p;
   }
 
@@ -2728,7 +2760,18 @@
     const ip = connected() ? addressOrder(array(state.status.ip))[0] : null;
     writeResult($('geyserJoin'), !g.enabled ? null
       : ip ? t('geyser.join', { ip, port: g.port || 19132 }) : t('geyser.joinNoNetwork', { port: g.port || 19132 }));
+    $('geyserTrust').classList.toggle('hidden', !g.enabled);
+    // Settings in Geyser's config.yml that can stop phones from joining (read by the panel, never changed).
+    const warnings = g.enabled ? array(g.warnings).filter((w) => typeof w === 'string') : [];
+    const list = $('geyserWarnings');
+    list.classList.toggle('hidden', !warnings.length);
+    list.textContent = '';
+    for (const w of warnings) list.append(el('li', null, t('geyser.configWarning', { problem: geyserProblem(w) })));
+    if (warnings.length) list.append(el('li', null, t('geyser.configFile')));
   }
+
+  const GEYSER_PROBLEMS = ['transport', 'address', 'port', 'nxs'];
+  const geyserProblem = (w) => (GEYSER_PROBLEMS.includes(w) ? t('geyser.problem.' + w) : String(w));
 
   async function setGeyser(on) {
     if (state.busy.has('geyser') || !state.local) return;
@@ -4487,16 +4530,22 @@
   function renderQr(address) {
     const box = $('phoneQr');
     box.textContent = '';
-    const m = address ? qrMatrix(address) : null;
-    box.classList.toggle('hidden', !m);
-    if (!m) return;
+    const svg = address ? qrImage(address, t('phone.qrLabel', { address })) : null;
+    box.classList.toggle('hidden', !svg);
+    if (svg) box.append(svg, el('span', { class: 'alt' }, t('phone.scanWithCamera')), el('span', { class: 'alt mono' }, address));
+  }
+
+  // The QR code of a text as an SVG image (no inline styles: attributes only); null if the text does not fit.
+  function qrImage(text, label) {
+    const m = qrMatrix(text);
+    if (!m) return null;
     const SVG = 'http://www.w3.org/2000/svg';
     const dimension = m.length + 8; // the 4-module quiet zone readers expect on each side
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('viewBox', '0 0 ' + dimension + ' ' + dimension);
     svg.setAttribute('class', 'qr-image');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', t('phone.qrLabel', { address }));
+    svg.setAttribute('aria-label', label);
     svg.setAttribute('shape-rendering', 'crispEdges');
     const background = document.createElementNS(SVG, 'rect');
     background.setAttribute('width', String(dimension));
@@ -4510,29 +4559,75 @@
     path.setAttribute('d', d);
     path.setAttribute('fill', '#000');
     svg.append(background, path);
-    box.append(svg, el('span', { class: 'alt' }, t('phone.scanWithCamera')), el('span', { class: 'alt mono' }, address));
+    return svg;
+  }
+
+  // minecraft://?addExternalServer=<name>|<ip>:<port> (a community-documented link of Bedrock Edition): opens Minecraft and adds the
+  // server to the Servers list without joining. The name is URL-encoded, has no "|" (the separator), no colour codes and is cut so
+  // the link always fits a QR code. null without an address.
+  function joinLink(name, ip, port) {
+    if (!ip) return null;
+    const chars = Array.from(String(name || '').replace(/\u00a7./g, '').replace(/[|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim());
+    while (chars.length && encodeURIComponent(chars.join('')).length > 96) chars.pop();
+    const clean = chars.join('').trim() || 'Minecraft';
+    return 'minecraft://?addExternalServer=' + encodeURIComponent(clean) + '|' + ip + ':' + port;
+  }
+
+  // "Add to Minecraft" in the Status card: on a phone a link that opens the game, on the computer a QR code of the same link to
+  // scan with a phone. Bedrock server, or the Java server while Bedrock players (Geyser) are on; the address is always shown as text.
+  function renderJoin() {
+    const d = connected() ? state.status : null;
+    const java = isJava();
+    const g = java ? geyserInfo() : null;
+    const ip = d ? addressOrder(array(d.ip))[0] : null;
+    const port = java ? (g && g.enabled ? g.port || 19132 : null) : Number(d && d.port) || 19132;
+    const link = port ? joinLink(d && d.serverName, ip, port) : null;
+    const row = $('joinRow');
+    row.classList.toggle('hidden', !link || state.local == null);
+    const signature = JSON.stringify([link, state.local, language]);
+    if (!link || row.dataset.signature === signature) return;
+    row.dataset.signature = signature;
+    const address = ip + ':' + port;
+    const a = $('joinLink');
+    a.setAttribute('href', link);
+    a.classList.toggle('hidden', state.local !== false);
+    $('joinLinkNote').classList.toggle('hidden', state.local !== false);
+    $('joinLinkNote').textContent = t('join.linkNote', { address });
+    const box = $('joinQrBox');
+    box.classList.toggle('hidden', state.local !== true);
+    const qr = $('joinQr');
+    qr.textContent = '';
+    const svg = state.local === true ? qrImage(link, t('join.qrLabel', { address })) : null;
+    if (svg) qr.append(svg, el('span', { class: 'alt' }, t('join.qrNote')), el('span', { class: 'alt mono' }, address));
   }
 
   // ------------------------------------------------------------ QR code
-  // A small QR encoder for short addresses (ISO/IEC 18004): byte mode, error correction level M, versions 1–4
-  // (up to 62 bytes). Returns the module matrix (arrays of rows; 1 = dark), or null if it does not fit. Without a mask,
-  // the mask with the lowest penalty score of the standard is chosen.
+  // A small QR encoder (ISO/IEC 18004) for the panel address and the "Add to Minecraft" link: byte mode, error correction
+  // level M, versions 1–10 (up to 213 bytes). Returns the module matrix (arrays of rows; 1 = dark), or null if it does not fit.
+  // Without a mask, the mask with the lowest penalty score of the standard is chosen. tests\ui\test-qr.js reads every symbol back.
   function qrMatrix(text, mask) {
-    const BLOCK = [null, [1, 16, 10], [1, 28, 16], [1, 44, 26], [2, 32, 18]]; // [blocks, data per block, correction per block]
+    // Level M per version: [correction codewords per block, [block count, data codewords per block], ...]
+    const BLOCK = [null, [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]],
+      [16, [4, 27]], [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]]];
+    const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
     const bytes = Array.from(new TextEncoder().encode(text));
+    const sizesOf = (v) => [].concat(...BLOCK[v].slice(1).map(([count, size]) => new Array(count).fill(size)));
+    const capacityOf = (v) => sizesOf(v).reduce((a, b) => a + b, 0);
+    const lengthBits = (v) => (v <= 9 ? 8 : 16);
     let s = 1;
-    while (s <= 4 && bytes.length > BLOCK[s][0] * BLOCK[s][1] - 2) s++;
-    if (s > 4) return null;
-    const [blockCount, dataCount, ecCount] = BLOCK[s];
-    const capacity = blockCount * dataCount;
+    while (s <= 10 && 4 + lengthBits(s) + bytes.length * 8 > capacityOf(s) * 8) s++;
+    if (s > 10) return null;
+    const ecCount = BLOCK[s][0];
+    const sizes = sizesOf(s);
+    const capacity = capacityOf(s);
 
-    // Data: mode 0100, 8-bit length, bytes, up to 4 zero bits, pad to a byte, pad bytes EC 11.
+    // Data: mode 0100, length (8 bits, 16 from version 10), bytes, up to 4 zero bits, pad to a byte, pad bytes EC 11.
     const bits = [];
     const write = (value, length) => {
       for (let i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1);
     };
     write(4, 4);
-    write(bytes.length, 8);
+    write(bytes.length, lengthBits(s));
     for (const b of bytes) write(b, 8);
     write(0, Math.min(4, capacity * 8 - bits.length));
     while (bits.length % 8) bits.push(0);
@@ -4562,14 +4657,15 @@
       }
       return k.slice(v.length);
     };
+    // Blocks (the longer ones last), interleaved codeword by codeword; a shorter block is skipped once it has run out.
     const blocks = [];
-    for (let b = 0; b < blockCount; b++) blocks.push(data.slice(b * dataCount, (b + 1) * dataCount));
+    for (let b = 0, at = 0; b < sizes.length; at += sizes[b], b++) blocks.push(data.slice(at, at + sizes[b]));
     const ecBlocks = blocks.map(correction);
     const codes = [];
-    for (let i = 0; i < dataCount; i++) for (const v of blocks) codes.push(v[i]);
+    for (let i = 0; i < Math.max(...sizes); i++) for (const v of blocks) if (i < v.length) codes.push(v[i]);
     for (let i = 0; i < ecCount; i++) for (const e of ecBlocks) codes.push(e[i]);
 
-    // Fixed patterns: three finder patterns (with their light separators), timing lines, alignment pattern.
+    // Fixed patterns: three finder patterns (with their light separators), timing lines, alignment patterns.
     const n = 17 + 4 * s;
     const m = Array.from({ length: n }, () => new Array(n).fill(0));
     const fixed = Array.from({ length: n }, () => new Array(n).fill(false));
@@ -4589,9 +4685,25 @@
       place(6, i, i % 2 === 0);
       place(i, 6, i % 2 === 0);
     }
-    if (s > 1) {
-      for (let r = -2; r <= 2; r++) {
-        for (let c = -2; c <= 2; c++) place(n - 7 + r, n - 7 + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
+    const centres = ALIGN[s];
+    const last = centres[centres.length - 1];
+    for (const ar of centres) {
+      for (const ac of centres) {
+        if ((ar === 6 && ac === 6) || (ar === 6 && ac === last) || (ar === last && ac === 6)) continue;   // the finder corners
+        for (let r = -2; r <= 2; r++) {
+          for (let c = -2; c <= 2; c++) place(ar + r, ac + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
+        }
+      }
+    }
+    // Version information (version 7 and up: 6 bits and BCH(18,6), generator 0x1f25) in two 3x6 blocks.
+    if (s >= 7) {
+      let r = s;
+      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const v = (s << 12) | r;
+      for (let i = 0; i < 18; i++) {
+        const bit = (v >>> i) & 1;
+        place(Math.floor(i / 3), n - 11 + (i % 3), bit);
+        place(n - 11 + (i % 3), Math.floor(i / 3), bit);
       }
     }
     // Format info (level M = 00 and mask, BCH(15,5), XOR 0x5412) in two copies; plus the always-dark module.
