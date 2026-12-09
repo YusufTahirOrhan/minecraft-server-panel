@@ -622,6 +622,11 @@
       'backup.second': 'Kopya: {folder} · {n} yedek',
       'backup.secondLast': ' · en yenisi {when}',
       'backup.secondUnavailable': 'Yedek klasörüne şu an ulaşılamıyor ({folder}). Sürücü takılınca sonraki yedekler yine kopyalanır.',
+      'backup.importTitle': 'Dosyadan geri yükle…',
+      'backup.importButton': 'Ekle ve geri yükle',
+      'backup.importNote': 'Google Drive, OneDrive ya da başka bir yerden indirdiğiniz bir panel yedeğini (backup_….zip) seçin. Dosya önce yedekler listesine eklenir (asıl tarihiyle), sonra hangi dünyanın geri yükleneceğini seçersiniz. En fazla 4 GB. Eklenen yedek buluta yeniden yüklenmez; diğer yedekler gibi 10 yeni yedek alınınca silinir.',
+      'backup.importTooLarge': 'Dosya çok büyük (en fazla 4 GB).',
+      'backup.importStopFirst': 'Yedek listeye eklendi; geri yüklemek için önce sunucuyu kapatın.',
 
       'phone.title': 'Telefondan erişim',
       'phone.key': 'Bu panel telefonlardan da açılabilsin',
@@ -1392,6 +1397,11 @@
       'backup.second': 'Copy: {folder} · backups: {n}',
       'backup.secondLast': ' · newest {when}',
       'backup.secondUnavailable': 'The backup folder is not available right now ({folder}). Later backups are copied again once the drive is connected.',
+      'backup.importTitle': 'Restore from a file…',
+      'backup.importButton': 'Add and restore',
+      'backup.importNote': 'Choose a panel backup (backup_….zip) you downloaded from Google Drive, OneDrive or elsewhere. The file is first added to the backup list (with its original date), then you choose which world to restore. At most 4 GB. An added backup is not uploaded to the cloud again; like every backup, it is deleted once 10 newer backups exist.',
+      'backup.importTooLarge': 'The file is too large (at most 4 GB).',
+      'backup.importStopFirst': 'The backup was added to the list; stop the server to restore it.',
 
       'phone.title': 'Phone access',
       'phone.key': 'Allow opening this panel from phones',
@@ -3754,6 +3764,7 @@
   // ------------------------------------------------------------ Backups
 
   function renderBackup() {
+    renderBackupImport();
     const y = state.backups;
     if (!y) return;
     const list = array(y.backups);
@@ -4024,6 +4035,65 @@
       worldTask.now();
       setTimeout(() => logTask.now(), 400);
     }
+  }
+
+  // ------------------------------------------------------------ Restore from a file (server computer only)
+  // The file is uploaded to the panel, checked and added to the backup list under its original date; then the usual restore
+  // (world chooser, safety backup) runs with it.
+
+  const BACKUP_UPLOAD_LIMIT = 4 * 1024 * 1024 * 1024;   // ServerPanel.cs BackupUploadLimit
+
+  function renderBackupImport() {
+    const button = $('formImportBackup').querySelector('button');
+    button.disabled = state.busy.has('transfer') || !connected() || maintenanceRunning() || updateRunning();
+    button.textContent = state.busy.has('backupImport') ? t('transfer.importing') : t('backup.importButton');
+  }
+
+  async function importBackup(f) {
+    const file = f.elements.namedItem('file').files[0];
+    if (!file) {
+      report(t('transfer.chooseFile'), true);
+      return;
+    }
+    if (file.size > BACKUP_UPLOAD_LIMIT) {
+      report(t('backup.importTooLarge'), true);
+      return;
+    }
+    if (state.busy.has('transfer')) return;
+    state.busy.add('transfer');
+    state.busy.add('backupImport');
+    renderBackupImport();
+    renderWorld();
+    let s = null;
+    try {
+      s = await uploadFile('/api/backup/import?file=' + encodeURIComponent(file.name), file);
+    } catch (err) {
+      if (!err.loginRequired) report(t('common.requestError'), true);
+    } finally {
+      state.busy.delete('transfer');
+      state.busy.delete('backupImport');
+      renderBackupImport();
+      renderWorld();
+    }
+    if (!s) return;
+    if (!s.done) {
+      report(s.message, true);
+      return;
+    }
+    f.reset();
+    $('importBackup').open = false;
+    try {
+      state.backups = await apiGet('/api/backups');
+      renderBackup();
+    } catch (err) {
+      backupTask.now();
+    }
+    if (!serverOff() || updateRunning() || maintenanceRunning()) {
+      report(t('backup.importStopFirst'));
+      return;
+    }
+    report(s.message);
+    await restore({ name: s.name, date: s.date, worlds: s.worlds, activeWorld: s.activeWorld });
   }
 
   // ------------------------------------------------------------ Phone access (only on the server computer)
@@ -4772,6 +4842,11 @@
       worldTask.now();
       statusTask.now();
     }
+  });
+
+  $('formImportBackup').addEventListener('submit', (e) => {
+    e.preventDefault();
+    importBackup(e.currentTarget);
   });
 
   $('packsWorld').addEventListener('change', (e) => {

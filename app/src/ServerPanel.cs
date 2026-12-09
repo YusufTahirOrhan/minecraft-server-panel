@@ -2050,7 +2050,7 @@ namespace ServerPanel
         static readonly string[] LocalOnlyPaths = {
             "/api/phone", "/api/open-folder", "/api/update", "/api/edition", "/api/java",
             "/api/internet/install", "/api/internet/link", "/api/internet/cancel", "/api/internet/reset",
-            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth"
+            "/api/backup-folders", "/api/cloud/upload-now", "/api/cloud/signin", "/api/cloud/signout", "/oauth", "/api/backup/import"
         };
 
         static bool IsRemoteAllowed(Request i)
@@ -2162,6 +2162,7 @@ namespace ServerPanel
                     case "/api/allowlist/enable": return JsonResponse(EnableAllowlist(g));
                     case "/api/operator": return JsonResponse(SetOperator(g));
                     case "/api/backup/restore": return JsonResponse(Restore(Str(g, "name"), Str(g, "world")));
+                    case "/api/backup/import": return JsonResponse(ImportBackup(i));
                     case "/api/login": return Login(i, g);
                     case "/api/phone": return JsonResponse(SetPhone(g));
                     case "/api/phone/close-sessions": return JsonResponse(CloseAllPhoneSessions());
@@ -4040,7 +4041,7 @@ namespace ServerPanel
             public DateTime Expires;
         }
 
-        static bool IsUploadPath(string path) { return path == "/api/world/import" || path == "/api/packs/upload"; }
+        static bool IsUploadPath(string path) { return path == "/api/world/import" || path == "/api/packs/upload" || path == "/api/backup/import"; }
 
         static string TransferBusy { get { return T("Başka bir dünya ya da paket işlemi sürüyor; bitince yeniden deneyin.", "Another world or pack operation is in progress; try again when it finishes."); } }
 
@@ -4330,6 +4331,198 @@ namespace ServerPanel
             {
                 transferRunning = null;
                 DeleteQuietly(staging, true);
+                DeleteQuietly(upload, false);
+                Monitor.Exit(transferLock);
+            }
+        }
+
+        // ---------------------------------------------------------------- Backup import ("Restore from a file…")
+        // POST /api/backup/import?file=<original file name> (server computer only): the body is a panel backup (backup_<date>.zip, e.g.
+        // downloaded from Google Drive or OneDrive). It is checked like every upload (CheckZip) and must have the layout New-Backup
+        // writes (ValidateBackupZip, for the current server type); then it is moved into the backups folder under a backup_<date>.zip
+        // name that keeps its original date (from the file name, else the newest entry in the zip). An existing file is never
+        // overwritten: an identical one is reused, otherwise one second is added until the name is free. The usual restore
+        // (/api/backup/restore) then works with it; restore.ps1 keeps it while restoring (-Keep), but like every backup it is
+        // deleted by the 10-backup rule once 10 newer backups exist. Imported backups are never uploaded to the cloud again
+        // (app\imported-backups.txt, read by Cloud.Uploader.NewestBackups).
+
+        const long BackupUploadLimit = 4L * 1024 * 1024 * 1024;                   // backup upload: at most 4 GB
+        const long BackupExtractLimit = 32L * 1024 * 1024 * 1024;                 // backup contents: at most 32 GB uncompressed
+        static readonly string[] BedrockBackupFiles = { "server.properties", "allowlist.json", "permissions.json" };
+        static readonly string[] JavaBackupFiles = { "server.properties", "whitelist.json", "ops.json", "banned-players.json", "banned-ips.json", "bukkit.yml", "spigot.yml" };
+        static readonly Regex BackupTimeInName = new Regex(@"(?:backup|yedek)_([0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        const string BackupTimeFormat = "yyyy-MM-dd_HH-mm-ss";
+
+        // Is this zip a backup of the panel for the given server type? Every entry must be one New-Backup writes: worlds/... (world
+        // folders and files directly in the worlds folder such as Java's usercache.json), the server type's settings files, Java's
+        // config/<name>.yml, or backup-info.json. At least one worlds/<world>/level.dat. The server type comes from the level.dat
+        // files (Java: gzip, starts with 1F 8B; Bedrock: not compressed) and the settings files. Returns an error text or null;
+        // newest = the newest entry time (DateTime.MinValue if none is usable).
+        internal static string ValidateBackupZip(ZipArchive zip, bool java, out DateTime newest)
+        {
+            newest = DateTime.MinValue;
+            bool bedrockSigns = false, javaSigns = false;
+            var worlds = new List<string>();
+            foreach (var e in zip.Entries)
+            {
+                var n = e.FullName.Replace('\\', '/');
+                try
+                {
+                    var t = e.LastWriteTime.DateTime;
+                    if (t > newest) newest = t;
+                }
+                catch { }
+                var dir = n.EndsWith("/");
+                var part = n.TrimEnd('/').Split('/');
+                if (string.Equals(part[0], "worlds", StringComparison.OrdinalIgnoreCase) && (dir || part.Length >= 2))
+                {
+                    if (part.Length == 3 && !dir && string.Equals(part[2], "level.dat", StringComparison.OrdinalIgnoreCase) && IsRestorableWorldName(part[1]))
+                    {
+                        worlds.Add(part[1]);
+                        var head = new byte[2];
+                        int got = 0;
+                        using (var s = e.Open())
+                            while (got < 2) { int r = s.Read(head, got, 2 - got); if (r <= 0) break; got += r; }
+                        if (got == 2 && head[0] == 0x1F && head[1] == 0x8B) javaSigns = true; else bedrockSigns = true;
+                    }
+                    continue;
+                }
+                if (part.Length == 1 && !dir)
+                {
+                    if (string.Equals(n, "backup-info.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    bool b = BedrockBackupFiles.Contains(n, StringComparer.OrdinalIgnoreCase), j = JavaBackupFiles.Contains(n, StringComparer.OrdinalIgnoreCase);
+                    if (b || j)
+                    {
+                        if (b && !j) bedrockSigns = true;
+                        if (j && !b) javaSigns = true;
+                        continue;
+                    }
+                }
+                if (string.Equals(part[0], "config", StringComparison.OrdinalIgnoreCase)
+                    && (dir ? part.Length == 1 : part.Length == 2 && part[1].EndsWith(".yml", StringComparison.OrdinalIgnoreCase)))
+                {
+                    javaSigns = true;
+                    continue;
+                }
+                return T("Bu bir panel yedeği değil (beklenmeyen dosya: " + ShowName(n) + ").", "This is not a panel backup (unexpected file: " + ShowName(n) + ").");
+            }
+            if (bedrockSigns && javaSigns)
+                return T("Bu dosyada hem Bedrock hem Java sunucusu dosyaları var; panel yedeği değil.", "This file contains both Bedrock and Java server files; it is not a panel backup.");
+            if (java ? bedrockSigns : javaSigns)
+                return java ? T("Bu bir Bedrock sunucusu yedeği; Bedrock sunucusuna geçince geri yükleyebilirsiniz.", "This is a Bedrock server backup; switch to the Bedrock server to restore it.")
+                    : T("Bu bir Java sunucusu yedeği; Java sunucusuna geçince geri yükleyebilirsiniz.", "This is a Java server backup; switch to the Java server to restore it.");
+            if (java) worlds = worlds.Where(x => !IsJavaDimensionOf(x, worlds)).ToList();
+            if (worlds.Count == 0)
+                return T("Bu yedekte geri yüklenebilecek bir dünya yok (worlds/<dünya>/level.dat bulunamadı).", "This backup holds no world to restore (worlds/<world>/level.dat not found).");
+            return null;
+        }
+
+        // The date for an imported backup's name: from its original file name (backup_<date>.zip, also "backup_<date> (1).zip" or an
+        // old yedek_<date>.zip), else the newest entry in the zip; never in the future (then: now).
+        internal static DateTime ImportedBackupTime(string fileName, DateTime newestEntry, DateTime now)
+        {
+            var m = BackupTimeInName.Match(fileName ?? "");
+            DateTime t;
+            if (m.Success && DateTime.TryParseExact(m.Groups[1].Value, BackupTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out t) && t <= now)
+                return t;
+            if (newestEntry.Year >= 2000 && newestEntry <= now) return new DateTime(newestEntry.Year, newestEntry.Month, newestEntry.Day, newestEntry.Hour, newestEntry.Minute, newestEntry.Second);
+            return new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second);
+        }
+
+        static bool SameFileContents(string a, string b)
+        {
+            if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using (var h = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] x, y;
+                using (var f = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)) x = h.ComputeHash(f);
+                using (var f = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)) y = h.ComputeHash(f);
+                return x.SequenceEqual(y);
+            }
+        }
+
+        // app\imported-backups.txt: "<edition>/<name>" of the imported backups that still exist (the cloud upload skips them).
+        static readonly string ImportedBackupsFile = Path.Combine(AppDir, MinecraftServerPanel.Cloud.Uploader.ImportedListFile);
+
+        static void RememberImportedBackup(string name)
+        {
+            try
+            {
+                var lines = new List<string>();
+                if (File.Exists(ImportedBackupsFile))
+                    foreach (var l in File.ReadAllLines(ImportedBackupsFile, Encoding.UTF8))
+                    {
+                        var p = l.Trim().Split('/');
+                        if (p.Length == 2 && (p[0] == "bedrock" || p[0] == "java") && File.Exists(Path.Combine(Path.Combine(Path.Combine(RootDir, p[0]), "backups"), p[1])) && !lines.Contains(l.Trim()))
+                            lines.Add(l.Trim());
+                    }
+                var entry = currentEdition + "/" + name;
+                if (!lines.Contains(entry)) lines.Add(entry);
+                var temp = ImportedBackupsFile + ".tmp";
+                File.WriteAllLines(temp, lines.ToArray(), new UTF8Encoding(false));
+                if (File.Exists(ImportedBackupsFile)) File.Replace(temp, ImportedBackupsFile, null); else File.Move(temp, ImportedBackupsFile);
+            }
+            catch (Exception e) { LogError(e); }
+        }
+
+        static Dictionary<string, object> ImportBackup(Request i)
+        {
+            if (!Monitor.TryEnter(transferLock)) return Result(false, TransferBusy);
+            string upload = null;
+            try
+            {
+                if (IsMaintenanceRunning()) return Result(false, T("Bir geri yükleme sürüyor; bitince yeniden deneyin.", "A restore is running; try again when it finishes."));
+                if (IsUpdateRunning()) return Result(false, T("Güncelleme sürüyor; bitince yeniden deneyin.", "An update is running; try again when it finishes."));
+                CleanTransferDir();
+                var error = ReceiveUpload(i, BackupUploadLimit, out upload);
+                if (error != null) return Result(false, error);
+                DateTime newestEntry;
+                var zip = OpenZip(upload, T("yedek", "backup"), out error);
+                if (zip == null) return Result(false, error);
+                using (zip)
+                {
+                    error = CheckZip(zip, BackupExtractLimit);
+                    if (error == null) error = ValidateBackupZip(zip, IsJava, out newestEntry);
+                    else newestEntry = DateTime.MinValue;
+                    if (error != null) return Result(false, error);
+                }
+                var time = ImportedBackupTime(i.Param("file"), newestEntry, DateTime.Now);
+                string name = null;
+                bool existing = false;
+                lock (operationLock)
+                {
+                    Directory.CreateDirectory(BackupsDir);
+                    for (int n = 0; n < 120 && name == null; n++)
+                    {
+                        var t = time.AddSeconds(n);
+                        var candidate = "backup_" + t.ToString(BackupTimeFormat, CultureInfo.InvariantCulture) + ".zip";
+                        var target = Path.Combine(BackupsDir, candidate);
+                        if (File.Exists(target))
+                        {
+                            if (SameFileContents(target, upload)) { name = candidate; existing = true; time = t; }
+                            continue;
+                        }
+                        File.Move(upload, target);   // same drive; never overwrites (a .zip.tmp name is never used: New-Backup deletes those)
+                        upload = null;
+                        File.SetLastWriteTime(target, t);   // the list shows the backup's original date
+                        name = candidate;
+                        time = t;
+                    }
+                }
+                if (name == null) return Result(false, T("Uygun bir yedek adı bulunamadı.", "No free backup name was found."));
+                if (!existing) RememberImportedBackup(name);
+                var summary = GetBackupSummary(new FileInfo(Path.Combine(BackupsDir, name)));
+                var r = Result(true, existing ? T("Bu yedek zaten listede.", "This backup is already in the list.") : T("Yedek listeye eklendi.", "The backup was added to the list."));
+                r["name"] = name;
+                r["date"] = time.ToString("s", CultureInfo.InvariantCulture);
+                r["worlds"] = RestorableWorlds(summary);
+                r["activeWorld"] = summary.ActiveWorld;
+                r["existing"] = existing;
+                return r;
+            }
+            catch (InvalidDataException) { return Result(false, T("Dosya bozuk ya da güvenli değil; eklenmedi.", "The file is damaged or unsafe; it was not added.")); }
+            finally
+            {
                 DeleteQuietly(upload, false);
                 Monitor.Exit(transferLock);
             }

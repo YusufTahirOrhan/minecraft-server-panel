@@ -388,6 +388,21 @@ static partial class ProbeFeatures
             y = J(Post("/api/backup/restore", "{\"name\":\"backup_2026-12-01_10-00-00.zip\",\"world\":\"world_nether\"}"));
             Check(!(bool)D(y, "done") && ((string)D(y, "message")).Contains("no world"), "restoring a dimension folder alone is refused", y);
             Check(!File.Exists(Path.Combine(BedrockDir, "backups", "backup_2026-12-01_10-00-00.zip")), "the Java backup is only in java\\backups", null);
+
+            // Restore from a file: the layout New-Backup writes for Java (usercache.json directly in worlds/, config/*.yml, backup-info.json).
+            var javaBackup = MakeZip(E("worlds/world/level.dat", JavaLevel), E("worlds/world/region/r.0.0.mca", "r"), E("worlds/world_nether/level.dat", JavaLevel),
+                E("worlds/world_nether/DIM-1/region/r.0.0.mca", "n"), E("worlds/world_the_end/level.dat", JavaLevel), E("worlds/usercache.json", "[]"),
+                E("server.properties", "level-name=world\r\n"), E("whitelist.json", "[]"), E("ops.json", "[]"), E("banned-players.json", "[]"), E("banned-ips.json", "[]"),
+                E("bukkit.yml", "x"), E("spigot.yml", "x"), E("config/", (byte[])null), E("config/paper-global.yml", "x"), E("config/paper-world-defaults.yml", "x"), E("backup-info.json", "{}"));
+            y = J(Upload("/api/backup/import?file=backup_2026-11-20_08-00-00.zip", javaBackup, null));
+            var iw = D(y, "worlds") as object[];
+            Check((bool)D(y, "done") && (string)D(y, "name") == "backup_2026-11-20_08-00-00.zip" && iw != null && iw.Length == 1 && (string)iw[0] == "world"
+                && File.Exists(Path.Combine(backups, "backup_2026-11-20_08-00-00.zip")) && !File.Exists(Path.Combine(BedrockDir, "backups", "backup_2026-11-20_08-00-00.zip")),
+                "Java backup imported into java\\backups; dimension folders hidden from its worlds", y);
+            Check(File.ReadAllText(Path.Combine(AppDir, "imported-backups.txt")).Contains("java/backup_2026-11-20_08-00-00.zip"), "remembered as an imported Java backup", null);
+            Equal(Message(Upload("/api/backup/import", MakeZip(E("worlds/Alpha/level.dat", BedrockLevel), E("worlds/Alpha/db/1.ldb", "x"), E("allowlist.json", "[]")), null)),
+                "This is a Bedrock server backup; switch to the Bedrock server to restore it.", "a Bedrock backup on the Java server -> rejected", null);
+            try { File.Delete(Path.Combine(AppDir, "imported-backups.txt")); } catch { }
             SetEdition("bedrock");
             b = J(Get("/api/backups"));
             Check(!((object[])D(b, "backups")).Cast<Dictionary<string, object>>().Any(x => (string)x["name"] == "backup_2026-12-01_10-00-00.zip"), "Bedrock backups list does not show Java backups", b);

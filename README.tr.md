@@ -320,6 +320,12 @@ Telefonlar, tabletler ve konsollar (Minecraft: Bedrock Edition) da [Geyser](http
 - Panelde **Yedekler** kartında bir yedeğin yanındaki **Geri yükle** ile bir dünyayı yedekteki haline
   döndürebilirsiniz (sunucu kapalıyken). Dünyanın o anki hali önce ayrıca yedeklenir; geri yüklenen dünya
   bir sonraki açılış için seçilir. Sunucu ayarları ve izinli oyuncular listesi yedekten geri yüklenmez.
+- **Yedekler** kartındaki **Dosyadan geri yükle…** (yalnızca sunucu bilgisayarında) başka bir yerde tuttuğunuz bir panel
+  yedeğini geri yükler; örneğin Google Drive'dan ya da OneDrive'dan indirdiğiniz ya da USB bellekten aldığınız bir
+  yedeği. `backup_<tarih>.zip` dosyasını seçin (en fazla 4 GB): panel bunun bu sunucu türünün (Bedrock ya da Java)
+  olağan düzende bir yedeği olduğunu denetler, yedekler listesine asıl tarihiyle ekler ve **Geri yükle**'deki gibi hangi
+  dünyanın geri yükleneceğini sorar. Hiçbir şeyin üzerine yazılmaz (aynı dosya yeniden seçilirse tanınır). Eklenen yedek
+  buluta yeniden yüklenmez; her yedek gibi 10 yeni yedek alınınca silinir.
 
 ### Yedek klasörleri (isteğe bağlı)
 
@@ -341,7 +347,7 @@ doğrulanır (boyut ve SHA-256 aynı olmalı) ve her birinde en yeni 10 kopya tu
   ötekiler yine kopyalanır; sunucu normal kapanır, sunucu kaydına bir uyarı yazılır ve panel bunu **Son kapanış**
   satırında gösterir. Sürücü geri gelince sonraki yedek yine kopyalanır.
 - **Yedekler** kartı her klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
-  bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için önce onu `bedrock\backups` klasörüne koyun.
+  bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için **Dosyadan geri yükle…**'yi kullanın.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
 - Java Edition sunucusunun yedekleri oradaki `java` alt klasörüne kopyalanır (ilk kopyada oluşturulur); orada da ayrıca
   en yeni 10 kopya tutulur.
@@ -368,8 +374,8 @@ kapandığında en yeni yedek arka planda o hesaba da yüklenir.
 - Oturum bilgisi Windows kullanıcınıza özel olarak şifrelenmiş biçimde (Windows DPAPI)
   `%LOCALAPPDATA%\MinecraftServerPanel\cloud` klasöründe tutulur. Panelde hiçbir zaman gösterilmez, telefonlara
   gönderilmez; telefonlar yalnızca yükleme durumunu görür. Bkz. [PRIVACY.md](PRIVACY.md).
-- Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır; buluttan geri yüklemek için önce yedeği
-  `bedrock\backups` klasörüne indirin.
+- Geri yükleme her zaman bu bilgisayardaki yedeklerden yapılır; buluttan geri yüklemek için yedeği indirip
+  **Yedekler** kartındaki **Dosyadan geri yükle…**'yi kullanın.
 - iCloud Drive için burada oturum açılmaz: Windows için iCloud uygulamasını kurun ve klasörünü **Yedek klasörleri**
   altında işaretleyin.
 - Bir hizmet **bu sürümde ayarlanmamış** görünüyorsa o sürüm uygulama kaydı olmadan hazırlanmıştır (yayımlayanlar

@@ -334,6 +334,20 @@ static partial class ProbeCloud
         Uploader.HostRunning = () => false;
         s = Uploader.Run(f, "google", Data, Uploader.NewestBackups(Root));
         Check(s == "idle" && f.Sessions == 1 && f.Items.Count == 1, "after the stop it continues the same session", null);
+
+        // A backup added with "Restore from a file…" (app\imported-backups.txt) is never uploaded again, even when it is the newest.
+        Reset();
+        MakeBackup("bedrock", "backup_2026-12-01_10-00-00.zip", 100, 1);
+        MakeBackup("bedrock", "backup_2026-12-05_10-00-00.zip", 100, 2);
+        MakeBackup("java", "backup_2026-12-06_10-00-00.zip", 100, 3);
+        File.WriteAllText(Path.Combine(Path.Combine(Root, "app"), Uploader.ImportedListFile), "bedrock/backup_2026-12-05_10-00-00.zip\r\njava/backup_2026-12-06_10-00-00.zip\r\n");
+        newest = Uploader.NewestBackups(Root);
+        Check(newest.Count == 1 && Path.GetFileName(newest["bedrock"]) == "backup_2026-12-01_10-00-00.zip", "imported backups are skipped: the newest own backup per edition (none left for Java)", newest);
+        f = new FakeTarget();
+        s = Uploader.Run(f, "google", Data, newest);
+        Check(s == "idle" && f.Items.Count == 1 && f.Items[0].Name == "backup_2026-12-01_10-00-00.zip", "only the own backup is uploaded", f.Items.Select(x => x.Name).ToList());
+        MakeBackup("bedrock", "backup_2026-12-07_10-00-00.zip", 100, 4);
+        Check(Path.GetFileName(Uploader.NewestBackups(Root)["bedrock"]) == "backup_2026-12-07_10-00-00.zip", "a newer own backup is uploaded as usual", null);
     }
 
     static void WorkerTests()

@@ -88,6 +88,13 @@ $r = Invoke-Restore @('-Backup', (Q $en), '-World', 'Test')
 $log = Read-LastRestoreLog
 Check ($r.Code -eq 0 -and (Test-Path -LiteralPath $KeptFiles) -and -not (Test-Path -LiteralPath $halfDir) -and $log.Contains('WARNING: önceki bir geri yüklemeden kalan klasör var (silinmedi): ' + $KeptFiles) -and $log.Contains('Yarım kalmış bir geri yüklemeden kalan geçici klasör silindi: ' + $halfDir)) 'ps-10: marked folder kept and reported; unmarked one deleted and logged'
 Remove-Item -LiteralPath $KeptFiles -Recurse -Force
+# A backup added with the panel's "Restore from a file…" keeps its original (old) date in its name while 10 newer backups exist:
+# restoring it still works and the safety backup does not delete it (-Keep).
+Get-ChildItem -LiteralPath $BackupsDir -File | Remove-Item -Force
+foreach ($i in 1..10) { [void](New-WorldZip ('backup_2021-02-' + $i.ToString('00') + '_00-00-00.zip') @{ 'Test' = 'n' + $i }) }
+$imported = New-WorldZip 'backup_2019-06-01_12-00-00.zip' @{ 'Test' = 'imported'; 'Other' = 'o' }
+$r = Invoke-Restore @('-Backup', (Q $imported), '-World', 'Test')
+Check ($r.Code -eq 0 -and (Test-Path -LiteralPath $imported) -and @(Get-ChildItem -LiteralPath $BackupsDir -Filter 'backup_*.zip').Count -eq 11 -and [IO.File]::ReadAllText((Join-Path $BedrockDir 'worlds\Test\level.dat')) -ceq 'imported') ('imported old-dated backup restored and kept by the safety backup: ' + $r.Outcome.Message)
 $restoreCode = [IO.File]::ReadAllText((Join-Path $appFolder 'restore.ps1'), [Text.Encoding]::UTF8)
 Check ($restoreCode.Contains("[IO.File]::WriteAllText((Join-Path `$tempRoot 'KEEP.txt'), `$backupName, `$utf8)") -and $restoreCode.Contains('New-Backup -Keep $backupName')) 'ps-10: marker written when the extracted world must be kept; Yedek-Al -Koru used'
 

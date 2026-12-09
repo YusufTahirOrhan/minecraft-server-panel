@@ -498,6 +498,14 @@
   <section class="card" id="cardBackup" aria-labelledby="hBackup">
     <h2 id="hBackup"><span data-i18n="backup.title">Yedekler</span> <span class="counter" id="backupCounter"></span> <button class="link" data-folder="backups" data-local data-i18n="common.openFolder">Klasörü aç</button></h2>
     <ul class="list compact" id="backupList"></ul>
+    <details id="importBackup" data-local>
+      <summary data-i18n="backup.importTitle">Dosyadan geri yükle…</summary>
+      <form id="formImportBackup" class="form">
+        <label class="full"><span data-i18n="transfer.file">Dosya</span><input type="file" name="file" accept=".zip" required></label>
+        <button class="button primary" data-i18n="backup.importButton">Ekle ve geri yükle</button>
+        <p class="note" data-i18n="backup.importNote">Google Drive, OneDrive ya da başka bir yerden indirdiğiniz bir panel yedeğini (backup_….zip) seçin. Dosya önce yedekler listesine eklenir (asıl tarihiyle), sonra hangi dünyanın geri yükleneceğini seçersiniz. En fazla 4 GB. Eklenen yedek buluta yeniden yüklenmez; diğer yedekler gibi 10 yeni yedek alınınca silinir.</p>
+      </form>
+    </details>
     <ul class="note-list hidden" id="secondBackupInfo"></ul>
     <div class="cloud-accounts hidden" id="cloudAccounts">
       <span class="field-title" data-i18n="cloud.title">Bulut hesapları</span>

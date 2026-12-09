@@ -331,6 +331,12 @@ Phones, tablets and consoles (Minecraft: Bedrock Edition) can also join the Java
   backup (while the server is stopped). The current state of the world is backed up separately first; the
   restored world is selected for the next start. Server settings and the allowlist are not
   restored from backups.
+- **Restore from a file…** in the **Backups** card (on the server computer only) restores a panel backup you keep
+  somewhere else, for example one downloaded from Google Drive or OneDrive or copied from a USB drive. Choose the
+  `backup_<date>.zip` file (at most 4 GB): the panel checks that it is a backup of this server type (Bedrock or
+  Java) with the usual layout, adds it to the backup list under its original date and then asks which world to
+  restore, as **Restore** does. Nothing is overwritten (the same file again is recognized). An added backup is not
+  uploaded to the cloud again; like every backup, it is deleted once 10 newer backups exist.
 
 ### Backup folders (optional)
 
@@ -352,7 +358,7 @@ checked (size and SHA-256 must match) and the 10 newest copies are kept in each;
   that copy is skipped and the others still get theirs; the server still stops normally, the server log gets a
   warning and the panel shows it next to **Last shutdown**. The next backup is copied again once the drive is back.
 - The **Backups** card shows each folder and how many copies it holds (read-only). Restores always use the
-  backups on this computer; to restore from a copy, put it back into `bedrock\backups` first.
+  backups on this computer; to restore from a copy, use **Restore from a file…**.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
 - Backups of the Java Edition server are copied to a `java` subfolder there (created on the first copy), which keeps
   its own 10 newest copies.
@@ -380,8 +386,8 @@ newest backup is also uploaded to that account in the background.
 - The sign-in is stored encrypted for your Windows user (Windows DPAPI) in
   `%LOCALAPPDATA%\MinecraftServerPanel\cloud`. It is never shown in the panel, never sent to phones, and phones
   only see the upload status. See [PRIVACY.md](PRIVACY.md).
-- Restores always use the backups on this computer; to restore from the cloud, download the backup into
-  `bedrock\backups` first.
+- Restores always use the backups on this computer; to restore from the cloud, download the backup and use
+  **Restore from a file…** in the **Backups** card.
 - iCloud Drive has no sign-in here: install iCloud for Windows and tick its folder under **Backup folders**.
 - If a provider shows **not configured in this build**, that build was made without its app registration
   (maintainers: see [docs/cloud-setup.md](docs/cloud-setup.md)). Backup folders work either way.
