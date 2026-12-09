@@ -2729,6 +2729,7 @@ namespace ServerPanel
                 string ds = Str(d, "Status");
                 if (ds == "running") status = "running";
                 else if (ds == "stopping" || ds == "backingUp") status = "stopping";
+                else if (ds == "restarting") status = "restarting";   // crash auto-restart: waiting before the next start
                 else status = "starting";
             }
             else status = OrphanedServerCount() > 0 ? "orphaned" : "off";
@@ -2754,6 +2755,9 @@ namespace ServerPanel
             s["version"] = host && Str(d, "Version") != null ? Str(d, "Version") : InstalledVersion();
             s["start"] = host ? Str(d, "Start") : null;
             s["ready"] = host ? Str(d, "Ready") : null;
+            // Crash auto-restart in this session: how many times, and the last crash (time, exit code).
+            s["restarts"] = host ? ToIntOrNull(ValueOf(d, "Restarts")) ?? 0 : 0;
+            s["lastCrash"] = host ? ValueOf(d, "LastCrash") : null;
             s["now"] = DateTime.Now.ToString("s");
 
             var mgmtSettings = ReadManagementSettings();
@@ -5202,7 +5206,7 @@ namespace ServerPanel
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
             "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled",
-            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled"
+            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled", "CrashRestartEnabled"
         };
         // Minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; the same list as common.ps1
         // $AutoUpdateRestartOptions); 10 if missing or invalid.
@@ -6175,6 +6179,9 @@ namespace ServerPanel
             // Player statistics (the server manager logs each session): on if missing or invalid (the same rule as common.ps1).
             o = ValueOf(raw, "PlayerStatsEnabled");
             a["PlayerStatsEnabled"] = !(o is bool) || (bool)o;
+            // Crash auto-restart: off if missing or invalid (a feature never starts the server unless the user turned it on).
+            o = ValueOf(raw, "CrashRestartEnabled");
+            a["CrashRestartEnabled"] = o is bool && (bool)o;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -6223,6 +6230,7 @@ namespace ServerPanel
             d["autoUpdateRestartEnabled"] = a["AutoUpdateRestartEnabled"];
             d["autoUpdateRestartMinutes"] = a["AutoUpdateRestartMinutes"];
             d["playerStatsEnabled"] = a["PlayerStatsEnabled"];
+            d["crashRestartEnabled"] = a["CrashRestartEnabled"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6382,6 +6390,15 @@ namespace ServerPanel
                                 bool? on = ToBoolOrNull(kv.Value);
                                 if (!on.HasValue) return Result(false, InvalidValue);
                                 a["PlayerStatsEnabled"] = on.Value;
+                                break;
+                            }
+                        case "crashRestartEnabled":
+                            {
+                                // Only from the server computer: it makes the server start again by itself.
+                                if (!local) return Result(false, T("Çökünce yeniden başlatma ayarı yalnızca sunucu bilgisayarından değiştirilebilir.", "The crash restart setting can only be changed on the server computer."));
+                                bool? on = ToBoolOrNull(kv.Value);
+                                if (!on.HasValue) return Result(false, InvalidValue);
+                                a["CrashRestartEnabled"] = on.Value;
                                 break;
                             }
                         case "updateCheckEnabled":

@@ -112,6 +112,16 @@ anda biri girse de iptal edilmez. Yalnızca açık olan sunucuyu kapatır, sunuc
 saatten sonra açılırsa (ya da o saatte hâlâ yükleniyorsa) ertesi gün aynı saatte kapanır; bilgisayar uykudayken
 kaçırılan saat de ertesi güne kalır. Sunucu açıkken panelin durum satırında bir sonraki planlı kapanış görünür.
 
+### Çökünce yeniden başlatma (isteğe bağlı)
+
+**Sunucu beklenmedik şekilde kapanırsa yeniden başlat** açıkken (varsayılan kapalı; **Yönetim**, yalnızca bu
+bilgisayardan) sunucu kendiliğinden kapanırsa (örneğin çökerse) sunucu yöneticisi 10 saniye sonra onu yeniden başlatır.
+30 dakikada en fazla 3 kez dener; sonra sunucu kapalı kalır ve panelin son kapanış satırında bu yazar. Çökme anında
+içerideki oyuncuların oturumu o an biter. Panelden ya da kısayoldan kapatma, gece kapanışı, otomatik kapanma, oyunda ya
+da konsolda yazılan `/stop` ve Windows'un kapanması bunu tetiklemez; ilk açılışında hiç hazır olmayan bir sunucu (ayar
+ya da dünya sorunu) yeniden başlatılmaz. Sunucuyu Görev Yöneticisi'nden sonlandırmak çökme sayılır: bunun yerine
+**Sunucuyu Kapat** düğmesini kullanın. Bu düğme bekleyen bir yeniden başlatmayı da iptal eder.
+
 ### Telefonlardan bağlanma
 
 Telefon ile bilgisayar **aynı ev ağında** olmalı.

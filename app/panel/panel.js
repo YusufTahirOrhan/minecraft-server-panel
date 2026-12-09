@@ -61,6 +61,7 @@
       'status.name.running': 'Çalışıyor',
       'status.name.stopping': 'Kapanıyor…',
       'status.name.orphaned': 'Yönetimsiz çalışıyor',
+    'status.name.restarting': 'Yeniden başlatılıyor…',
       'status.name.disconnected': 'Panel bağlantısı yok',
       'mode.survival': 'Hayatta kalma',
       'mode.creative': 'Yaratıcı',
@@ -91,6 +92,8 @@
       'status.justStarted': 'az önce açıldı',
       'status.upFor': 'açılalı {duration}',
       'status.worldLoading': 'dünya yükleniyor',
+    'status.crashRestarting': 'Sunucu beklenmedik şekilde kapandı (çıkış kodu {code}); yeniden başlatılıyor ({n}/{limit}).',
+    'status.restartedAfterCrash': 'beklenmedik kapanıştan sonra {n} kez yeniden başlatıldı',
       'status.saving': 'dünya kaydediliyor, yedek alınıyor',
       'status.seeWarning': 'yukarıdaki uyarıya bakın',
       'status.updating': 'güncelleme sürüyor',
@@ -126,6 +129,8 @@
       'lastShutdown.secondProblem': 'Yedek klasörüne kopyalanamadı: {message}',
       'lastShutdown.cloudStarted': 'bulut yüklemesi başladı',
       'lastShutdown.updateRestart': 'güncelleme için yeniden başlatıldı',
+    'lastShutdown.crashRestarts': '{n} kez çöktü ve yeniden başlatıldı',
+    'lastShutdown.restartGaveUp': 'çok sık çöktüğü için yeniden başlatılmadı',
 
       'banner.orphanedLocal': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
       'banner.orphanedRemote': 'Sunucu, yönetim süreci olmadan çalışıyor; panelden kapatılamaz. Bilgisayarın masaüstündeki "Sunucuyu Kapat" kısayolunu çalıştırın.',
@@ -407,6 +412,8 @@
     'management.autoUpdateRestartMinutes': 'Kimse bağlı değilken bekleme süresi',
     'management.playerStats': 'Oyuncu istatistiklerini topla (kim, ne zaman, ne kadar oynadı)',
     'management.playerStatsNote': 'Kayıtlar yalnızca bu bilgisayarda tutulur, hiçbir yere gönderilmez ve yedeklere girmez; telefondan da görülebilir.',
+    'management.crashRestart': 'Sunucu beklenmedik şekilde kapanırsa yeniden başlat',
+    'management.crashRestartNote': '30 dakikada en fazla 3 kez denenir; sonra sunucu kapalı kalır. Panelden ya da kısayoldan kapatma, gece kapanışı ve otomatik kapanma bunu tetiklemez.',
     'management.autoUpdateRestartNote': 'Sunucu açıkken iki saatte bir yeni sürüm denetlenir. Yeni bir kararlı sürüm varsa ve seçilen süre boyunca kimse bağlı değilse sunucu kapatılır (yedek alınır), güncellenir ve kendiliğinden yeniden açılır; bu sırada biri bağlanırsa iptal edilir. Planlı ya da otomatik kapanış yarım saat içindeyse yapılmaz; güncelleme bir sonraki açılışta olur. En fazla 6 saatte bir yapılır.',
     'management.min10': '10 dk',
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
@@ -872,6 +879,7 @@
       'status.name.running': 'Running',
       'status.name.stopping': 'Stopping…',
       'status.name.orphaned': 'Running unmanaged',
+    'status.name.restarting': 'Restarting…',
       'status.name.disconnected': 'No connection to the panel',
       'mode.survival': 'Survival',
       'mode.creative': 'Creative',
@@ -902,6 +910,8 @@
       'status.justStarted': 'just started',
       'status.upFor': 'up for {duration}',
       'status.worldLoading': 'loading the world',
+    'status.crashRestarting': 'The server stopped unexpectedly (exit code {code}); restarting ({n}/{limit}).',
+    'status.restartedAfterCrash': 'restarted {n} time(s) after an unexpected stop',
       'status.saving': 'saving the world and making a backup',
       'status.seeWarning': 'see the warning above',
       'status.updating': 'update in progress',
@@ -937,6 +947,8 @@
       'lastShutdown.secondProblem': 'Not copied to a backup folder: {message}',
       'lastShutdown.cloudStarted': 'cloud upload started',
       'lastShutdown.updateRestart': 'restarted for an update',
+    'lastShutdown.crashRestarts': 'crashed and was restarted {n} time(s)',
+    'lastShutdown.restartGaveUp': 'not restarted again because it crashed too often',
 
       'banner.orphanedLocal': 'The server is running without its management process, so the panel cannot stop it. Use the desktop shortcut that stops the server.',
       'banner.orphanedRemote': "The server is running without its management process, so the panel cannot stop it. Use the shortcut that stops the server on the computer's desktop.",
@@ -1218,6 +1230,8 @@
     'management.autoUpdateRestartMinutes': 'Wait with nobody online',
     'management.playerStats': 'Collect player statistics (who played, when and for how long)',
     'management.playerStatsNote': 'The records are kept only on this computer, never sent anywhere and not put into backups; they can be viewed from phones too.',
+    'management.crashRestart': 'Restart the server if it stops unexpectedly',
+    'management.crashRestartNote': 'Tried at most 3 times in 30 minutes; after that the server stays stopped. Stopping from the panel or the shortcut, the nightly stop and the automatic shutdown never trigger it.',
     'management.autoUpdateRestartNote': 'While the server runs, it checks for a new version every two hours. If there is a newer stable version and nobody has been online for the chosen time, the server is stopped (a backup is made), updated and started again by itself; if someone joins meanwhile, it is cancelled. It is not done when a scheduled or automatic stop is due within half an hour; the update then happens at the next start. At most once every 6 hours.',
     'management.min10': '10 min',
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
@@ -2126,6 +2140,13 @@
       }
     } else if (d.status === 'starting') {
       dd.append(statusName('starting'), el('span', { class: 'alt' }, t('status.worldLoading')));
+      if (d.restarts > 0) dd.append(el('span', { class: 'alt warning-text' }, t('status.restartedAfterCrash', { n: count(d.restarts) })));
+    } else if (d.status === 'restarting') {
+      // Crash auto-restart: the server program stopped on its own; the server manager starts it again after a short wait.
+      const crash = d.lastCrash || {};
+      dd.append(statusName('restarting'), el('span', { class: 'alt warning-text' }, t('status.crashRestarting', {
+        code: crash.ExitCode === null || crash.ExitCode === undefined ? '?' : String(crash.ExitCode), n: count(d.restarts || 1), limit: '3',
+      })));
     } else if (d.status === 'stopping') {
       dd.append(statusName('stopping'), el('span', { class: 'alt' }, t('status.saving')));
     } else if (d.status === 'orphaned') {
@@ -2161,7 +2182,7 @@
     const world = $('dWorld');
     world.textContent = '';
     world.append(d.world || '—');
-    const on = d.status === 'running' || d.status === 'starting' || d.status === 'stopping';
+    const on = d.status === 'running' || d.status === 'starting' || d.status === 'restarting' || d.status === 'stopping';
     let alt;
     if (on && d.settingsWorld && d.settingsWorld !== d.world) alt = t('status.onNextStart', { name: d.settingsWorld });
     else {
@@ -2206,6 +2227,8 @@
       if (lastShutdown.Automatic) part.push(automatic);
       if (lastShutdown.Scheduled) part.push(t('lastShutdown.scheduled'));
       if (lastShutdown.UpdateRestart) part.push(t('lastShutdown.updateRestart'));
+      if (lastShutdown.RestartGaveUp) part.push(t('lastShutdown.restartGaveUp'));
+      else if (array(lastShutdown.Crashes).length > 0) part.push(t('lastShutdown.crashRestarts', { n: count(array(lastShutdown.Crashes).length) }));
       if (lastShutdown.Backup) part.push(t('lastShutdown.backup', { mb: count(lastShutdown.BackupMB) }));
       if (lastShutdown.SecondBackup === 'ok') part.push(t('lastShutdown.secondOk'));
       if (lastShutdown.Cloud === 'started') part.push(t('lastShutdown.cloudStarted'));
@@ -2261,7 +2284,7 @@
     const stop = $('btnStop');
     start.disabled = !d || operation || d.status !== 'off' || !!d.updateRunning || maintenanceRunning() || javaMissing();
     // While an automatic update runs before a start, Stop cancels the pending start.
-    stop.disabled = !d || operation || !(d.status === 'running' || d.status === 'starting' || autoUpdating(d));
+    stop.disabled = !d || operation || !(d.status === 'running' || d.status === 'starting' || d.status === 'restarting' || autoUpdating(d));
     start.textContent = m.has('start') ? t('common.starting') : t('button.start');
     stop.textContent = m.has('stop') ? t('button.stopping') : t('button.stop');
 
@@ -2690,7 +2713,7 @@
     } else {
       const text = !d ? t('common.connectionWaiting')
         : d.status === 'running' ? t('player.emptyNobody')
-        : d.status === 'starting' ? t('player.emptyStarting')
+        : d.status === 'starting' || d.status === 'restarting' ? t('player.emptyStarting')
         : d.status === 'stopping' ? t('player.emptyStopping')
         : t('player.emptyOff');
       if (!empty) {
@@ -2894,6 +2917,7 @@
       f.namedItem('autoUpdateRestartEnabled').checked = a.autoUpdateRestartEnabled === true;
       f.namedItem('autoUpdateRestartMinutes').value = String(a.autoUpdateRestartMinutes || 10);
       f.namedItem('playerStatsEnabled').checked = a.playerStatsEnabled !== false;
+    f.namedItem('crashRestartEnabled').checked = a.crashRestartEnabled === true;
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
@@ -3319,7 +3343,7 @@
       : status === 'connecting' ? t('internet.onPreparing')
       : status === 'error' ? t('internet.onSetupFailed')
       : server === 'running' ? t('internet.onSoon')
-      : server === 'starting' ? t('internet.onServerStarting')
+      : server === 'starting' || server === 'restarting' ? t('internet.onServerStarting')
       : server === 'stopping' ? t('internet.onServerStopping')
       : t('internet.onServerOff'));
 
@@ -3453,7 +3477,7 @@
     info.classList.toggle('hidden', off);
     if (!w) return;
 
-    const on = connected() && ['running', 'starting', 'stopping'].includes(state.status.status);
+    const on = connected() && ['running', 'starting', 'restarting', 'stopping'].includes(state.status.status);
     const ul = $('worldList');
     refreshTimes(ul);
     renderImport();
@@ -5073,6 +5097,8 @@
     }
     // Player statistics (server computer only: whether this computer records who plays when).
     if (state.local && settingExists(old, 'playerStatsEnabled')) newValue.playerStatsEnabled = f.namedItem('playerStatsEnabled').checked;
+    // Crash auto-restart (server computer only: it makes the server start again by itself).
+    if (state.local && settingExists(old, 'crashRestartEnabled')) newValue.crashRestartEnabled = f.namedItem('crashRestartEnabled').checked;
     // The world map settings too (server computer only).
     if (state.local && settingExists(old, 'minimapEnabled')) {
       newValue.minimapEnabled = f.namedItem('minimapEnabled').checked;

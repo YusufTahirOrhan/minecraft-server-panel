@@ -71,6 +71,10 @@ public static class FakeJava
         output.AutoFlush = true;
         Say("Starting minecraft server version 26.3 (fake)");
         if (Environment.GetEnvironmentVariable("FAKE_JAVA_MODE") == "crash") { Say("Fake crash before ready"); return 1; }
+        // Crash before ready while this file exists (lets a test change it between the starts of one host session).
+        var crashFile = Environment.GetEnvironmentVariable("FAKE_JAVA_CRASH_FILE");
+        if (!string.IsNullOrEmpty(crashFile) && File.Exists(crashFile)) { Record("START=crash"); Say("Fake crash before ready"); return 5; }
+        Record("START=ok");
         Say("Preparing level \"world\"");
         Say("Done (0.512s)! For help, type \"help\"");
         var input = Console.OpenStandardInput();
@@ -85,6 +89,13 @@ public static class FakeJava
             {
                 Say("Stopping the server");
                 Say("Saving worlds");
+                return 0;
+            }
+            // A crash: the program ends without its stop lines. An op's /stop in the game: the stop lines, then the end.
+            if (line == "test-crash") return 7;
+            if (line == "test-selfstop")
+            {
+                Say("Stopping the server");
                 return 0;
             }
             if (line == "list")

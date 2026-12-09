@@ -117,6 +117,16 @@ and never starts one. If the server is started after the time (or is still loadi
 the same time the next day; a time missed while the computer was asleep is skipped until the next day too.
 While the server runs, the panel's status shows the next scheduled stop.
 
+### Restart after a crash (optional)
+
+With **Restart the server if it stops unexpectedly** (off by default; **Management**, on this computer only) the
+server manager starts the server again 10 seconds after it stops on its own, for example after a crash. It tries at
+most 3 times in 30 minutes; after that the server stays stopped and the panel's last-shutdown line says so. Players
+online at the crash have their session ended. Stopping from the panel or the shortcut, the nightly stop, the automatic
+shutdown, a `/stop` typed in the game or on the console, and Windows shutting down never trigger it, and a server
+whose first start never got ready (a settings or world problem) is not restarted. Ending the server in Task Manager
+counts as a crash: use **Stop Server** instead. The **Stop Server** button also cancels a restart that is waiting.
+
 ### Connecting from phones
 
 The phone and the computer must be on the **same home network**.

@@ -1166,6 +1166,102 @@ function Start-ServerProcess {
   }
 }
 
+# ---- Crash auto-restart (CrashRestartEnabled; off if missing) ----
+# The server program stopped on its own (no stop request, Windows is not shutting down, the server did not print its own stop
+# lines): the same host session starts it again after $CrashRestartDelaySeconds, at most $CrashRestartLimit times in
+# $CrashRestartWindowMinutes minutes. A server that stops before its first start was ever ready is never restarted (a settings or
+# world problem); a Task Manager kill counts as a crash (the Stop button is the way to stop it).
+$script:serverSaidStop = $false        # the server printed its own stop lines (an op's /stop in the game, or the console 'stop')
+$script:crashes = New-Object 'System.Collections.Generic.List[object]'   # { Time; ExitCode } of each crash in this session
+$script:restartGaveUp = $false         # the limit was reached: not restarted again
+$script:crashRestartGo = $false        # result of Invoke-CrashRestart: start the server again
+$script:restartCancelledReady = $false # a stop request during the wait: the crashed instance had been ready (a backup is made)
+
+# 'restart', 'limit', 'off', 'expected' or 'notready'. $crashTimes: the earlier crashes of this session (the current one not included).
+function Get-CrashRestartVerdict([bool]$enabled, [bool]$stopRequested, [bool]$sessionEnding, [bool]$serverSaidStop, [bool]$wasReady, [bool]$isRestart, [object[]]$crashTimes, [datetime]$now) {
+  if ($stopRequested -or $sessionEnding -or $serverSaidStop) { return 'expected' }
+  if (-not $enabled) { return 'off' }
+  if (-not $wasReady -and -not $isRestart) { return 'notready' }
+  $recent = @(@($crashTimes) | Where-Object { $null -ne $_ -and ($now - [datetime]$_).TotalMinutes -lt $CrashRestartWindowMinutes -and [datetime]$_ -le $now }).Count
+  if ($recent -ge $CrashRestartLimit) { return 'limit' }
+  return 'restart'
+}
+
+# Does an output line say the server is stopping by itself? Bedrock: "Stopping server..." / "Quit correctly" (after the log prefix);
+# Paper: "Stopping the server" / "Stopping server" right after "]: " (a chat line has "<name> " there, so chat cannot fake it).
+function Test-ServerStopLine([string]$s) {
+  if ($script:javaMode) { return [bool]($s -match '\]: Stopping (the )?server\s*$') }
+  return [bool]($s -match '(^|\] )(Stopping server\.\.\.|Quit correctly)\s*$')
+}
+
+# After the server program ended: decides, and if it is a crash with the setting on, closes this run (map snapshot, online play,
+# player sessions, per-process state), waits the delay (a stop request cancels) and sets $script:crashRestartGo.
+function Invoke-CrashRestart {
+  $script:crashRestartGo = $false
+  $now = Get-Date
+  $code = $null
+  try { $code = $p.ExitCode } catch { }
+  $wasReady = [bool]$status.Ready
+  $times = @($script:crashes | ForEach-Object { ConvertFrom-StatsTime ([string]$_.Time) })
+  $verdict = Get-CrashRestartVerdict ([bool]$script:settings.CrashRestartEnabled) ([bool]$shutdown) (Test-SessionEnding) $script:serverSaidStop $wasReady ($script:crashes.Count -gt 0) $times $now
+  if ($verdict -ne 'restart' -and $verdict -ne 'limit') { return }
+  $script:crashes.Add([pscustomobject]@{ Time = $now.ToString('s'); ExitCode = $code })
+  if ($verdict -eq 'limit') {
+    $script:restartGaveUp = $true
+    $m = (Get-LocalizedText 'Sunucu {0} dakikada {1} kez yeniden başlatıldı ve yine kapandı; bir daha başlatılmadı.' 'The server was restarted {1} times in {0} minutes and stopped again; it was not restarted again.') -f $CrashRestartWindowMinutes, $CrashRestartLimit
+    [void]$errors.Add($m)
+    Write-Log ('WARNING: ' + $m)
+    return
+  }
+  $n = @($times | Where-Object { $null -ne $_ -and ($now - $_).TotalMinutes -lt $CrashRestartWindowMinutes }).Count + 1
+  Write-Log ('WARNING: ' + ((Get-LocalizedText 'Sunucu beklenmedik şekilde kapandı (çıkış kodu {0}); {1} saniye sonra yeniden başlatılıyor ({2}/{3}).' 'The server stopped unexpectedly (exit code {0}); restarting in {1} seconds ({2}/{3}).') -f $code, $CrashRestartDelaySeconds, $n, $CrashRestartLimit))
+  # Close this run: the map snapshot ('save resume' is not needed, the server is gone), online play (the tunnel points at a dead
+  # port; it starts again when the server is ready), connected players (their sessions end now) and the positions.
+  if ($script:minimap) { try { Stop-MinimapSnapshot (Get-LocalizedText 'sunucu kapandı' 'the server stopped') $now } catch { } }
+  try { Stop-Internet } catch { }
+  foreach ($name in @($playerDetails.Keys)) { try { Set-PlayerLeft $name 'crash' } catch { } }
+  Remove-Item -LiteralPath $PositionsFile -Force -ErrorAction SilentlyContinue
+  $script:listResult = $null
+  $script:positionQueue.Clear()
+  $script:positionResults.Clear()
+  $script:positionBuffer = $null
+  $script:positionDepth = 0
+  $script:javaUuids = @{}
+  $script:javaPositionData = @{}
+  $script:userSaveHold = $false
+  $script:serverSaidStop = $false
+  $status.Status = 'restarting'
+  $status.Ready = $null
+  $status.ServerPid = $null
+  $status.Restarts = $script:crashes.Count
+  $status.LastCrash = [ordered]@{ Time = $now.ToString('s'); ExitCode = $code }
+  try { Write-Status $status } catch { }
+  # The wait: a stop request (the panel, the shortcut, Windows shutting down) cancels the restart; other commands are not sent.
+  $until = $now.AddSeconds($CrashRestartDelaySeconds)
+  while ((Get-Date) -lt $until) {
+    if (Test-SessionEnding) { $script:restartCancelledReady = $wasReady; Write-Log (Get-LocalizedText 'Windows kapanıyor; sunucu yeniden başlatılmadı.' 'Windows is shutting down; the server was not restarted.'); return }
+    foreach ($f in @(Get-ChildItem -LiteralPath $CommandsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*.cmd.txt' } | Sort-Object Name)) {
+      $content = $null
+      try { $content = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8) } catch { continue }
+      Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+      foreach ($line in ($content -split "`r?`n")) {
+        $line = $line.Trim()
+        if (-not $line -or $line -eq '__POSITION__' -or $line -eq '__INTERNET_RETRY__') { continue }
+        if ($line -like '__MINIMAP_SNAPSHOT__:*') { Start-MinimapSnapshot $line.Substring(21) (Get-Date); continue }   # refused: not running
+        if ($line -like '__STOP__*' -or $line -match '^/?(stop|restart)\s*$') {
+          $script:restartCancelledReady = $wasReady
+          Write-Log (Get-LocalizedText 'Kapatma istendi; sunucu yeniden başlatılmadı.' 'A stop was requested; the server was not restarted.')
+          return
+        }
+        Write-Log ((Get-LocalizedText 'Sunucu yeniden başlatıldıekliyor; komut gönderilmedi: ' 'The server is waiting to restart; command not sent: ') + $line)
+      }
+    }
+    Start-Sleep -Milliseconds 200
+  }
+  $status.Status = 'starting'
+  $script:crashRestartGo = $true
+}
+
 # Is Windows shutting down / the user signing out (did the hidden window get WM_ENDSESSION)?
 function Test-SessionEnding {
   if (-not $script:sessionEnd) { return $false }
@@ -1576,6 +1672,7 @@ function Reset-InternetRetry {
 }
 
 function Receive-ServerLine([string]$s) {
+  if (Test-ServerStopLine $s) { $script:serverSaidStop = $true }   # not a crash when the program then ends (crash auto-restart)
   if ($script:javaMode) { Receive-JavaServerLine $s; return }
   if ($s -match 'Server started\.') {
     # If a shutdown was requested while loading: the status stays 'stopping', online play is not started.
@@ -1801,6 +1898,8 @@ try {
     PreviousPlan       = $null
     PreviousLidAc    = $null
     LidPlan       = $null   # id of the plan if the lid setting was changed on a plan other than High performance
+    Restarts      = 0       # crash auto-restarts in this session
+    LastCrash     = $null   # { Time; ExitCode } of the last crash
   }
   Write-Log (Get-AutoShutdownDescription $script:settings.AutoShutdownMinutes)
   # ChangePowerPlan (management setting; off if missing) is read once at startup: while off, the power plan and lid setting are
@@ -1916,7 +2015,9 @@ try {
         foreach ($line in ($content -split "`r?`n")) {
           $line = $line.Trim()
           if (-not $line) { continue }
-          if ($line -like '__STOP__*') {
+          # A typed 'stop' / 'restart' (Paper's restart only stops on Windows) is a stop request like the Stop button: the
+          # shutdown steps run (backup, power settings) and the crash auto-restart does not start the server again.
+          if ($line -like '__STOP__*' -or $line -match '^/?(stop|restart)\s*$') {
             if (-not $shutdown) { $shutdown = Start-ServerShutdown ($line -eq '__STOP__:countdown') }
             elseif ($shutdown.Automatic -and -not $shutdown.ManualRequest) {
               # A manual shutdown was requested while an automatic one is running: it is no longer cancelled even if a player joins.
@@ -1953,11 +2054,25 @@ try {
       if (-not $shutdown -and -not (Test-SessionEnding)) { Invoke-InternetPoll }
     } else {
       if (-not $exitTime) { $exitTime = Get-Date }
-      if ((-not $outputTask -and -not $errorTask) -or ((Get-Date) - $exitTime).TotalSeconds -ge 10) { break }
+      if ((-not $outputTask -and -not $errorTask) -or ((Get-Date) - $exitTime).TotalSeconds -ge 10) {
+        # Crash auto-restart (CrashRestartEnabled): the same session starts the server again after the wait.
+        Invoke-CrashRestart | Out-Null
+        if (-not $script:crashRestartGo) { break }
+        $p = Start-ServerProcess
+        if ($script:sessionEnd) { try { [MinecraftServerPanel.SessionEnd]::SetServer($p) } catch { } }
+        $status.ServerPid = $p.Id
+        Write-Status $status
+        Write-Log ((Get-LocalizedText 'Sunucu yeniden başlatıldı (PID {0}).' 'The server was started again (PID {0}).') -f $p.Id)
+        $outputTask = $p.StandardOutput.ReadLineAsync()
+        $errorTask = $p.StandardError.ReadLineAsync()
+        $exitTime = $null
+        continue
+      }
     }
     if (-not $jobExists) { Start-Sleep -Milliseconds 200 }
   }
   if (Test-SessionEnding) { Write-Log (Get-LocalizedText 'Windows kapandığı için sunucu kapatıldı.' 'The server was stopped because Windows is shutting down.') }
+  elseif (-not $shutdown -and $script:serverSaidStop) { Write-Log (Get-LocalizedText 'Sunucu kendi kapatma komutuyla kapandı (oyun içinden ya da konsoldan /stop).' 'The server stopped by its own stop command (/stop in the game or on the console).') }
   elseif (-not $shutdown) { Write-Log (Get-LocalizedText 'WARNING: Sunucu kapatma isteği olmadan kapandı.' 'WARNING: the server stopped without a shutdown request.') }
 } catch {
   $errors.Add($_.Exception.Message)
@@ -1988,6 +2103,8 @@ try {
     Folders          = @()     # one entry per backup folder: { Folder, Status, Message }
     Cloud            = $null   # 'started': the cloud upload worker was started in the background after the backup
     UpdateRestart    = $false  # stopped to install a newer version; auto-update.ps1 updates and starts the server again
+    Crashes          = @()     # crash auto-restart: { Time; ExitCode } of each unexpected stop in this session
+    RestartGaveUp    = $false  # it crashed too often and was not restarted again
     Power             = @()
     Errors         = @()
   }
@@ -2012,7 +2129,10 @@ try {
     foreach ($name in @($playerDetails.Keys)) { try { Set-PlayerLeft $name 'stop' } catch { } }
   }
   Remove-Item -LiteralPath $PositionsFile -Force -ErrorAction SilentlyContinue
-  $readyBecame = [bool]($status -and $status.Ready)
+  # A stop request while a crashed server waited to restart: the crashed instance had been ready, so the world is backed up.
+  $readyBecame = [bool]($status -and $status.Ready) -or $script:restartCancelledReady
+  $summary['Crashes'] = [object[]]$script:crashes.ToArray()
+  $summary.RestartGaveUp = $script:restartGaveUp
   if ($serverStarted -and $windowsStopping) {
     # No time for a backup while Windows shuts down (the process can be ended at any moment); the world was saved with 'stop'.
     Write-Log (Get-LocalizedText 'Windows kapanıyor; yedek alınmadı.' 'Windows is shutting down; no backup was made.')

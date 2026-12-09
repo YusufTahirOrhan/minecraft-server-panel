@@ -33,6 +33,9 @@ function Write-ShutdownSummary($o) {
   else { Write-Host (Get-LocalizedText 'Sunucu düzgün kapatıldı; dünya kaydedildi.' 'The server stopped cleanly; the world was saved.') -ForegroundColor Green }
   if ($o.Automatic) { Write-Host (Get-LocalizedText 'Sunucu, kimse bağlı olmadığı için otomatik kapandı.' 'The server stopped automatically because nobody was online.') -ForegroundColor Green }
   if ($o.UpdateRestart) { Write-Host (Get-LocalizedText 'Sunucu güncelleme için kapandı; güncelleme bitince kendiliğinden yeniden açılır.' 'The server stopped to be updated; it starts again by itself when the update is done.') -ForegroundColor Yellow }
+  $crashCount = @($o.Crashes | Where-Object { $_ }).Count
+  if ($o.RestartGaveUp) { Write-Host (Get-LocalizedText 'Sunucu çok sık çöktüğü için bir daha yeniden başlatılmadı.' 'The server crashed too often, so it was not restarted again.') -ForegroundColor Red }
+  elseif ($crashCount -gt 0) { Write-Host ((Get-LocalizedText 'Sunucu bu oturumda {0} kez beklenmedik şekilde kapandı ve yeniden başlatıldı.' 'The server stopped unexpectedly {0} time(s) in this session and was started again.') -f $crashCount) -ForegroundColor Yellow }
   if ($o.Backup) { Write-Host ((Get-LocalizedText 'Yedek: ' 'Backup: ') + $o.Backup + ' (' + $o.BackupMB + ' MB)') -ForegroundColor Green }
   foreach ($m in @($o.Power)) { if ($m) { Write-Host $m -ForegroundColor Green } }
   foreach ($h in @($o.Errors)) { if ($h) { Write-Host ((Get-LocalizedText 'Sorun: ' 'Problem: ') + $h) -ForegroundColor Red } }

@@ -50,6 +50,10 @@ $AutoUpdateMutexName = 'Local\MinecraftServerPanel.AutoUpdate' + $MutexNameSuffi
 $AutoUpdateFile       = Join-Path $AppDir 'auto-update.json'     # automatic updates: last check, last result, failure counts (auto-update.ps1)
 $AutoUpdateCancelFile = Join-Path $AppDir 'auto-update.cancel'   # a stop request while auto-update.ps1 runs: no start (or a stop right after it)
 $AutoUpdateCheckFile  = Join-Path $AppDir 'auto-update-check.json'   # newest check while the server runs (auto-update.ps1 -CheckOnly, read by the host)
+# Crash auto-restart (CrashRestartEnabled): at most this many restarts in the window, each after the delay.
+$CrashRestartLimit = 3
+$CrashRestartWindowMinutes = 30
+$CrashRestartDelaySeconds = 10
 $AutoUpdateRestartOptions = @(5, 10, 30)   # minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; 10 if missing or invalid)
 $PanelExe           = Join-Path $AppDir 'ServerPanel.exe'
 $PanelPort          = 19150                                       # the panel's HTTP port (same as Port in ServerPanel.cs)
@@ -371,7 +375,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 23 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 24 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -402,6 +406,7 @@ function Get-ManagementSettings([switch]$Strict) {
     AutoUpdateRestartEnabled = $false            # while AutoUpdateEnabled is on: restart a running, empty server to update it (off if missing)
     AutoUpdateRestartMinutes = 10                # minutes with nobody online before that restart: 5, 10 or 30 (10 if missing or invalid)
     PlayerStatsEnabled   = $true                 # player statistics: the host logs each session (stats\sessions.jsonl; on if missing)
+    CrashRestartEnabled  = $false                # start the server again if it stops unexpectedly (at most $CrashRestartLimit times in $CrashRestartWindowMinutes minutes; off if missing)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -571,6 +576,8 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     }
     $p = $o['PlayerStatsEnabled']
     if ($p -and $p.Value -is [bool]) { $a.PlayerStatsEnabled = [bool]$p.Value }
+    $p = $o['CrashRestartEnabled']
+    if ($p -and $p.Value -is [bool]) { $a.CrashRestartEnabled = [bool]$p.Value }
   } catch { }
   return $a
 }
