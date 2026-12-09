@@ -55,38 +55,41 @@ Check ($c.Status -ceq 'unavailable' -and $sw.Elapsed.TotalSeconds -lt 5) ('copy:
 # ok: verified copy, no temp file left
 [void][IO.Directory]::CreateDirectory($second)
 Set-Second $second
+$secondB = Join-Path $second 'Bedrock'   # Bedrock copies: <folder>\Bedrock (Java: <folder>\Java)
 $c = Copy-BackupToSecondFolder $y.Path
-$copy = Join-Path $second ([IO.Path]::GetFileName($y.Path))
+$copy = Join-Path $secondB ([IO.Path]::GetFileName($y.Path))
 Check ($c.Status -ceq 'ok' -and $c.File -ceq $copy -and (Test-Path -LiteralPath $copy)) 'copy: ok, copied under the same name'
 Check ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $y.Path -Algorithm SHA256).Hash) 'copy: SHA-256 equal to the local backup'
-Check (@(Get-ChildItem -LiteralPath $second -Filter '*.tmp').Count -eq 0) 'copy: no .tmp left'
+Check (@(Get-ChildItem -LiteralPath $secondB -Filter '*.tmp').Count -eq 0) 'copy: no .tmp left'
 
 # retention: the same count as locally; only our names are deleted
 Remove-Item -LiteralPath $copy -Force
 $foreign = @('backup_manual.zip', 'notes.txt', 'backup_2020-01-01_00-00-00.zip.bak', 'backup_2020-01-01_00-00-00 (1).zip', 'Backup_x.zip.tmp')
-foreach ($n in $foreign) { [IO.File]::WriteAllText((Join-Path $second $n), 'foreign', $utf8) }
+foreach ($n in $foreign) { [IO.File]::WriteAllText((Join-Path $secondB $n), 'foreign', $utf8) }
 $old = @()
-for ($i = 1; $i -le 12; $i++) { $n = 'backup_2021-01-{0:00}_10-00-00.zip' -f $i; $old += $n; [IO.File]::WriteAllText((Join-Path $second $n), 'old', $utf8) }
-[IO.File]::WriteAllText((Join-Path $second 'backup_2021-02-01_10-00-00.zip.tmp'), 'partial', $utf8)
-[void][IO.Directory]::CreateDirectory((Join-Path $second 'backup_2019-01-01_10-00-00.zip'))   # a folder with our name: never deleted
+for ($i = 1; $i -le 12; $i++) { $n = 'backup_2021-01-{0:00}_10-00-00.zip' -f $i; $old += $n; [IO.File]::WriteAllText((Join-Path $secondB $n), 'old', $utf8) }
+[IO.File]::WriteAllText((Join-Path $secondB 'backup_2021-02-01_10-00-00.zip.tmp'), 'partial', $utf8)
+[void][IO.Directory]::CreateDirectory((Join-Path $secondB 'backup_2019-01-01_10-00-00.zip'))   # a folder with our name: never deleted
+[IO.File]::WriteAllText((Join-Path $second 'backup_2018-01-01_10-00-00.zip'), 'legacy', $utf8)   # a copy made before 3.4.2 (directly in the folder)
 $c = Copy-BackupToSecondFolder $y.Path
-$ours = @(Get-ChildItem -LiteralPath $second -File | Where-Object { $_.Name -match $BackupFilePattern } | Sort-Object Name -Descending | ForEach-Object { $_.Name })
+$ours = @(Get-ChildItem -LiteralPath $secondB -File | Where-Object { $_.Name -match $BackupFilePattern } | Sort-Object Name -Descending | ForEach-Object { $_.Name })
 Check ($c.Status -ceq 'ok' -and $ours.Count -eq $BackupCount -and $ours[0] -ceq [IO.Path]::GetFileName($y.Path)) ('retention: ' + $ours.Count + ' backups kept, the new one is the newest')
 Check ($c.Deleted.Count -eq 3 -and ($c.Deleted -join ',') -ceq (($old[2], $old[1], $old[0]) -join ',')) 'retention: the 3 oldest of ours deleted'
-$left = @($foreign | Where-Object { Test-Path -LiteralPath (Join-Path $second $_) })
+Check (Test-Path -LiteralPath (Join-Path $second 'backup_2018-01-01_10-00-00.zip')) 'retention: a copy made before 3.4.2 (directly in the folder, not in Bedrock\) is left alone'
+$left = @($foreign | Where-Object { Test-Path -LiteralPath (Join-Path $secondB $_) })
 Check ($left.Count -eq $foreign.Count) 'retention: files that do not match backup_<ts>.zip are never deleted'
-Check (-not (Test-Path -LiteralPath (Join-Path $second 'backup_2021-02-01_10-00-00.zip.tmp')) -and (Test-Path -LiteralPath (Join-Path $second 'backup_2019-01-01_10-00-00.zip'))) 'cleanup: our leftover .tmp removed; a folder with a backup name is kept'
+Check (-not (Test-Path -LiteralPath (Join-Path $secondB 'backup_2021-02-01_10-00-00.zip.tmp')) -and (Test-Path -LiteralPath (Join-Path $secondB 'backup_2019-01-01_10-00-00.zip'))) 'cleanup: our leftover .tmp removed; a folder with a backup name is kept'
 
 # a copy that cannot be written -> error, no partial file, no exception
 Start-Sleep -Milliseconds 1100   # backup names have one-second resolution
 $y2 = New-Backup
-$blocker = Join-Path $second ([IO.Path]::GetFileName($y2.Path) + '.tmp')
-if ($blocker -ne (Join-Path $second ([IO.Path]::GetFileName($y.Path) + '.tmp'))) {
+$blocker = Join-Path $secondB ([IO.Path]::GetFileName($y2.Path) + '.tmp')
+if ($blocker -ne (Join-Path $secondB ([IO.Path]::GetFileName($y.Path) + '.tmp'))) {
   [void][IO.Directory]::CreateDirectory($blocker)
   $err = $null
   try { $c = Copy-BackupToSecondFolder $y2.Path } catch { $err = $_ }
   Check ($null -eq $err -and $c.Status -ceq 'error' -and ($c.Message -like 'Could not copy to the backup folder: *' -or $c.Message -like 'Yedek klasörüne kopyalanamadı: *')) ('copy: write error -> error status, never throws (' + $c.Status + ': ' + $c.Message + ')')
-  Check (-not (Test-Path -LiteralPath (Join-Path $second ([IO.Path]::GetFileName($y2.Path))))) 'copy: no final file after a failed copy'
+  Check (-not (Test-Path -LiteralPath (Join-Path $secondB ([IO.Path]::GetFileName($y2.Path))))) 'copy: no final file after a failed copy'
   Remove-Item -LiteralPath $blocker -Force
 }
 # a backup path that is not ours -> error, nothing copied
@@ -95,26 +98,26 @@ Check ($c.Status -ceq 'error') 'copy: a file that is not a backup_<ts>.zip -> er
 # local backups untouched by the second-folder retention
 Check (@(Get-ChildItem -LiteralPath $BackupsDir -Filter 'backup_*.zip').Count -ge 2) 'local backups are not touched'
 
-# ================= Java server: copies go to a java\ subfolder =================
+# ================= Java server: copies go to a Java\ subfolder =================
 Use-Edition 'java'
 $javaWorld = Join-Path $WorldsDir 'World'
 [void][IO.Directory]::CreateDirectory($javaWorld)
 [IO.File]::WriteAllText((Join-Path $javaWorld 'level.dat'), 'java level', $utf8)
 Set-Second $second
-$bedrockCopies = @(Get-ChildItem -LiteralPath $second -File | Where-Object { $_.Name -match $BackupFilePattern } | ForEach-Object { $_.Name } | Sort-Object)
+$bedrockCopies = @(Get-ChildItem -LiteralPath $secondB -File | Where-Object { $_.Name -match $BackupFilePattern } | ForEach-Object { $_.Name } | Sort-Object)
 Start-Sleep -Milliseconds 1100
 $yj = New-Backup
 $c = Copy-BackupToSecondFolder $yj.Path
-$javaSecond = Join-Path $second 'java'
+$javaSecond = Join-Path $second 'Java'
 $javaCopy = Join-Path $javaSecond ([IO.Path]::GetFileName($yj.Path))
-Check ($yj.Path.StartsWith($JavaBackupsDir + '\') -and $c.Status -ceq 'ok' -and $c.File -ceq $javaCopy -and $c.Folder -ceq $javaSecond -and (Test-Path -LiteralPath $javaCopy)) 'Java: the copy goes to <second folder>\java (created when needed)' ($c.Status + ' ' + $c.File + ' ' + $c.Message)
+Check ($yj.Path.StartsWith($JavaBackupsDir + '\') -and $c.Status -ceq 'ok' -and $c.File -ceq $javaCopy -and $c.Folder -ceq $javaSecond -and (Test-Path -LiteralPath $javaCopy)) 'Java: the copy goes to <second folder>\Java (created when needed)' ($c.Status + ' ' + $c.File + ' ' + $c.Message)
 Check ((Get-FileHash -LiteralPath $javaCopy -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $yj.Path -Algorithm SHA256).Hash) 'Java: copy verified (SHA-256 equal)'
-$afterCopies = @(Get-ChildItem -LiteralPath $second -File | Where-Object { $_.Name -match $BackupFilePattern } | ForEach-Object { $_.Name } | Sort-Object)
-Check (($afterCopies -join ',') -ceq ($bedrockCopies -join ',') -and $c.Deleted.Count -eq 0) 'Java: the Bedrock copies in the folder itself are untouched (separate retention)'
+$afterCopies = @(Get-ChildItem -LiteralPath $secondB -File | Where-Object { $_.Name -match $BackupFilePattern } | ForEach-Object { $_.Name } | Sort-Object)
+Check (($afterCopies -join ',') -ceq ($bedrockCopies -join ',') -and $c.Deleted.Count -eq 0) 'Java: the Bedrock copies in Bedrock\ are untouched (separate retention)'
 $missingBase = Join-Path $work 'second-missing'
 Set-Second $missingBase
 $c = Copy-BackupToSecondFolder $yj.Path
-Check ($c.Status -ceq 'unavailable' -and -not (Test-Path -LiteralPath $missingBase)) 'Java: second folder missing -> unavailable; neither it nor java\ is created'
+Check ($c.Status -ceq 'unavailable' -and -not (Test-Path -LiteralPath $missingBase)) 'Java: second folder missing -> unavailable; neither it nor Java\ is created'
 Use-Edition 'bedrock'
 # ================= several backup folders (BackupFolders) =================
 function Set-Folders($list) { [IO.File]::WriteAllText($ManagementSettingsFile, ('{"BackupFolders":' + (ConvertTo-Json -InputObject @($list)) + '}'), $utf8) }
@@ -142,16 +145,17 @@ $raw = [IO.File]::ReadAllText($ManagementSettingsFile)
 Check ($raw -match '"BackupFolders":\s*\[' -and (@((Get-ManagementSettings).BackupFolders) -join '|') -ceq $f1) 'folders: a one-element list stays a JSON array' $raw
 # three folders, the middle one unavailable: the others are copied, each keeps its own newest 10
 Set-Folders @($f1, $f2, $f3)
-for ($i = 0; $i -lt 11; $i++) { [IO.File]::WriteAllText((Join-Path $f3 ('backup_2020-01-01_00-00-{0:00}.zip' -f $i)), 'old', $utf8) }
-[IO.File]::WriteAllText((Join-Path $f3 'notes.txt'), 'mine', $utf8)
+$f3B = Join-Path $f3 'Bedrock'; [void][IO.Directory]::CreateDirectory($f3B)   # Bedrock copies: <folder>\Bedrock
+for ($i = 0; $i -lt 11; $i++) { [IO.File]::WriteAllText((Join-Path $f3B ('backup_2020-01-01_00-00-{0:00}.zip' -f $i)), 'old', $utf8) }
+[IO.File]::WriteAllText((Join-Path $f3B 'notes.txt'), 'mine', $utf8)
 $y3 = New-Backup
 $r = @(Copy-BackupToFolders $y3.Path)
 $name3 = [IO.Path]::GetFileName($y3.Path)
 Check ($r.Count -eq 3 -and $r[0].Status -ceq 'ok' -and $r[1].Status -ceq 'unavailable' -and $r[2].Status -ceq 'ok') 'folders: three folders -> ok, unavailable (drive not connected), ok' (($r | ForEach-Object { $_.Status }) -join ',')
-Check ((Test-Path -LiteralPath (Join-Path $f1 $name3)) -and (Test-Path -LiteralPath (Join-Path $f3 $name3))) 'folders: the copy is in the first and the third folder'
-$k3 = @(Get-ChildItem -LiteralPath $f3 -File | Where-Object { $_.Name -match $BackupFilePattern })
-Check ($k3.Count -eq 10 -and (Test-Path -LiteralPath (Join-Path $f3 'notes.txt')) -and $r[2].Deleted.Count -eq 2) 'folders: the third folder keeps its own newest 10; other files untouched' ($k3.Count)
-Check (@(Get-ChildItem -LiteralPath $f1 -File | Where-Object { $_.Name -match $BackupFilePattern }).Count -le 10) 'folders: the first folder keeps at most 10 too'
+Check ((Test-Path -LiteralPath (Join-Path $f1 'Bedrock' | Join-Path -ChildPath $name3)) -and (Test-Path -LiteralPath (Join-Path $f3B $name3))) 'folders: the copy is in the first and the third folder (their Bedrock\ subfolders)'
+$k3 = @(Get-ChildItem -LiteralPath $f3B -File | Where-Object { $_.Name -match $BackupFilePattern })
+Check ($k3.Count -eq 10 -and (Test-Path -LiteralPath (Join-Path $f3B 'notes.txt')) -and $r[2].Deleted.Count -eq 2) 'folders: the third folder keeps its own newest 10; other files untouched' ($k3.Count)
+Check (@(Get-ChildItem -LiteralPath (Join-Path $f1 'Bedrock') -File | Where-Object { $_.Name -match $BackupFilePattern }).Count -le 10) 'folders: the first folder keeps at most 10 too'
 Remove-Item -LiteralPath $ManagementSettingsFile -Force
 Check (@(Copy-BackupToFolders $y3.Path).Count -eq 0) 'folders: no folders -> no results'
 

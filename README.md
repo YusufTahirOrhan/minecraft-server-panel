@@ -447,8 +447,8 @@ checked (size and SHA-256 must match) and the 10 newest copies are kept in each;
 - The **Backups** card shows each folder and how many copies it holds (read-only). Restores always use the
   backups on this computer; to restore from a copy, use **Restore from a file…**.
 - Only the backup made when the server stops is copied (not the backups made before an update or a restore).
-- Backups of the Java Edition server are copied to a `java` subfolder there (created on the first copy), which keeps
-  its own 10 newest copies.
+- Each server's backups go to its own subfolder there, `Bedrock` or `Java` (created on the first copy), and each
+  keeps its own 10 newest copies. Copies made before 3.4.2 stay where they are.
 - The 3.1 "second backup folder" becomes the first entry of the list automatically.
 
 ### Cloud backup: Google Drive and OneDrive (optional)
@@ -461,7 +461,7 @@ newest backup is also uploaded to that account in the background.
 - What the panel can reach: on Google Drive only the files it creates itself (a `Minecraft Server Panel` folder in
   My Drive, permission `drive.file`); on OneDrive only its own app folder (`Apps\Minecraft Server Panel`). It
   cannot see your other files.
-- Only the newest backup is uploaded (Java Edition backups into a `java` subfolder); missed older ones are not
+- Only the newest backup of each server is uploaded, into a `Bedrock` or a `Java` subfolder; missed older ones are not
   uploaded afterwards. The 10 newest uploaded backups are kept there; only backups the panel uploaded are ever
   deleted.
 - Uploads run in a separate background process with low priority. They pause while the server runs, never keep

@@ -434,8 +434,8 @@ doğrulanır (boyut ve SHA-256 aynı olmalı) ve her birinde en yeni 10 kopya tu
 - **Yedekler** kartı her klasörü ve içindeki kopya sayısını gösterir (yalnızca bilgi). Geri yükleme her zaman
   bu bilgisayardaki yedeklerden yapılır; bir kopyadan geri yüklemek için **Dosyadan geri yükle…**'yi kullanın.
 - Yalnızca sunucu kapanırken alınan yedek kopyalanır (güncelleme ya da geri yükleme öncesi alınan yedekler kopyalanmaz).
-- Java Edition sunucusunun yedekleri oradaki `java` alt klasörüne kopyalanır (ilk kopyada oluşturulur); orada da ayrıca
-  en yeni 10 kopya tutulur.
+- Her sunucunun yedekleri oradaki kendi alt klasörüne, `Bedrock` ya da `Java` klasörüne kopyalanır (ilk kopyada
+  oluşturulur); her birinde ayrıca en yeni 10 kopya tutulur. 3.4.2'den önce yapılmış kopyalar olduğu yerde kalır.
 - 3.1'deki "ikinci yedek klasörü" listenin ilk klasörü olur.
 
 ### Bulut yedeği: Google Drive ve OneDrive (isteğe bağlı)
@@ -448,7 +448,7 @@ kapandığında en yeni yedek arka planda o hesaba da yüklenir.
 - Panelin erişebildiği yer: Google Drive'da yalnızca kendi oluşturduğu dosyalar (Drive'ım içinde
   `Minecraft Server Panel` klasörü, `drive.file` izni); OneDrive'da yalnızca kendi uygulama klasörü
   (`Uygulamalar\Minecraft Server Panel`). Öteki dosyalarınızı göremez.
-- Yalnızca en yeni yedek yüklenir (Java Edition yedekleri `java` alt klasörüne); kaçırılan eski yedekler sonradan
+- Her sunucunun yalnızca en yeni yedeği yüklenir, `Bedrock` ya da `Java` alt klasörüne; kaçırılan eski yedekler sonradan
   yüklenmez. Orada en yeni 10 yedek tutulur; yalnızca panelin yüklediği yedekler silinir.
 - Yükleme ayrı, düşük öncelikli bir arka plan işleminde yapılır. Sunucu açıkken bekler, bilgisayarı uyanık tutmaz,
   sunucunun kapanmasını geciktirmez ve sonra kaldığı yerden sürer. İnternet yoksa panel daha sonra yeniden dener

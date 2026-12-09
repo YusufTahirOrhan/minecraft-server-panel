@@ -77,8 +77,8 @@ namespace MinecraftServerPanel.Cloud
         }
     }
 
-    // Google Drive uploads (Drive API v3, drive.file): a "Minecraft Server Panel" folder in My Drive (Java backups in its "java"
-    // subfolder), resumable uploads in 5 MiB chunks, size + MD5 check, and rotation of our own files only (name pattern and the
+    // Google Drive uploads (Drive API v3, drive.file): a "Minecraft Server Panel" folder in My Drive with a "Bedrock" and a "Java"
+    // subfolder (Uploader.EditionFolder), resumable uploads in 5 MiB chunks, size + MD5 check, and rotation of our own files only (name pattern and the
     // mcspBackup app property). With drive.file the app sees nothing but the files it created.
     public sealed class GoogleDriveTarget : ICloudTarget
     {
@@ -86,7 +86,8 @@ namespace MinecraftServerPanel.Cloud
         const string FolderType = "application/vnd.google-apps.folder";
         readonly string dataDir;
         string access;
-        string rootId, javaId;
+        string rootId;
+        readonly Dictionary<string, string> editionIds = new Dictionary<string, string>();
         RemoteItem completed;
 
         public GoogleDriveTarget(string dataDir) { this.dataDir = dataDir; }
@@ -114,7 +115,7 @@ namespace MinecraftServerPanel.Cloud
             if (token == null || string.IsNullOrEmpty(token.RefreshToken)) throw new CloudException("signin", "not signed in");
             access = GoogleAuth.AccessToken(token);
             rootId = FindOrCreateFolder(FolderName, "root");
-            javaId = null;
+            editionIds.Clear();
         }
 
         static string Quote(string s) { return "'" + s.Replace("\\", "\\\\").Replace("'", "\\'") + "'"; }
@@ -146,9 +147,9 @@ namespace MinecraftServerPanel.Cloud
 
         string Folder(string edition)
         {
-            if (edition != "java") return rootId;
-            if (javaId == null) javaId = FindOrCreateFolder("java", rootId);
-            return javaId;
+            string id;
+            if (!editionIds.TryGetValue(edition, out id)) { id = FindOrCreateFolder(Uploader.EditionFolder(edition), rootId); editionIds[edition] = id; }
+            return id;
         }
 
         public UploadSession Start(string edition, string name, long size)

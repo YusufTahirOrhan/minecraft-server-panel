@@ -534,6 +534,8 @@ namespace MinecraftServerPanel.Cloud
         public const int KeepCount = 10;
         public static readonly Regex BackupName = new Regex(@"^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.zip\z", RegexOptions.CultureInvariant);
         public static readonly string[] Editions = { "bedrock", "java" };
+        // The subfolder of each edition in the cloud folder ("Minecraft Server Panel\Bedrock", "...\Java").
+        public static string EditionFolder(string edition) { return edition == "java" ? "Java" : "Bedrock"; }
         static readonly int[] BackoffMinutes = { 1, 5, 15, 30, 60, 120 };
         public static Func<DateTime> Now = () => DateTime.UtcNow;
         public static Func<bool> HostRunning = () => false;    // the worker sets the real check (the server's mutex)

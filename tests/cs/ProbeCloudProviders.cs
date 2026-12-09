@@ -225,7 +225,8 @@ static partial class ProbeCloud
                 var b1 = Path.Combine(root, "bedrock", "backups", "backup_2031-01-02_10-00-00.zip");
                 File.WriteAllBytes(b1, data);
                 // a user's own file and an unmarked look-alike in the folder are never touched; 11 old backups of ours
-                var folder = drive.Add(GoogleDriveTarget.FolderName, "root", "application/vnd.google-apps.folder", null, null);
+                var appFolder = drive.Add(GoogleDriveTarget.FolderName, "root", "application/vnd.google-apps.folder", null, null);
+                var folder = drive.Add("Bedrock", appFolder, "application/vnd.google-apps.folder", null, null);   // Bedrock backups: "Minecraft Server Panel\Bedrock"
                 drive.Add("notes.txt", folder, "text/plain", new byte[] { 1 }, null);
                 drive.Add("backup_2000-01-01_00-00-00.zip", folder, "application/zip", new byte[] { 2 }, null);
                 for (int i = 0; i < 11; i++)
@@ -241,21 +242,22 @@ static partial class ProbeCloud
                 var start = reqs.First(q => q.Path == "/upload/drive/v3/files");
                 var sd = Json.Parse(start.Text);
                 Check(start.Header("X-Upload-Content-Length") == data.Length.ToString() && start.Header("X-Upload-Content-Type") == "application/zip"
-                    && Json.Str(Json.Obj(sd, "appProperties"), "mcspBackup") == "1" && (string)((object[])sd["parents"])[0] == folder, "upload start: size, type, our marker, the panel's folder", start.Text);
+                    && Json.Str(Json.Obj(sd, "appProperties"), "mcspBackup") == "1" && (string)((object[])sd["parents"])[0] == folder, "upload start: size, type, our marker, the panel's Bedrock folder", start.Text);
+                Check(drive.In(appFolder).All(x => x.Mime == "application/vnd.google-apps.folder"), "no backup lands directly in the panel's folder (only the Bedrock and Java subfolders)", drive.In(appFolder).Select(x => x.Name).ToList());
                 Check(mine.Count == 10 && mine.Contains("backup_2031-01-02_10-00-00.zip") && !mine.Contains("backup_2030-01-01_00-00-00.zip"), "rotation: 10 newest of ours kept", mine);
                 Check(drive.In(folder).Any(x => x.Name == "notes.txt") && drive.In(folder).Any(x => x.Name == "backup_2000-01-01_00-00-00.zip"), "rotation: files without our marker are never deleted", null);
                 Check(reqs.Count(q => q.Method == "POST" && q.Path == "/drive/v3/files") == 0, "an existing folder is reused (not created again)", null);
                 var st = StatusFile.Target(StatusFile.Read(dir), "google");
                 Check(Json.Str(Json.Obj(st, "lastUploaded"), "bedrock") == "backup_2031-01-02_10-00-00.zip" && !File.ReadAllText(StatusFile.PathOf(dir)).Contains("SESSIONSECRET"), "status: last uploaded recorded, no session address", null);
 
-                // Java edition: the "java" subfolder is created; a dropped connection mid-upload is resumed from Google's Range
+                // Java edition: the "Java" subfolder is created next to "Bedrock"; a dropped connection mid-upload is resumed from Google's Range
                 var j1 = Path.Combine(root, "java", "backups", "backup_2031-01-03_10-00-00.zip");
                 File.WriteAllBytes(j1, data.Take(7 * 1024 * 1024).ToArray());
                 drive.DropAtChunk = drive.Chunks + 2;
                 fake.Clear();
                 state = Uploader.Run(target, "google", dir, Uploader.NewestBackups(root));
-                var java = drive.Folder("java", folder);
-                Check(state == "idle" && java != null && drive.In(java.Id).Count == 1 && drive.In(java.Id)[0].Data.Length == 7 * 1024 * 1024, "java: uploaded into the java subfolder after a dropped connection", state);
+                var java = drive.Folder("Java", appFolder);
+                Check(state == "idle" && java != null && drive.In(java.Id).Count == 1 && drive.In(java.Id)[0].Data.Length == 7 * 1024 * 1024, "java: uploaded into the Java subfolder after a dropped connection", state);
                 Check(fake.Snapshot().Any(q => q.Method == "PUT" && q.Header("Content-Range").StartsWith("bytes */")), "resume: the upload status is asked with bytes */total", null);
 
                 // the session expired (404) at the second chunk: started again from the first byte
@@ -431,16 +433,18 @@ static partial class ProbeCloud
             {
                 var rel = path.Substring((approot + ":/").Length);
                 rel = rel.Substring(0, rel.Length - ":/createUploadSession".Length);
-                var folder = rel.StartsWith("java/") ? "java" : "";
-                if (folder == "java" && !Items.Values.Any(x => x.IsFolder && x.Name == "java")) return FakeResponse.Json(404, "{}");
-                var s = new Session { Name = folder == "" ? rel : rel.Substring(5), Folder = folder, Size = -1 };
+                var slash = rel.IndexOf('/');
+                var folder = slash > 0 ? rel.Substring(0, slash) : "";
+                if (folder != "" && !Items.Values.Any(x => x.IsFolder && x.Name == folder && x.Folder == "")) return FakeResponse.Json(404, "{}");
+                var s = new Session { Name = folder == "" ? rel : rel.Substring(slash + 1), Folder = folder, Size = -1 };
                 var url = "/upload/" + (++next);
                 sessions[url] = s;
                 return FakeResponse.Json(200, "{\"uploadUrl\":\"" + Base + url + "?tempauth=SESSIONSECRET" + next + "\",\"expirationDateTime\":\"2099-01-01T00:00:00Z\"}");
             }
-            if (q.Method == "GET" && (path == approot + "/children" || path == approot + ":/java:/children"))
+            if (q.Method == "GET" && (path == approot + "/children" || (path.StartsWith(approot + ":/") && path.EndsWith(":/children"))))
             {
-                var folder = path.Contains(":/java:") ? "java" : "";
+                var folder = path == approot + "/children" ? "" : path.Substring((approot + ":/").Length, path.Length - (approot + ":/").Length - ":/children".Length);
+                if (folder != "" && !Items.Values.Any(x => x.IsFolder && x.Name == folder && x.Folder == "")) return FakeResponse.Json(404, "{}");
                 var all = In(folder).Concat(Items.Values.Where(x => x.IsFolder && x.Folder == folder)).ToList();
                 var v = q.QueryValues();
                 int skip = v.ContainsKey("skip") ? int.Parse(v["skip"]) : 0;
@@ -481,23 +485,25 @@ static partial class ProbeCloud
                 var data = new byte[11 * 1024 * 1024 + 7];
                 new Random(9).NextBytes(data);
                 File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-01_10-00-00.zip"), data);
-                graph.Add("notes.txt", "", new byte[] { 1 }, false);
-                for (int i = 0; i < 11; i++) graph.Add(string.Format("backup_2030-02-{0:00}_00-00-00.zip", i + 1), "", new byte[] { 2 }, false);
+                graph.Add("Bedrock", "", null, true);   // Bedrock backups: "Apps\Minecraft Server Panel\Bedrock" (exists: 409 is fine)
+                graph.Add("notes.txt", "Bedrock", new byte[] { 1 }, false);
+                for (int i = 0; i < 11; i++) graph.Add(string.Format("backup_2030-02-{0:00}_00-00-00.zip", i + 1), "Bedrock", new byte[] { 2 }, false);
                 fake.Clear();
                 var state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
-                var names = graph.In("").Select(x => x.Name).ToList();
-                var up = graph.In("").FirstOrDefault(x => x.Name == "backup_2031-02-01_10-00-00.zip");
-                Check(state == "idle" && up != null && up.Data.SequenceEqual(data) && graph.AppRootCreated, "upload: the backup arrives complete in the app folder", state);
+                var names = graph.In("Bedrock").Select(x => x.Name).ToList();
+                var up = graph.In("Bedrock").FirstOrDefault(x => x.Name == "backup_2031-02-01_10-00-00.zip");
+                Check(state == "idle" && up != null && up.Data.SequenceEqual(data) && graph.AppRootCreated, "upload: the backup arrives complete in the app folder's Bedrock folder", state);
+                Check(graph.In("").Count == 0, "no backup lands directly in the app folder (only the Bedrock and Java subfolders)", graph.In("").Select(x => x.Name).ToList());
                 Check(graph.Chunks == 3 && graph.AuthOnUpload.All(a => a == ""), "upload: three 5 MiB fragments, never with the Authorization header", graph.AuthOnUpload.Count);
                 Check(names.Count(n => Uploader.BackupName.IsMatch(n)) == 10 && names.Contains("notes.txt") && !names.Contains("backup_2030-02-01_00-00-00.zip"), "rotation: 10 newest backups kept (all pages read), other files untouched", names);
                 Check(TokenStore.Load(dir, Providers.OneDrive).RefreshToken.StartsWith("REFRESHSECRET-G") && TokenStore.Load(dir, Providers.OneDrive).RefreshToken != "REFRESHSECRET-G0", "the rotated refresh token was stored", null);
                 Check(!File.ReadAllText(StatusFile.PathOf(dir)).Contains("SESSIONSECRET") && !File.ReadAllText(StatusFile.PathOf(dir)).Contains("tempauth"), "status: no upload address", null);
 
-                // Java: the java folder is created (409 when it exists is fine); a lost answer is resumed from nextExpectedRanges
+                // Java: the "Java" folder is created (409 when it exists is fine); a lost answer is resumed from nextExpectedRanges
                 File.WriteAllBytes(Path.Combine(root, "java", "backups", "backup_2031-02-02_10-00-00.zip"), data.Take(8 * 1024 * 1024).ToArray());
                 graph.DropAtChunk = graph.Chunks + 1;
                 state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
-                Check(state == "idle" && graph.In("java").Count == 1 && graph.In("java")[0].Data.Length == 8 * 1024 * 1024, "java: uploaded into the java folder after a lost answer", state);
+                Check(state == "idle" && graph.In("Java").Count == 1 && graph.In("Java")[0].Data.Length == 8 * 1024 * 1024, "java: uploaded into the Java folder after a lost answer", state);
                 graph.DropAtChunk = 0;
 
                 // a fragment that was already received (416): ask, then continue
@@ -505,14 +511,14 @@ static partial class ProbeCloud
                 graph.Before = q => q.Method == "PUT" && ++puts == 2 ? FakeResponse.Json(416, "{\"error\":{\"code\":\"invalidRange\"}}") : null;
                 File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-03_10-00-00.zip"), data);
                 state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
-                Check(state == "idle" && graph.In("").Any(x => x.Name == "backup_2031-02-03_10-00-00.zip" && x.Data.Length == data.Length), "416: the status is asked and the upload continues", state);
+                Check(state == "idle" && graph.In("Bedrock").Any(x => x.Name == "backup_2031-02-03_10-00-00.zip" && x.Data.Length == data.Length), "416: the status is asked and the upload continues", state);
 
                 // the session is gone (404): a new session from the start
                 puts = 0;
                 graph.Before = q => q.Method == "PUT" && ++puts == 2 ? FakeResponse.Json(404, "{}") : null;
                 File.WriteAllBytes(Path.Combine(root, "bedrock", "backups", "backup_2031-02-04_10-00-00.zip"), data);
                 state = Uploader.Run(target, Providers.OneDrive, dir, Uploader.NewestBackups(root));
-                Check(state == "idle" && graph.In("").Any(x => x.Name == "backup_2031-02-04_10-00-00.zip" && x.Data.Length == data.Length), "404 on the upload address: started again and completed", state);
+                Check(state == "idle" && graph.In("Bedrock").Any(x => x.Name == "backup_2031-02-04_10-00-00.zip" && x.Data.Length == data.Length), "404 on the upload address: started again and completed", state);
 
                 // OneDrive full (507): quota
                 graph.Before = q => q.Path.EndsWith(":/createUploadSession") ? FakeResponse.Json(507, "{\"error\":{\"code\":\"quotaLimitReached\"}}") : null;

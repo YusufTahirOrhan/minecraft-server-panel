@@ -946,8 +946,9 @@ $BackupFilePattern = '^backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]
 # Never throws and never waits for a missing drive: if the drive or folder is not there right now (USB drive unplugged, OneDrive
 # folder removed), Status = 'unavailable' and nothing is written; on any other problem Status = 'error'. The copy is written as
 # <name>.tmp, checked (size and SHA-256 equal to the local backup) and only then renamed; only files whose name matches
-# $BackupFilePattern (and our own leftover .tmp files) are ever deleted there. Backups of the Java server go to a java\ subfolder
-# there (created when needed), so the two servers' copies and their retention stay apart.
+# $BackupFilePattern (and our own leftover .tmp files) are ever deleted there. Each server's backups go to its own subfolder there,
+# Bedrock\ or Java\ (created when needed), so the two servers' copies and their retention stay apart. Copies made before 3.4.2
+# (Bedrock ones directly in the folder) are left where they are.
 function Copy-BackupToFolder([string]$BackupPath, [string]$Folder) {
   $r = [pscustomobject]@{ Status = 'off'; Folder = $null; File = $null; Message = $null; Deleted = @() }
   try {
@@ -962,11 +963,9 @@ function Copy-BackupToFolder([string]$BackupPath, [string]$Folder) {
       $r.Message = (Get-LocalizedText 'Yedek klasörüne ulaşılamadı (sürücü takılı değil ya da klasör yok): {0}' 'The backup folder is not available (drive not connected or folder missing): {0}') -f $folder
       return $r
     }
-    if ($Edition -ceq 'java') {
-      $folder = Join-Path $folder 'java'
-      [void][IO.Directory]::CreateDirectory($folder)
-      $r.Folder = $folder
-    }
+    $folder = Join-Path $folder $(if ($Edition -ceq 'java') { 'Java' } else { 'Bedrock' })
+    [void][IO.Directory]::CreateDirectory($folder)
+    $r.Folder = $folder
     $size = (New-Object IO.FileInfo $BackupPath).Length
     if ($drive.AvailableFreeSpace -lt ($size + 1MB)) { throw ((Get-LocalizedText 'Yedek klasöründe yeterli boş yer yok.' 'Not enough free space in the backup folder.')) }
     foreach ($old in @([IO.Directory]::GetFiles($folder, 'backup_*.zip.tmp'))) {

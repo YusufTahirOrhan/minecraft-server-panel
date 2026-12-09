@@ -192,7 +192,7 @@ static partial class ProbeFeatures
         foreach (var n in new[] { "backup_2026-01-01_10-00-00.zip", "backup_2026-01-02_10-00-00.zip", "backup_manual.zip", "backup_2026-01-03_10-00-00.zip.tmp", "notes.txt" })
             File.WriteAllText(Path.Combine(second, n), "x");
         var s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
-        Check(s2 != null && (bool)s2["available"] && (string)s2["folder"] == second, "backups: second available", s2);
+        Check(s2 != null && (bool)s2["available"] && (string)s2["folder"] == Path.Combine(second, "Bedrock"), "backups: second available (its Bedrock\\ subfolder; copies made before 3.4.2 in the folder itself are listed too)", s2);
         var names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
         Check(names.SequenceEqual(new[] { "backup_2026-01-02_10-00-00.zip", "backup_2026-01-01_10-00-00.zip" }), "backups: only backup_<ts>.zip files, newest first", names);
         var local = ((object[])D(J(Get("/api/backups")), "backups")).Length;
@@ -270,9 +270,9 @@ static partial class ProbeFeatures
             var bk = J(Get("/api/backups"));
             var folders = ((object[])D(bk, "folders")).Cast<Dictionary<string, object>>().ToList();
             Check(folders.Count == 3 && (bool)folders[0]["available"] && !(bool)folders[1]["available"] && (bool)folders[2]["available"]
-                && ((object[])folders[0]["backups"]).Length == 1 && ((object[])folders[2]["backups"]).Length == 1 && (string)folders[2]["folder"] == b,
+                && ((object[])folders[0]["backups"]).Length == 1 && ((object[])folders[2]["backups"]).Length == 1 && (string)folders[2]["folder"] == Path.Combine(b, "Bedrock"),
                 "backups: one list per folder; an unplugged drive is shown as unavailable", folders);
-            Check((string)D(bk, "second", "folder") == a, "backups: second = the first folder (compatibility)", D(bk, "second"));
+            Check((string)D(bk, "second", "folder") == Path.Combine(a, "Bedrock"), "backups: second = the first folder (compatibility; its Bedrock\\ subfolder)", D(bk, "second"));
         }
         finally
         {

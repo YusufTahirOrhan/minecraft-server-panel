@@ -8932,16 +8932,20 @@ namespace ServerPanel
         static Dictionary<string, object> GetFolderBackups(string folder)
         {
             var r = new Dictionary<string, object>();
-            // The Java server's copies are in a java\ subfolder there (common.ps1 Copy-BackupToSecondFolder; created on the first copy).
-            var copies = IsJava ? Path.Combine(folder, "java") : folder;
+            // Each server's copies are in its own subfolder there, Bedrock\ or Java\ (common.ps1 Copy-BackupToFolder; created on the
+            // first copy). Bedrock copies made before 3.4.2 lie directly in the folder: they are listed too.
+            var copies = Path.Combine(folder, IsJava ? "Java" : "Bedrock");
             r["folder"] = copies;
             var list = new List<object>();
             bool available = false;
             try
             {
                 available = new DriveInfo(folder.Substring(0, 1)).IsReady && Directory.Exists(folder);
-                if (available && Directory.Exists(copies))
-                    foreach (var f in new DirectoryInfo(copies).GetFiles("backup_*.zip").Where(x => SecondBackupNamePattern.IsMatch(x.Name)).OrderByDescending(x => x.Name))
+                var files = new List<FileInfo>();
+                if (available && Directory.Exists(copies)) files.AddRange(new DirectoryInfo(copies).GetFiles("backup_*.zip"));
+                if (available && !IsJava) files.AddRange(new DirectoryInfo(folder).GetFiles("backup_*.zip").Where(x => !files.Any(y => string.Equals(y.Name, x.Name, StringComparison.OrdinalIgnoreCase))));
+                if (available)
+                    foreach (var f in files.Where(x => SecondBackupNamePattern.IsMatch(x.Name)).OrderByDescending(x => x.Name))
                     {
                         var b = new Dictionary<string, object>();
                         b["name"] = f.Name;

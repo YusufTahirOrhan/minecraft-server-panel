@@ -758,18 +758,23 @@ static partial class ProbeFeatures
             WriteSettings("{\"Language\":\"en\",\"SecondBackupFolder\":" + JsonString(second) + "}");
             SetEdition("java");
             var s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
-            Check(s2 != null && (string)s2["folder"] == Path.Combine(second, "java") && (bool)s2["available"] && ((object[])s2["backups"]).Length == 0,
-                "Java: the second folder's java\\ subfolder is shown (not created yet: no copies, folder still available)", s2);
-            Check(!Directory.Exists(Path.Combine(second, "java")), "listing created no java\\ folder", null);
-            Directory.CreateDirectory(Path.Combine(second, "java"));
-            File.WriteAllText(Path.Combine(second, "java", "backup_2026-02-01_10-00-00.zip"), "java copy");
+            Check(s2 != null && (string)s2["folder"] == Path.Combine(second, "Java") && (bool)s2["available"] && ((object[])s2["backups"]).Length == 0,
+                "Java: the second folder's Java\\ subfolder is shown (not created yet: no copies, folder still available; the Bedrock copy is not listed)", s2);
+            Check(!Directory.Exists(Path.Combine(second, "Java")), "listing created no Java\\ folder", null);
+            Directory.CreateDirectory(Path.Combine(second, "Java"));
+            File.WriteAllText(Path.Combine(second, "Java", "backup_2026-02-01_10-00-00.zip"), "java copy");
             s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
             var names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
-            Check(names.SequenceEqual(new[] { "backup_2026-02-01_10-00-00.zip" }), "Java: only the copies in java\\ are listed", names);
+            Check(names.SequenceEqual(new[] { "backup_2026-02-01_10-00-00.zip" }), "Java: only the copies in Java\\ are listed", names);
             SetEdition("bedrock");
             s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
             names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
-            Check(s2 != null && (string)s2["folder"] == second && names.SequenceEqual(new[] { "backup_2026-01-01_10-00-00.zip" }), "Bedrock: the folder itself, as before", s2);
+            Check(s2 != null && (string)s2["folder"] == Path.Combine(second, "Bedrock") && names.SequenceEqual(new[] { "backup_2026-01-01_10-00-00.zip" }), "Bedrock: the Bedrock\\ subfolder is shown; a copy made before 3.4.2 directly in the folder is still listed", s2);
+            Directory.CreateDirectory(Path.Combine(second, "Bedrock"));
+            File.WriteAllText(Path.Combine(second, "Bedrock", "backup_2026-03-01_10-00-00.zip"), "bedrock copy");
+            s2 = D(J(Get("/api/backups")), "second") as Dictionary<string, object>;
+            names = s2 == null ? new List<string>() : ((object[])s2["backups"]).Select(o => (string)((Dictionary<string, object>)o)["name"]).ToList();
+            Check(names.SequenceEqual(new[] { "backup_2026-03-01_10-00-00.zip", "backup_2026-01-01_10-00-00.zip" }), "Bedrock: copies in Bedrock\\ and older ones in the folder itself, newest first", names);
         }
         finally
         {

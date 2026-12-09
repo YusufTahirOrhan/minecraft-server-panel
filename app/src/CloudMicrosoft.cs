@@ -73,14 +73,14 @@ namespace MinecraftServerPanel.Cloud
         }
     }
 
-    // OneDrive uploads (Microsoft Graph, Files.ReadWrite.AppFolder): the app folder Apps\Minecraft Server Panel (Java backups in
-    // its "java" subfolder), upload sessions in 5 MiB fragments (sent without the Authorization header, as Graph asks), size
+    // OneDrive uploads (Microsoft Graph, Files.ReadWrite.AppFolder): the app folder Apps\Minecraft Server Panel with a "Bedrock"
+    // and a "Java" subfolder (Uploader.EditionFolder), upload sessions in 5 MiB fragments (sent without the Authorization header, as Graph asks), size
     // check, and rotation of backup-named files in the app folder only (the app cannot reach anything else).
     public sealed class OneDriveTarget : ICloudTarget
     {
         readonly string dataDir;
         string access;
-        bool javaReady;
+        readonly HashSet<string> foldersReady = new HashSet<string>();
         RemoteItem completed;
 
         public OneDriveTarget(string dataDir) { this.dataDir = dataDir; }
@@ -110,31 +110,31 @@ namespace MinecraftServerPanel.Cloud
             // The first request to the app folder creates it.
             var r = Http.Send(Request("GET", AppRoot + "?$select=id", true));
             if (r.Status != 200) throw Http.Error("onedrive app folder", r);
-            javaReady = false;
+            foldersReady.Clear();
         }
 
-        void EnsureJava()
+        void EnsureFolder(string edition)
         {
-            if (javaReady) return;
+            if (foldersReady.Contains(edition)) return;
             var q = Request("POST", AppRoot + "/children", true);
             var body = new Dictionary<string, object>();
-            body["name"] = "java";
+            body["name"] = Uploader.EditionFolder(edition);
             body["folder"] = new Dictionary<string, object>();
             body["@microsoft.graph.conflictBehavior"] = "fail";
             JsonBody(q, body);
             var r = Http.Send(q);
-            if (r.Status != 201 && r.Status != 200 && r.Status != 409) throw Http.Error("onedrive java folder", r);
-            javaReady = true;
+            if (r.Status != 201 && r.Status != 200 && r.Status != 409) throw Http.Error("onedrive edition folder", r);
+            foldersReady.Add(edition);
         }
 
         static string ItemPath(string edition, string name)
         {
-            return edition == "java" ? "java/" + Uri.EscapeDataString(name) : Uri.EscapeDataString(name);
+            return Uploader.EditionFolder(edition) + "/" + Uri.EscapeDataString(name);
         }
 
         public UploadSession Start(string edition, string name, long size)
         {
-            if (edition == "java") EnsureJava();
+            EnsureFolder(edition);
             var q = Request("POST", AppRoot + ":/" + ItemPath(edition, name) + ":/createUploadSession", true);
             var item = new Dictionary<string, object>();
             item["@microsoft.graph.conflictBehavior"] = "replace";
@@ -239,8 +239,8 @@ namespace MinecraftServerPanel.Cloud
         public List<RemoteItem> List(string edition)
         {
             var list = new List<RemoteItem>();
-            if (edition == "java") EnsureJava();
-            string url = (edition == "java" ? AppRoot + ":/java:/children" : AppRoot + "/children") + "?$select=id,name,size,file&$top=200";
+            EnsureFolder(edition);
+            string url = AppRoot + ":/" + Uploader.EditionFolder(edition) + ":/children?$select=id,name,size,file&$top=200";
             for (int n = 0; n < 50 && url != null; n++)
             {
                 Http.CheckUrl(url);
