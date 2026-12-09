@@ -902,12 +902,16 @@ body.login-mode > :not(#login) { display: none !important; }
   --series-0: #8c9891; --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
   --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
   --heat-1: #c9dcf5; --heat-2: #8db6ea; --heat-3: #4a8bdd; --heat-4: #1d5aa8;
+  /* Where players spend time (heatmap in this card and over the map): the second sequential context, so one orange hue in five
+     ordinal steps, little -> much; validated (monotone lightness, step gaps, the light end clears the card surface). */
+  --spot-1: #f3a06a; --spot-2: #ec8441; --spot-3: #d9661f; --spot-4: #b04c12; --spot-5: #7c330a;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --series-0: #66736c; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
     --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
     --heat-1: #1e3654; --heat-2: #285a93; --heat-3: #3f82d3; --heat-4: #8ec0f5;
+    --spot-1: #8a3b12; --spot-2: #b2501c; --spot-3: #da6a2b; --spot-4: #f08f52; --spot-5: #f8bb8f;
   }
 }
 .p0 { fill: var(--series-0); background: var(--series-0); }
@@ -956,3 +960,30 @@ body.login-mode > :not(#login) { display: none !important; }
 .stats-row-svg { display: block; width: 100%; height: 8px; }
 .stats-row-seen { grid-column: 2 / 4; }
 .stats-row-seen:empty { display: none; }
+/* How far they got: one row per player; the dimension chips carry their name, never colour alone. */
+.stats-progress { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.stats-progress th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 4px 8px 4px 0; }
+.stats-progress td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.stats-progress-wrap { overflow-x: auto; }
+.stats-dim { display: inline-block; padding: 1px 7px; margin: 0 4px 2px 0; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 11.5px; }
+.stats-heat-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 2px 0 6px; }
+.stats-heat-canvas { display: block; width: 100%; height: 260px; border: 1px solid var(--line); border-radius: 10px; background: var(--input-bg); touch-action: none; }
+.stats-spot-scale { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+.stats-spot-scale .spot { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.spot.s1 { background: var(--spot-1); } .spot.s2 { background: var(--spot-2); } .spot.s3 { background: var(--spot-3); }
+.spot.s4 { background: var(--spot-4); } .spot.s5 { background: var(--spot-5); }
+.map-heat-tools { display: inline-flex; align-items: center; gap: 6px; }
+/* Java advancements: one magnitude per bar (done of total), a single hue; the numbers stay in text next to it. */
+.stats-bar { display: block; width: 100%; max-width: 160px; height: 8px; margin-top: 4px; }
+.stats-bar-track { fill: var(--line); }
+.stats-bar-fill { fill: var(--accent); }
+.stats-java-detail h4 { margin: 12px 0 6px; font-size: 13px; }
+.stats-adv-cats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content minmax(80px, 160px) max-content; gap: 6px 10px; align-items: center; font-size: 13px; }
+.stats-adv-cats li { display: contents; }
+.stats-adv-cats .stats-bar { margin-top: 0; }
+.stats-adv-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.stats-adv-recent { margin: 0; padding-left: 18px; font-size: 13px; }
+.warning-text.small { font-size: 12.5px; }
+@media (max-width: 500px) {
+  .stats-heat-canvas { height: 200px; }
+}

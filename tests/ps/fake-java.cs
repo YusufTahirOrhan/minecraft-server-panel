@@ -141,6 +141,7 @@ public static class FakeJava
                 if (parts[4] == "Pos") Say("System chat: " + parts[3] + " has the following entity data: [1.5d, 70.0d, -2.25d]");
                 else if (parts[4] == "Dimension") Say("System chat: " + parts[3] + " has the following entity data: \"minecraft:the_nether\"");
                 else if (parts[4] == "Rotation") Say("System chat: " + parts[3] + " has the following entity data: [45.0f, 0.0f]");
+                else if (parts[4] == "XpLevel") Say("System chat: " + parts[3] + " has the following entity data: 7");
                 continue;
             }
         }

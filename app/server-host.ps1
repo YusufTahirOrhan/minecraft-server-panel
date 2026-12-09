@@ -214,6 +214,8 @@ function Close-StatsSession([string]$name, [string]$how, [datetime]$now) {
   if (-not $script:statsOpen.Contains($name)) { return }
   $o = $script:statsOpen[$name]
   $script:statsOpen.Remove($name)
+  $script:statsSampleAt.Remove($name)
+  Save-StatsProgress $now $true   # what was sampled of this session
   try {
     $start = ConvertFrom-StatsTime $o.S
     $end = $now
@@ -230,6 +232,7 @@ function Update-StatsHeartbeat([datetime]$now) {
   $t = $now.ToString('s')
   foreach ($o in $script:statsOpen.Values) { $o.LastSeen = $t }
   try { Write-OpenStatsSessions } catch { Write-StatsWarning $_.Exception.Message }
+  Save-StatsProgress $now
 }
 
 # At start (after Read-PlayerHistory): sessions left open by a host that did not finish are closed at their LastSeen, and
@@ -260,6 +263,139 @@ function Restore-OpenStatsSessions([datetime]$now) {
     if ($changed) { Write-PlayerHistory }
     Remove-Item -LiteralPath $path -Force -ErrorAction Stop
   } catch { Write-StatsWarning $_.Exception.Message }
+}
+
+# --- How far they got (stats\progress-<world key>.json; read by the panel's Stats.cs) ---
+# While players are online and the statistics are on, their positions are sampled every PositionSampleMs (see "Position
+# sampling" below). Each sample only updates aggregates per world and player: per dimension the first visit, the farthest
+# horizontal distance from 0,0, the lowest and highest Y and the sampled seconds; the Java XP level; and the seconds per
+# 16 x 16 block cell (the heatmap). No position trail is kept. Written at most once a minute, and when a player leaves.
+#   { "W": "<world>", "Players": { "<xuid|uuid|name:Name>": { "N"; "At"; "Xp"; "XpAt"; "Dim": { "0": { "First"; "Far"; "MinY";
+#     "MaxY"; "Sec" } }; "Heat": { "0": { "<cx>,<cz>": seconds } } } } }
+$StatsHeatCell = 16                       # blocks per heatmap cell side (the same as Stats.cs HeatCell)
+$StatsProgressSaveSeconds = 60
+$script:statsProgress = @{}               # world -> @{ Root = Dictionary (the file); Path; Dirty; Written }
+$script:statsProgressSaved = [datetime]::MinValue
+$script:statsSampleAt = @{}               # player name -> time of the player's previous sample (the weight of the next one)
+$script:statsJson = $null
+
+function Get-StatsJson {
+  if (-not $script:statsJson) {
+    Add-Type -AssemblyName System.Web.Extensions
+    $script:statsJson = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $script:statsJson.MaxJsonLength = [int]::MaxValue
+  }
+  return $script:statsJson
+}
+
+# ::new(), not New-Object: a map from New-Object is wrapped in a PSObject, which the serializer cannot write once stored in a map.
+function New-StatsMap { return [System.Collections.Generic.Dictionary[string,object]]::new() }
+
+# The map stored under $key in $map (created if missing or not a map).
+function Get-StatsChild($map, [string]$key) {
+  $v = $null
+  if ($map.TryGetValue($key, [ref]$v) -and $v -is [System.Collections.Generic.Dictionary[string,object]]) { return $v }
+  $v = New-StatsMap
+  $map[$key] = $v
+  return $v
+}
+
+$StatsMapType = [System.Collections.Generic.Dictionary[string,object]]
+
+# The progress of a world, read from its file the first time (a corrupt file starts over).
+function Get-StatsProgress([string]$world) {
+  $e = $script:statsProgress[$world]
+  if ($e) { return $e }
+  $path = Join-Path $StatsDir ('progress-' + (Get-MinimapWorldKey $world) + '.json')
+  $root = $null
+  $written = $false
+  if (Test-Path -LiteralPath $path) {
+    $written = $true
+    try { $root = (Get-StatsJson).DeserializeObject([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)) } catch { $root = $null }
+  }
+  if ($root -isnot [System.Collections.Generic.Dictionary[string,object]]) { $root = New-StatsMap }
+  $root['W'] = $world
+  [void](Get-StatsChild $root 'Players')
+  $e = @{ Root = $root; Path = $path; Dirty = $false; Written = $written }
+  $script:statsProgress[$world] = $e
+  return $e
+}
+
+# One sample of the players online: $records like positions.json (Name, Dimension, X, Y, Z; XpLevel on Java). Only players
+# with an open statistics session count; the sample's weight is the time since that player's previous sample (at most two
+# intervals, so a stalled answer does not count as time spent there).
+function Update-StatsProgress($records, [datetime]$now) {
+  if (-not $script:settings.PlayerStatsEnabled -or $script:statsOpen.Count -eq 0) { return }
+  # Written out without helper calls: this runs for every sample (up to ten a second), and calls cost the most here.
+  try {
+    $interval = (Get-PositionSampleMs) / 1000.0
+    $t = $now.ToString('s')
+    $v = $null
+    foreach ($r in $records) {   # not @($records): @() of a List of [ordered] maps fails in PowerShell 5.1
+      if (-not $r) { continue }
+      $name = [string]$r.Name
+      $o = $script:statsOpen[$name]
+      if (-not $o) { continue }
+      $e = $script:statsProgress[[string]$o.W]
+      if (-not $e) { $e = Get-StatsProgress ([string]$o.W) }
+      $key = $(if ($o.Id) { [string]$o.Id } else { 'name:' + $name })
+      $players = $e.Root['Players']
+      if (-not ($players.TryGetValue($key, [ref]$v) -and $v -is $StatsMapType)) { $v = $StatsMapType::new(); $players[$key] = $v }
+      $rec = $v
+      $rec['N'] = $name
+      $rec['At'] = $t
+      $weight = $interval
+      $previous = $script:statsSampleAt[$name]
+      if ($previous) { $weight = [math]::Min([math]::Max(0.0, ($now - $previous).TotalSeconds), 2 * $interval) }
+      $script:statsSampleAt[$name] = $now
+      $dim = [int]$r.Dimension
+      if ($dim -lt 0 -or $dim -gt 2) { $dim = 0 }
+      $ds = [string]$dim
+      $x = [double]$r.X; $y = [double]$r.Y; $z = [double]$r.Z
+      if (-not ($rec.TryGetValue('Dim', [ref]$v) -and $v -is $StatsMapType)) { $v = $StatsMapType::new(); $rec['Dim'] = $v }
+      $m = $v
+      if (-not ($m.TryGetValue($ds, [ref]$v) -and $v -is $StatsMapType)) { $v = $StatsMapType::new(); $m[$ds] = $v }
+      $d = $v
+      if (-not $d.ContainsKey('First')) { $d['First'] = $t }
+      $far = [math]::Round([math]::Sqrt($x * $x + $z * $z), 1)
+      if (-not ($d.TryGetValue('Far', [ref]$v) -and ($v -is [ValueType] -and $v -isnot [bool]) -and [double]$v -ge $far)) { $d['Far'] = $far }
+      if (-not ($d.TryGetValue('MinY', [ref]$v) -and ($v -is [ValueType] -and $v -isnot [bool]) -and [double]$v -le $y)) { $d['MinY'] = $y }
+      if (-not ($d.TryGetValue('MaxY', [ref]$v) -and ($v -is [ValueType] -and $v -isnot [bool]) -and [double]$v -ge $y)) { $d['MaxY'] = $y }
+      $sum = 0.0
+      if ($d.TryGetValue('Sec', [ref]$v) -and ($v -is [ValueType] -and $v -isnot [bool])) { $sum = [double]$v }
+      $d['Sec'] = [math]::Round($sum + $weight, 1)
+      if ($weight -gt 0) {
+        if (-not ($rec.TryGetValue('Heat', [ref]$v) -and $v -is $StatsMapType)) { $v = $StatsMapType::new(); $rec['Heat'] = $v }
+        $m = $v
+        if (-not ($m.TryGetValue($ds, [ref]$v) -and $v -is $StatsMapType)) { $v = $StatsMapType::new(); $m[$ds] = $v }
+        $cells = $v
+        $cell = [string][math]::Floor($x / $StatsHeatCell) + ',' + [string][math]::Floor($z / $StatsHeatCell)
+        $sum = 0.0
+        if ($cells.TryGetValue($cell, [ref]$v) -and ($v -is [ValueType] -and $v -isnot [bool])) { $sum = [double]$v }
+        $cells[$cell] = [math]::Round($sum + $weight, 1)
+      }
+      if ($null -ne $r.XpLevel) { $rec['Xp'] = [int]$r.XpLevel; $rec['XpAt'] = $t }
+      $e.Dirty = $true
+    }
+  } catch { Write-StatsWarning $_.Exception.Message }
+}
+
+# Writes the changed progress files (at most once a minute unless $force). A file deleted meanwhile (the panel's "Reset
+# statistics") is not written back: what was gathered before the reset is dropped.
+function Save-StatsProgress([datetime]$now, [bool]$force = $false) {
+  if (-not $force -and [math]::Abs(($now - $script:statsProgressSaved).TotalSeconds) -lt $StatsProgressSaveSeconds) { return }
+  $script:statsProgressSaved = $now
+  foreach ($world in @($script:statsProgress.Keys)) {
+    $e = $script:statsProgress[$world]
+    if (-not $e.Dirty) { continue }
+    try {
+      if ($e.Written -and -not (Test-Path -LiteralPath $e.Path)) { $script:statsProgress.Remove($world); continue }
+      if (-not (Test-Path -LiteralPath $StatsDir)) { [void](New-Item -ItemType Directory -Path $StatsDir -Force) }
+      Write-FileAtomic $e.Path ((Get-StatsJson).Serialize($e.Root))
+      $e.Dirty = $false
+      $e.Written = $true
+    } catch { Write-StatsWarning $_.Exception.Message }
+  }
 }
 
 # --- Automatic shutdown when nobody is online ---
@@ -507,10 +643,74 @@ function Set-PlayerLeft([string]$name, [string]$how = 'leave') {
   Write-StatusPlayers
 }
 
-# --- Player positions (positions.json; the panel asks with "__POSITION__") ---
+# --- Player positions (positions.json) ---
 # A "querytarget" is sent quietly for each connected player; the answers are caught without being logged.
+# Position sampling: while players are online, the host samples every PositionSampleMs (0.1 s - 1 min) on its own while the
+# player statistics are on, or for $PositionWatchSeconds after a panel asked ("__POSITION__": a panel tab shows the players)
+# while they are off. Each finished sample is written to positions.json (the live dots on the map) and, with the statistics on,
+# added to the progress aggregates (Update-StatsProgress). The main loop sleeps less while a short interval is in use.
+$PositionWatchSeconds = 15
+$script:positionNextAt = [datetime]::MinValue
+$script:positionWatchUntil = [datetime]::MinValue
+$script:positionBlankUntil = [datetime]::MinValue
+
+function Get-PositionSampleMs {
+  $ms = 0
+  if ($script:settings) { $ms = [int]$script:settings.PositionSampleMs }
+  if ($PositionSampleOptions -notcontains $ms) { $ms = 1000 }
+  return $ms
+}
+
+function Test-PositionSamplingActive([datetime]$now) {
+  return ($playerDetails.Count -gt 0 -and $status -and [string]$status.Status -eq 'running' -and ([bool]$script:settings.PlayerStatsEnabled -or $now -lt $script:positionWatchUntil))
+}
+
+# Called from the main loop (not during a shutdown): starts a sample when one is due. A clock moved backwards does not stop it.
+# While the answers of the previous sample are still coming (for up to 5 s), the next one waits for them and starts right after.
+function Invoke-PositionSampling([datetime]$now) {
+  if (-not (Test-PositionSamplingActive $now)) { return }
+  if ($script:positionQueue.Count -gt 0 -and [math]::Abs(($now - $script:positionQueue.Peek().Time).TotalSeconds) -le 5) { return }
+  $ms = Get-PositionSampleMs
+  if ($now -lt $script:positionNextAt -and ($script:positionNextAt - $now).TotalMilliseconds -le $ms) { return }
+  $script:positionNextAt = $now.AddMilliseconds($ms)
+  Request-Positions
+}
+
+# Main loop pause when there is nothing to read: at most 200 ms, less until the next sample while samples under a second are
+# due. The pause ends at once when the server writes a line (Wait-ServerOutput), so answers are read without polling.
+function Get-LoopSleepMs([datetime]$now) {
+  if (-not (Test-PositionSamplingActive $now)) { return 200 }
+  $ms = Get-PositionSampleMs
+  if ($ms -ge 1000) { return 200 }
+  if ($script:positionQueue.Count -gt 0) { return 200 }   # answers awaited: the next output line ends the pause
+  return [int][math]::Max(10, [math]::Min(200, ($script:positionNextAt - $now).TotalMilliseconds))
+}
+
+# Waits up to $ms for the next server output line ($task: the pending ReadLineAsync; without one, a plain pause).
+function Wait-ServerOutput($task, [int]$ms) {
+  if ($task -and -not $task.IsCompleted) {
+    try { [void]$task.Wait($ms); return } catch { }
+  }
+  if (-not $task) { Start-Sleep -Milliseconds $ms }
+}
+
+# positions.json is short-lived (deleted at stop, ignored by the panel after 30 s): written in place, without a temporary file,
+# a rename or a flush to disk, which would cost the most at short intervals. The panel reads it again if it catches a
+# half-written file; if the panel is reading it just now, this sample is not written.
 function Write-Positions($list) {
-  try { Write-FileAtomic $PositionsFile (ConvertTo-Json -InputObject ([ordered]@{ Time = (Get-Date).ToString('s'); Players = (ConvertTo-ObjectList $list).ToArray() }) -Depth 4) } catch { }
+  $fs = $null
+  try {
+    $b = $utf8.GetBytes((Get-StatsJson).Serialize([ordered]@{ Time = (Get-Date).ToString('s'); Players = (ConvertTo-ObjectList $list).ToArray() }))
+    $fs = New-Object IO.FileStream($PositionsFile, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+    $fs.SetLength(0)
+    $fs.Write($b, 0, $b.Length)
+  } catch { } finally { if ($fs) { $fs.Dispose() } }
+}
+
+# A sample is complete (every expected answer arrived): positions.json and the statistics.
+function Complete-PositionSample {
+  Write-Positions $script:positionResults
+  Update-StatsProgress $script:positionResults (Get-Date)
 }
 
 function Request-Positions {
@@ -526,6 +726,7 @@ function Request-Positions {
     $script:positionQueue.Enqueue(@{ Name = $name; Time = $now })
     Send-ServerInputRaw ('querytarget @a[name="' + $name + '"]')
   }
+  $script:positionBlankUntil = $now.AddSeconds(5)
 }
 
 function Get-BracketBalance([string]$s) { ($s.Split('[').Count - 1) - ($s.Split(']').Count - 1) }
@@ -536,19 +737,21 @@ function Complete-Positions {
   $request = $null
   if ($script:positionQueue.Count -gt 0) { $request = $script:positionQueue.Dequeue() }
   try {
-    $data = ConvertFrom-Json -InputObject $text
-    foreach ($v in $data) {
-      if ($request -and $v.position) {
+    # JavaScriptSerializer: many times faster than ConvertFrom-Json, which matters at short sampling intervals
+    $data = (Get-StatsJson).DeserializeObject($text)
+    foreach ($v in @($data)) {
+      $pos = $null
+      if ($v -is [System.Collections.Generic.Dictionary[string,object]] -and $v.TryGetValue('position', [ref]$pos) -and $request -and $pos -is [System.Collections.Generic.Dictionary[string,object]]) {
         $script:positionResults.Add([ordered]@{
-          Name = $request.Name; Dimension = [int]$v.dimension
-          X = [math]::Round([double]$v.position.x, 1); Y = [math]::Round([double]$v.position.y, 1); Z = [math]::Round([double]$v.position.z, 1)
-          Yaw = [math]::Round([double]$v.yRot)
+          Name = $request.Name; Dimension = [int]$v['dimension']
+          X = [math]::Round([double]$pos['x'], 1); Y = [math]::Round([double]$pos['y'], 1); Z = [math]::Round([double]$pos['z'], 1)
+          Yaw = [math]::Round([double]$v['yRot'])
         })
       }
       break
     }
   } catch { }
-  if ($script:positionQueue.Count -eq 0) { Write-Positions $script:positionResults }
+  if ($script:positionQueue.Count -eq 0) { Complete-PositionSample }
 }
 
 # If a server output line is a position answer, catches it and returns $true (these lines are not logged).
@@ -560,7 +763,11 @@ function Receive-PositionLine([string]$s) {
     if ($script:positionDepth -le 0) { Complete-Positions }
     return $true
   }
-  if ($script:positionQueue.Count -eq 0) { return $false }
+  if ($script:positionQueue.Count -eq 0) {
+    # BDS follows a querytarget answer with an empty line: kept out of the log too
+    return ($s.Trim().Length -eq 0 -and (Get-Date) -lt $script:positionBlankUntil)
+  }
+  if ($s.Trim().Length -eq 0) { return $true }
   $i = $s.IndexOf('Target data:')
   if ($i -ge 0) {
     $body = $s.Substring($i + 12)
@@ -572,13 +779,13 @@ function Receive-PositionLine([string]$s) {
   }
   if ($s -match 'No targets matched selector') {
     [void]$script:positionQueue.Dequeue()
-    if ($script:positionQueue.Count -eq 0) { Write-Positions $script:positionResults }
+    if ($script:positionQueue.Count -eq 0) { Complete-PositionSample }
     return $true
   }
   return $false
 }
 
-# Java: three "data get entity <name> Pos|Dimension|Rotation" commands per player; each answer (or "No entity was found")
+# Java: four "data get entity <name> Pos|Dimension|Rotation|XpLevel" commands per player; each answer (or "No entity was found")
 # takes the next expected answer from the queue, in order. The answers are caught without being logged.
 function Request-JavaPositions {
   $now = Get-Date
@@ -589,8 +796,8 @@ function Request-JavaPositions {
   foreach ($name in @($playerDetails.Keys)) {
     $commands = Get-JavaPositionCommands $name
     if (-not $commands) { continue }
-    $script:javaPositionData[$name] = @{ Pos = $null; Dim = $null; Rot = $null }
-    foreach ($f in 'Pos', 'Dim', 'Rot') { $script:positionQueue.Enqueue(@{ Name = $name; Field = $f; Time = $now }) }
+    $script:javaPositionData[$name] = @{ Pos = $null; Dim = $null; Rot = $null; Xp = $null }
+    foreach ($f in $JavaPositionFields) { $script:positionQueue.Enqueue(@{ Name = $name; Field = $f; Time = $now }) }
     foreach ($c in $commands) { Send-ServerInputRaw $c }
   }
   if ($script:positionQueue.Count -eq 0) { Write-Positions @() }
@@ -608,10 +815,10 @@ function Receive-JavaPositionLine([string]$s) {
   if ($script:positionQueue.Count -eq 0) {
     foreach ($name in @($script:javaPositionData.Keys | Sort-Object)) {
       $k = $script:javaPositionData[$name]
-      $p = New-JavaPositionRecord $name $k.Pos ([string]$k.Dim) $k.Rot
+      $p = New-JavaPositionRecord $name $k.Pos ([string]$k.Dim) $k.Rot $k.Xp
       if ($p) { $script:positionResults.Add($p) }
     }
-    Write-Positions $script:positionResults
+    Complete-PositionSample
   }
   return $true
 }
@@ -1226,6 +1433,8 @@ function Invoke-CrashRestart {
   $script:positionResults.Clear()
   $script:positionBuffer = $null
   $script:positionDepth = 0
+  $script:positionNextAt = [datetime]::MinValue
+  $script:positionBlankUntil = [datetime]::MinValue
   $script:javaUuids = @{}
   $script:javaPositionData = @{}
   $script:userSaveHold = $false
@@ -2027,7 +2236,8 @@ try {
               Write-Log (Get-LocalizedText 'Kapatma isteği alındı (otomatik kapanış zaten sürüyordu).' 'Shutdown requested (an automatic shutdown was already in progress).')
             }
           } elseif ($line -eq '__POSITION__') {
-            if (-not $shutdown -and $status.Status -eq 'running') { Request-Positions }
+            # a panel shows the players: sampling goes on for a while even with the statistics off
+            if (-not $shutdown -and $status.Status -eq 'running') { $script:positionWatchUntil = (Get-Date).AddSeconds($PositionWatchSeconds); Invoke-PositionSampling (Get-Date) }
           } elseif ($line -eq '__INTERNET_RETRY__') {
             Reset-InternetRetry   # not forwarded to the server
           } elseif ($line -like '__MINIMAP_SNAPSHOT__:*') {
@@ -2047,6 +2257,7 @@ try {
       if (-not $shutdown) { $shutdown = Invoke-UpdateRestartCheck (Get-Date) }   # after the automatic shutdown: that one wins
       if ($script:minimap) { Step-MinimapSnapshot (Get-Date) }
       Update-StatsHeartbeat (Get-Date)
+      if (-not $shutdown) { Invoke-PositionSampling (Get-Date) }
       if (-not $shutdown) { $shutdown = Invoke-ScheduledStopCheck (Get-Date) }
       if ($shutdown) {
         Step-ServerShutdown $shutdown
@@ -2070,7 +2281,7 @@ try {
         continue
       }
     }
-    if (-not $jobExists) { Start-Sleep -Milliseconds 200 }
+    if (-not $jobExists) { Wait-ServerOutput $outputTask (Get-LoopSleepMs (Get-Date)) }
   }
   if (Test-SessionEnding) { Write-Log (Get-LocalizedText 'Windows kapandığı için sunucu kapatıldı.' 'The server was stopped because Windows is shutting down.') }
   elseif (-not $shutdown -and $script:serverSaidStop) { Write-Log (Get-LocalizedText 'Sunucu kendi kapatma komutuyla kapandı (oyun içinden ya da konsoldan /stop).' 'The server stopped by its own stop command (/stop in the game or on the console).') }

@@ -68,6 +68,9 @@ $LogCount   = 20
 $AppVersionFile = Join-Path $AppDir 'VERSION'   # the app's version (X.Y.Z); its only source (build.ps1 puts it into ServerPanel.exe)
 $MinimapDir = Join-Path $AppDir 'minimap'   # map cache: minimap\<world key>\ (snapshot, tiles); never copied by setup, removed with the app folder
 $MinimapIntervalOptions = @(1, 5, 15, 30, 60)   # minutes between map refreshes (MinimapIntervalMinutes; 15 if missing or invalid)
+# Milliseconds between position samples (PositionSampleMs; 1000 if missing or invalid): the statistics and the live player dots
+# on the map. The same list as ServerPanel.cs PositionSampleOptions.
+$PositionSampleOptions = @(100, 250, 500, 1000, 2000, 5000, 10000, 20000, 30000, 60000)
 
 # The app's version from app\VERSION ('X.Y.Z'), or $null if the file is missing or invalid; never throws.
 function Get-AppVersion {
@@ -376,7 +379,7 @@ function Write-ServerProperty {
 }
 
 # Management settings written by the panel (management-settings.json). If the file or a key is missing, or a value is
-# invalid, the default is used for that key; never throws. Returns a hashtable with 24 keys
+# invalid, the default is used for that key; never throws. Returns a hashtable with 25 keys
 # (keys used only by the panel, such as PinHash, are not read here).
 # If the welcome text is missing, invalid or one of the two language defaults, the current language's default is used;
 # text the user wrote stays as it is.
@@ -408,6 +411,7 @@ function Get-ManagementSettings([switch]$Strict) {
     AutoUpdateRestartMinutes = 10                # minutes with nobody online before that restart: 5, 10 or 30 (10 if missing or invalid)
     PlayerStatsEnabled   = $true                 # player statistics: the host logs each session (stats\sessions.jsonl; on if missing)
     CrashRestartEnabled  = $false                # start the server again if it stops unexpectedly (at most $CrashRestartLimit times in $CrashRestartWindowMinutes minutes; off if missing)
+    PositionSampleMs     = 1000                  # position sampling interval in ms ($PositionSampleOptions; 1000 if missing or invalid)
   }
   $a = Read-ManagementSettingsFile $a ([bool]$Strict.IsPresent)
   if ($null -ne $a) {
@@ -579,6 +583,11 @@ function Read-ManagementSettingsFile($a, [bool]$Strict) {
     if ($p -and $p.Value -is [bool]) { $a.PlayerStatsEnabled = [bool]$p.Value }
     $p = $o['CrashRestartEnabled']
     if ($p -and $p.Value -is [bool]) { $a.CrashRestartEnabled = [bool]$p.Value }
+    $p = $o['PositionSampleMs']
+    if ($p -and ($p.Value -is [int] -or $p.Value -is [long] -or $p.Value -is [decimal] -or $p.Value -is [double])) {
+      $d = [double]$p.Value
+      if ($d -ge 1 -and $d -le 100000 -and $d -eq [math]::Floor($d) -and $PositionSampleOptions -contains [int]$d) { $a.PositionSampleMs = [int]$d }
+    }
   } catch { }
   return $a
 }

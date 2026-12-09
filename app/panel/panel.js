@@ -180,6 +180,49 @@
     'stats.resetQuestion': 'İstatistikler sıfırlansın mı?',
     'stats.resetText': 'Bu sunucu türünün tüm oturum kayıtları silinir; bu geri alınamaz. Oyuncular kartındaki toplam süreler ve dünyalar olduğu gibi kalır.',
     'stats.resetYes': 'Sıfırla',
+    'stats.progress': 'Ne kadar ilerlediler',
+    'stats.progressPlayer': 'Oyuncu',
+    'stats.progressDims': 'Gittiği boyutlar',
+    'stats.progressFar': 'Merkeze (0, 0) en uzak',
+    'stats.progressDeep': 'En derin',
+    'stats.progressHigh': 'En yüksek',
+    'stats.progressLevel': 'Seviye',
+    'stats.blocks': '{n} blok',
+    'stats.yValue': 'Y {y}',
+    'stats.dimFirst': '{dim}: ilk kez {date}',
+    'stats.dimFar': '{dim}: {n} blok',
+    'stats.noProgress': 'Henüz konum örneği yok',
+    'stats.approx': 'Konuma dayalı değerler (ilerleme ve ısı haritası) yaklaşıktır: oyuncular bağlıyken konumları {interval} alınır, aradaki hareketler görülmez.',
+    'stats.dimension': 'Boyut',
+    'stats.heatTitle': 'Nerede vakit geçirdiler',
+    'stats.heatLess': 'az',
+    'stats.heatMore': 'çok',
+    'stats.heatLabel': 'Oyuncuların vakit geçirdiği yerler',
+    'stats.heatNote': 'Her kare {cell}×{cell} blok; toplam {time}. X {x1} – {x2}, Z {z1} – {z2}.',
+    'stats.heatEmpty': 'Bu boyutta henüz konum örneği yok.',
+    'stats.heatCell': 'X {x}, Z {z} çevresi · {time}',
+    'stats.heatCut': 'En çok vakit geçirilen {n} kare gösteriliyor.',
+    'stats.javaTitle': 'Başarımlar ve oyun istatistikleri',
+    'stats.advancements': 'Başarımlar',
+    'stats.playTime': 'Oyun süresi',
+    'stats.distance': 'Gidilen yol',
+    'stats.deaths': 'Ölüm',
+    'stats.mobKills': 'Yaratık',
+    'stats.mined': 'Kazılan blok',
+    'stats.km': '{n} km',
+    'stats.advOf': '{done} / {total}',
+    'stats.topMined': 'En çok: {name} ({n})',
+    'stats.noJavaFiles': 'Dünyada bu oyuncunun dosyası yok',
+    'stats.advByCategory': 'Bölümlere göre başarımlar',
+    'stats.advRecent': 'Son kazanılanlar',
+    'stats.cat.story': 'Hikâye',
+    'stats.cat.nether': 'Nether',
+    'stats.cat.end': 'End',
+    'stats.cat.adventure': 'Macera',
+    'stats.cat.husbandry': 'Hayvancılık',
+    'stats.javaNote': 'Sunucunun dünya dosyalarından okunur (oyun bunları birkaç dakikada bir ve oyuncu çıkınca yazar). Başarımlar kimlikleriyle gösterilir; tarif başarımları sayılmaz.',
+    'stats.javaNoTotal': 'Sunucunun dünya dosyalarından okunur. Toplam başarım sayısı, sunucu bir kez başlatıldıktan sonra görünür.',
+    'stats.bedrockAchievements': 'Bedrock’ta başarımlar oyuncuların Xbox hesabında tutulur; sunucu bunları göremez.',
       'player.connected': 'Şu an bağlı',
       'player.offline': 'Bağlı olmayanlar',
       'player.heal': 'İyileştir ve doyur',
@@ -233,6 +276,11 @@
       'map.error': 'Son yenileme yapılamadı: {error}',
       'map.view3d': 'Burada 3B',
       'map.view3dTitle': 'Haritanın ortasına (ya da seçili oyuncuya) 3B görünecek kadar yakınlaş',
+      'map.heat': 'Isı haritası',
+      'map.heatPlayer': 'Isı haritasındaki oyuncu',
+      'map.heatNote': 'Isı haritası: oyuncuların Üst Dünya’da en çok vakit geçirdiği yerler ({cell}×{cell} blokluk kareler, koyu = çok). Değerler yaklaşıktır; oyuncular bağlıyken konumları {interval} alınır.',
+      'map.heatOff': 'Isı haritası için Yönetim kartında oyuncu istatistiklerini açın.',
+      'map.heatEmpty': 'Bu dünyada henüz konum örneği yok.',
       'player.view3d': '3B',
       'player.view3dTitle': '{name} oyuncusunun çevresini 3B göster',
       'world3d.rotateLeft': 'Sola döndür',
@@ -414,6 +462,19 @@
     'management.playerStatsNote': 'Kayıtlar yalnızca bu bilgisayarda tutulur, hiçbir yere gönderilmez ve yedeklere girmez; telefondan da görülebilir.',
     'management.crashRestart': 'Sunucu beklenmedik şekilde kapanırsa yeniden başlat',
     'management.crashRestartNote': '30 dakikada en fazla 3 kez denenir; sonra sunucu kapalı kalır. Panelden ya da kısayoldan kapatma, gece kapanışı ve otomatik kapanma bunu tetiklemez.',
+    'management.positionSample': 'Oyuncu konumlarını alma sıklığı',
+    'management.sample100': '0,1 saniyede bir',
+    'management.sample250': '0,25 saniyede bir',
+    'management.sample500': '0,5 saniyede bir',
+    'management.sample1000': 'Saniyede bir',
+    'management.sample2000': '2 saniyede bir',
+    'management.sample5000': '5 saniyede bir',
+    'management.sample10000': '10 saniyede bir',
+    'management.sample20000': '20 saniyede bir',
+    'management.sample30000': '30 saniyede bir',
+    'management.sample60000': 'Dakikada bir',
+    'management.positionSampleLoad': 'Bu kadar sık almak bilgisayarı zorlayabilir.',
+    'management.positionSampleNote': 'Oyuncular bağlıyken konumları bu sıklıkla alınır: haritadaki oyuncu noktaları bu kadar akıcı hareket eder; "Ne kadar ilerlediler" ve ısı haritası bu örneklerden hesaplanır (yaklaşık değerler). İstatistik toplama kapalıyken konumlar yalnızca panel açıkken alınır.',
     'management.autoUpdateRestartNote': 'Sunucu açıkken iki saatte bir yeni sürüm denetlenir. Yeni bir kararlı sürüm varsa ve seçilen süre boyunca kimse bağlı değilse sunucu kapatılır (yedek alınır), güncellenir ve kendiliğinden yeniden açılır; bu sırada biri bağlanırsa iptal edilir. Planlı ya da otomatik kapanış yarım saat içindeyse yapılmaz; güncelleme bir sonraki açılışta olur. En fazla 6 saatte bir yapılır.',
     'management.min10': '10 dk',
       'appUpdate.text': 'Minecraft Server Panel için yeni sürüm var: {name} (kullandığınız sürüm {current}).',
@@ -1127,6 +1188,49 @@
     'stats.resetQuestion': 'Reset the statistics?',
     'stats.resetText': 'All session records of this server type are deleted; this cannot be undone. The total times in the Players card and the worlds stay as they are.',
     'stats.resetYes': 'Reset',
+    'stats.progress': 'How far they got',
+    'stats.progressPlayer': 'Player',
+    'stats.progressDims': 'Dimensions',
+    'stats.progressFar': 'Farthest from 0, 0',
+    'stats.progressDeep': 'Deepest',
+    'stats.progressHigh': 'Highest',
+    'stats.progressLevel': 'Level',
+    'stats.blocks': '{n} blocks',
+    'stats.yValue': 'Y {y}',
+    'stats.dimFirst': '{dim}: first visit {date}',
+    'stats.dimFar': '{dim}: {n} blocks',
+    'stats.noProgress': 'No position samples yet',
+    'stats.approx': 'Position-based values (how far they got and the heatmap) are approximate: positions are taken {interval} while players are online, and moves in between are not seen.',
+    'stats.dimension': 'Dimension',
+    'stats.heatTitle': 'Where they spent time',
+    'stats.heatLess': 'less',
+    'stats.heatMore': 'more',
+    'stats.heatLabel': 'Where the players spent time',
+    'stats.heatNote': 'Each square is {cell}×{cell} blocks; {time} in total. X {x1} to {x2}, Z {z1} to {z2}.',
+    'stats.heatEmpty': 'No position samples in this dimension yet.',
+    'stats.heatCell': 'Around X {x}, Z {z} · {time}',
+    'stats.heatCut': 'The {n} squares with the most time are shown.',
+    'stats.javaTitle': 'Advancements and game statistics',
+    'stats.advancements': 'Advancements',
+    'stats.playTime': 'Play time',
+    'stats.distance': 'Distance',
+    'stats.deaths': 'Deaths',
+    'stats.mobKills': 'Mobs',
+    'stats.mined': 'Blocks mined',
+    'stats.km': '{n} km',
+    'stats.advOf': '{done} / {total}',
+    'stats.topMined': 'Most: {name} ({n})',
+    'stats.noJavaFiles': 'No file for this player in the world',
+    'stats.advByCategory': 'Advancements by tab',
+    'stats.advRecent': 'Latest ones',
+    'stats.cat.story': 'Story',
+    'stats.cat.nether': 'Nether',
+    'stats.cat.end': 'End',
+    'stats.cat.adventure': 'Adventure',
+    'stats.cat.husbandry': 'Husbandry',
+    'stats.javaNote': 'Read from the server’s world files (the game writes them every few minutes and when a player leaves). Advancements are shown by their ids; recipe advancements are not counted.',
+    'stats.javaNoTotal': 'Read from the server’s world files. The total number of advancements appears once the server has been started.',
+    'stats.bedrockAchievements': 'On Bedrock, achievements are kept on the players’ Xbox accounts; the server cannot see them.',
       'player.connected': 'Online now',
       'player.offline': 'Offline',
       'player.heal': 'Heal and feed',
@@ -1180,6 +1284,11 @@
       'map.error': 'The last refresh failed: {error}',
       'map.view3d': '3D here',
       'map.view3dTitle': 'Zoom in on the map centre (or the chosen player) until it is 3D',
+      'map.heat': 'Heatmap',
+      'map.heatPlayer': 'Player in the heatmap',
+      'map.heatNote': 'Heatmap: where the players spent the most time in the Overworld ({cell}×{cell} block squares, darker = more). The values are approximate; positions are taken {interval} while players are online.',
+      'map.heatOff': 'Turn on the player statistics in the Management card for the heatmap.',
+      'map.heatEmpty': 'No position samples in this world yet.',
       'player.view3d': '3D',
       'player.view3dTitle': 'Show the area around {name} in 3D',
       'world3d.rotateLeft': 'Rotate left',
@@ -1361,6 +1470,19 @@
     'management.playerStatsNote': 'The records are kept only on this computer, never sent anywhere and not put into backups; they can be viewed from phones too.',
     'management.crashRestart': 'Restart the server if it stops unexpectedly',
     'management.crashRestartNote': 'Tried at most 3 times in 30 minutes; after that the server stays stopped. Stopping from the panel or the shortcut, the nightly stop and the automatic shutdown never trigger it.',
+    'management.positionSample': 'How often player positions are taken',
+    'management.sample100': 'Every 0.1 seconds',
+    'management.sample250': 'Every 0.25 seconds',
+    'management.sample500': 'Every 0.5 seconds',
+    'management.sample1000': 'Every second',
+    'management.sample2000': 'Every 2 seconds',
+    'management.sample5000': 'Every 5 seconds',
+    'management.sample10000': 'Every 10 seconds',
+    'management.sample20000': 'Every 20 seconds',
+    'management.sample30000': 'Every 30 seconds',
+    'management.sample60000': 'Every minute',
+    'management.positionSampleLoad': 'Taking them this often may strain the computer.',
+    'management.positionSampleNote': 'While players are online their positions are taken this often: the player dots on the map move this smoothly, and "How far they got" and the heatmap are worked out from these samples (approximate values). With collecting statistics off, positions are taken only while the panel is open.',
     'management.autoUpdateRestartNote': 'While the server runs, it checks for a new version every two hours. If there is a newer stable version and nobody has been online for the chosen time, the server is stopped (a backup is made), updated and started again by itself; if someone joins meanwhile, it is cancelled. It is not done when a scheduled or automatic stop is due within half an hour; the update then happens at the next start. At most once every 6 hours.',
     'management.min10': '10 min',
       'appUpdate.text': 'A new version of Minecraft Server Panel is available: {name} (you are using {current}).',
@@ -1986,7 +2108,11 @@
     pointers: new Map(),    // active pointers (drag / pinch)
     rotating: false,        // the drag rotates the view (3D renderer: right button or Shift)
     gl: null,               // World3D renderer of the canvas (WebGL2); null: the canvas 2D map below
-    frame: 0                // pending requestAnimationFrame
+    frame: 0,               // pending requestAnimationFrame
+    visible: false,         // the card is on screen (live positions are read only then)
+    live: new Map(),        // player name -> { from, to, t0, dur }: the newest sampled position and the glide to it
+    liveMs: 1000,           // the host's sampling interval (PositionSampleMs)
+    heat: { on: false, player: '', data: null }   // heatmap overlay (GET /api/stats/heat, Overworld)
   };
 
   // Game rules shown. A rule the server does not report is not listed.
@@ -3309,6 +3435,7 @@
       f.namedItem('autoUpdateRestartMinutes').value = String(a.autoUpdateRestartMinutes || 10);
       f.namedItem('playerStatsEnabled').checked = a.playerStatsEnabled !== false;
     f.namedItem('crashRestartEnabled').checked = a.crashRestartEnabled === true;
+      if (settingExists(a, 'positionSampleMs')) f.namedItem('positionSampleMs').value = String(a.positionSampleMs || 1000);
       if (minimapExists) {
         f.namedItem('minimapEnabled').checked = a.minimapEnabled === true;
         f.namedItem('minimapIntervalMinutes').value = String(a.minimapIntervalMinutes || 15);
@@ -3322,6 +3449,7 @@
     scheduledStopRow();
     minimapRow();
     autoUpdateRow();
+    sampleRow();
     managementButtons();
     renderAppUpdate();
     renderAppUpdateResult();
@@ -3440,6 +3568,15 @@
   function minimapRow() {
     const f = $('formManagement').elements;
     f.namedItem('minimapIntervalMinutes').disabled = !f.namedItem('minimapEnabled').checked;
+  }
+
+  // Position sampling interval: the load warning below SAMPLE_WARN_MS. Measured with a Bedrock server copy and 3 players on a
+  // 4-core laptop CPU, the server manager used about 2 % of one core idle, 7 % at 2 s, 13 % at 1 s, 16 % at 0.5 s, 31 % at
+  // 0.25 s and 35-49 % at 0.1 s (the server itself 3-5 % throughout), so the two shortest intervals get the warning.
+  const SAMPLE_WARN_MS = 500;
+  function sampleRow() {
+    const v = Number(formManagement.elements.namedItem('positionSampleMs').value);
+    notePositionSampleLoad.classList.toggle('hidden', !(v > 0 && v < SAMPLE_WARN_MS));
   }
 
   // The idle restart needs automatic updates; its wait time needs the idle restart.
@@ -5647,6 +5784,7 @@
     scheduledStopRow();
     minimapRow();
     autoUpdateRow();
+    sampleRow();
     managementButtons();
   };
   managementForm.addEventListener('input', managementChanged);
@@ -5708,6 +5846,7 @@
     if (state.local && settingExists(old, 'playerStatsEnabled')) newValue.playerStatsEnabled = f.namedItem('playerStatsEnabled').checked;
     // Crash auto-restart (server computer only: it makes the server start again by itself).
     if (state.local && settingExists(old, 'crashRestartEnabled')) newValue.crashRestartEnabled = f.namedItem('crashRestartEnabled').checked;
+    if (state.local && settingExists(old, 'positionSampleMs')) newValue.positionSampleMs = Number(f.namedItem('positionSampleMs').value);
     // The world map settings too (server computer only).
     if (state.local && settingExists(old, 'minimapEnabled')) {
       newValue.minimapEnabled = f.namedItem('minimapEnabled').checked;
@@ -6080,6 +6219,8 @@
     $('mapEmpty').textContent = empty || '';
     if (!map.placed && st && st.bounds) mapFit(st.bounds);
     if (map.gl) map.gl.snapshot(String(r.world || '') + ' ' + String(st && st.time || '') + ' ' + String(st && st.generation || ''));
+    if (map.heat.on && map.heat.data && map.heat.data.world !== r.world) heatTask.now();
+    renderMapHeat();
     mapPlayers();
     mapDraw();
   }
@@ -6099,11 +6240,101 @@
 
   const mapClamp = (s) => Math.min(map.gl ? map.gl.limits.maxScale : MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, s));
 
-  // Online players with a position in the Overworld (positions older than 30 s are not sent by the panel).
+  // Online players with a position in the Overworld (positions older than 30 s are not sent by the panel). A live position
+  // (below) replaces the one in the status while the card is on screen.
   function mapPlayerList() {
     const d = connected() ? state.status : null;
-    return (d ? array(d.players) : []).filter((o) => o && o.name && o.position && Number(o.position.dimension) === 0
+    const now = performance.now();
+    return (d ? array(d.players) : []).map((o) => {
+      const e = o && o.name ? map.live.get(o.name) : null;
+      return e ? Object.assign({}, o, { position: mapLiveAt(e, now) }) : o;
+    }).filter((o) => o && o.name && o.position && Number(o.position.dimension) === 0
       && Number.isFinite(Number(o.position.x)) && Number.isFinite(Number(o.position.z)));
+  }
+
+  // Live player dots: while the card is on screen, the newest sample (GET /api/positions) is read as often as the server
+  // manager samples (PositionSampleMs), and each dot glides from where it is drawn to the new place over one interval (a jump
+  // of more than 64 blocks or to another dimension is not animated).
+  const liveTask = task(async () => {
+    if (document.hidden || !map.visible || !mapOn() || !serverReady() || !array(state.status.players).length) {
+      map.live.clear();
+      return;
+    }
+    const r = await apiGet('/api/positions');
+    map.liveMs = Math.max(100, Number(r.sampleMs) || 1000);
+    mapLive(array(r.players));
+  }, () => (map.visible && mapOn() ? Math.max(200, map.liveMs) : 5000));
+
+  function mapLive(list) {
+    const now = performance.now();
+    const seen = new Set();
+    for (const o of list) {
+      if (!o || !o.name) continue;
+      const to = { x: Number(o.x), y: Number(o.y), z: Number(o.z), yaw: Number(o.yaw), dimension: Number(o.dimension) };
+      if (!Number.isFinite(to.x) || !Number.isFinite(to.z)) continue;
+      seen.add(o.name);
+      const e = map.live.get(o.name);
+      const from = e ? mapLiveAt(e, now) : null;
+      const same = from && from.x === to.x && from.z === to.z && from.y === to.y && from.yaw === to.yaw;
+      const jump = !from || from.dimension !== to.dimension || Math.hypot(to.x - from.x, to.z - from.z) > 64;
+      map.live.set(o.name, { from: jump ? to : from, to, t0: now, dur: jump || same ? 0 : Math.min(Math.max(map.liveMs, 200), 2000) });
+    }
+    for (const k of [...map.live.keys()]) if (!seen.has(k)) map.live.delete(k);
+    mapDraw();
+  }
+
+  function mapLiveAt(e, now) {
+    const k = e.dur > 0 ? Math.min(1, (now - e.t0) / e.dur) : 1;
+    const lerp = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? a + (b - a) * k : b);
+    const turn = ((e.to.yaw - e.from.yaw) % 360 + 540) % 360 - 180;   // the shorter way round
+    return { x: lerp(e.from.x, e.to.x), y: lerp(e.from.y, e.to.y), z: lerp(e.from.z, e.to.z),
+      yaw: Number.isFinite(turn) ? e.from.yaw + turn * k : e.to.yaw, dimension: e.to.dimension };
+  }
+
+  const mapGliding = () => [...map.live.values()].some((e) => e.dur > 0 && performance.now() - e.t0 < e.dur);
+
+  // Heatmap overlay: time per 16 x 16 block cell in the Overworld for everyone or one player, in five orange steps (square
+  // root scale, so a few very busy places do not hide the rest).
+  const heatTask = task(async () => {
+    if (document.hidden || !map.heat.on || !mapOn() || !map.info.world) return;
+    map.heat.data = await apiGet('/api/stats/heat?dim=0&world=' + encodeURIComponent(map.info.world) + '&player=' + encodeURIComponent(map.heat.player));
+    renderMapHeat();
+    mapDraw();
+  }, () => 60000);
+
+  const spotLevel = (v, max) => Math.max(1, Math.min(5, Math.ceil(5 * Math.sqrt(Math.max(0, v) / (max || 1)))));
+  const spotColours = () => {
+    const css = getComputedStyle(document.documentElement);
+    return [1, 2, 3, 4, 5].map((i) => css.getPropertyValue('--spot-' + i).trim() || '#d9661f');
+  };
+
+  function renderMapHeat() {
+    const h = map.heat.data;
+    const select = $('mapHeatPlayer');
+    select.disabled = !map.heat.on;
+    const players = array(h && h.players);
+    const signature = players.map((p) => p.key + ' ' + p.name).join('\n');
+    if (select.dataset.signature !== signature) {
+      select.dataset.signature = signature;
+      while (select.options.length > 1) select.remove(1);
+      for (const p of players) select.append(el('option', { value: p.key }, p.name));
+    }
+    select.value = players.some((p) => p.key === map.heat.player) ? map.heat.player : '';
+    let note = null;
+    if (map.heat.on && h) {
+      if (h.enabled === false && !array(h.cells).length) note = t('map.heatOff');
+      else if (!array(h.cells).length) note = t('map.heatEmpty');
+      else note = t('map.heatNote', { cell: h.cell, interval: sampleText(map.liveMs) });
+    }
+    $('mapHeatNote').classList.toggle('hidden', !note);
+    $('mapHeatNote').textContent = note || '';
+  }
+
+  // The heat cells for drawing (null while the overlay is off or empty).
+  function mapHeatCells() {
+    const h = map.heat.on && map.heat.data;
+    if (!h || !array(h.cells).length) return null;
+    return { cell: Number(h.cell) || 16, max: Number(h.maxSeconds) || 1, cells: h.cells, colours: spotColours(), level: spotLevel };
   }
 
   // Player choice list and dots (called on every status update).
@@ -6182,7 +6413,9 @@
     if (!w || !h || !mapOn()) return;
     if (!map.placed && map.info.state && map.info.state.bounds) mapFit(map.info.state.bounds);
     if (map.gl) {
+      mapFollow();
       map.gl.render();
+      if (mapGliding()) mapDraw();
       return;
     }
     const dpr = window.devicePixelRatio || 1;
@@ -6196,6 +6429,7 @@
     g.fillStyle = mapPattern(g, css.getPropertyValue('--input-bg').trim() || '#f7f9f7', css.getPropertyValue('--line').trim() || '#e1e6e2');
     g.fillRect(0, 0, w, h);
     const s = map.scale;
+    mapFollow();
     const level = Math.max(0, Math.min(MAP_LEVELS, Math.floor(Math.log2(1 / s))));
     const span = MAP_TILE * 2 ** level;   // blocks per tile side
     const left = map.cx - w / 2 / s, top = map.cz - h / 2 / s;
@@ -6221,6 +6455,18 @@
           break;
         }
       }
+    }
+    const heat = mapHeatCells();
+    if (heat) {
+      g.globalAlpha = 0.65;
+      const size = Math.max(1, heat.cell * s);
+      for (const [cx, cz, v] of heat.cells) {
+        const x0 = (cx * heat.cell - left) * s, z0 = (cz * heat.cell - top) * s;
+        if (x0 > w || z0 > h || x0 + size < 0 || z0 + size < 0) continue;
+        g.fillStyle = heat.colours[heat.level(v, heat.max) - 1];
+        g.fillRect(x0, z0, size, size);
+      }
+      g.globalAlpha = 1;
     }
     // Players: dot, a tick for the direction they face (Bedrock yaw: 0 = south (+Z), 90 = west (-X)) and the name.
     g.font = '600 12px system-ui, sans-serif';
@@ -6251,6 +6497,17 @@
       g.strokeText(o.name, px + 10, pz + 4);
       g.fillStyle = '#ffffff';
       g.fillText(o.name, px + 10, pz + 4);
+    }
+    if (mapGliding()) mapDraw();
+  }
+
+  // A chosen player is followed while the choice stays (also between two samples, as the dot glides).
+  function mapFollow() {
+    const name = $('mapPlayer').value;
+    const p = name ? mapPlayerList().find((o) => o.name === name) : null;
+    if (p) {
+      map.cx = Number(p.position.x);
+      map.cz = Number(p.position.z);
     }
   }
 
@@ -6294,6 +6551,7 @@
           return v == null ? null : '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v;
         },
         players: mapPlayerList,
+        heat: mapHeatCells,
         playerColour: (name) => MAP_PLAYER_COLORS[Number(colorClass(name).slice(5)) || 0],
         redraw: mapDraw,
         onStatus: (s) => {
@@ -6395,6 +6653,24 @@
       const p = $('mapPlayer').value ? mapPlayerList().find((o) => o.name === $('mapPlayer').value) : null;
       open3d(p);
     });
+    $('mapHeat').addEventListener('change', (e) => {
+      map.heat.on = e.currentTarget.checked;
+      renderMapHeat();
+      mapDraw();
+      if (map.heat.on) heatTask.now();
+    });
+    $('mapHeatPlayer').addEventListener('change', (e) => {
+      map.heat.player = e.currentTarget.value;
+      heatTask.now();
+    });
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((entries) => {
+        const visible = entries.some((x) => x.isIntersecting);
+        const appeared = visible && !map.visible;
+        map.visible = visible;
+        if (appeared) liveTask.now();
+      }).observe($('cardMap'));
+    } else map.visible = true;
     $('mapPlayer').addEventListener('change', () => {
       if ($('mapPlayer').value && map.scale < 1) map.scale = 1;
       mapPlayers();
@@ -6416,7 +6692,13 @@
   // the rank). Drawn as SVG sized to the card (1 unit = 1 pixel) with CSS classes for the colours (strict CSP: no inline styles).
   // Refreshed every minute, only while the card is on screen and the page is visible.
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const stats = { data: null, days: 7, world: '', player: '', visible: false };
+  const stats = { data: null, days: 7, world: '', player: '', visible: false, heat: null, heatDim: 0, heatView: null };
+
+  // The sampling interval as text ("every second"), from the management choice texts.
+  const SAMPLE_TEXT = { 100: 'management.sample100', 250: 'management.sample250', 500: 'management.sample500', 1000: 'management.sample1000',
+    2000: 'management.sample2000', 5000: 'management.sample5000', 10000: 'management.sample10000', 20000: 'management.sample20000',
+    30000: 'management.sample30000', 60000: 'management.sample60000' };
+  const sampleText = (ms) => t(SAMPLE_TEXT[ms] || SAMPLE_TEXT[1000]).toLocaleLowerCase(language === 'en' ? 'en' : 'tr');
 
   function svgEl(name, attrs, text) {
     const e = document.createElementNS(SVG_NS, name);
@@ -6602,6 +6884,165 @@
     }
   }
 
+  // How far they got: one row per player (the chosen one only, if any). Position-based values are approximate.
+  function renderStatsProgress(d, shown) {
+    const table = $('statsProgress');
+    table.textContent = '';
+    const java = d.edition === 'java';
+    const heads = ['stats.progressPlayer', 'stats.progressDims', 'stats.progressFar', 'stats.progressDeep', 'stats.progressHigh'];
+    if (java) heads.push('stats.progressLevel');
+    table.append(el('thead', null, el('tr', null, ...heads.map((k) => el('th', { scope: 'col' }, t(k))))));
+    const body = el('tbody');
+    const yText = (y) => (y == null ? '—' : t('stats.yValue', { y: count(y) }));
+    for (const p of shown) {
+      const g = p.progress;
+      const dims = array(g && g.dims);
+      if (!dims.length) {
+        body.append(el('tr', null, el('td', null, p.name), el('td', { colspan: String(heads.length - 1), class: 'alt' }, t('stats.noProgress'))));
+        continue;
+      }
+      const chips = dims.map((x) => el('span', { class: 'stats-dim', title: x.first ? t('stats.dimFirst', { dim: t('dimension.' + x.dim), date: yearFormat.format(date(x.first)) }) : null }, t('dimension.' + x.dim)));
+      const over = dims.find((x) => x.dim === 0) || dims[0];
+      const far = el('td', { title: dims.filter((x) => x.far != null).map((x) => t('stats.dimFar', { dim: t('dimension.' + x.dim), n: count(x.far) })).join('\n') },
+        over.far == null ? '—' : t('stats.blocks', { n: count(over.far) }));
+      const ys = dims.filter((x) => x.minY != null);
+      const cells = [el('td', null, p.name), el('td', null, ...chips), far,
+        el('td', null, yText(ys.length ? Math.min(...ys.map((x) => x.minY)) : null)),
+        el('td', null, yText(ys.length ? Math.max(...ys.map((x) => x.maxY)) : null))];
+      if (java) cells.push(el('td', null, g.xpLevel == null ? '—' : count(g.xpLevel)));
+      body.append(el('tr', null, ...cells));
+    }
+    table.append(body);
+  }
+
+  // Where they spent time: the heat cells of one dimension for everyone or the chosen player, fitted to the canvas.
+  function renderStatsHeat() {
+    const c = $('statsHeatCanvas');
+    const h = stats.heat;
+    const dimSelect = $('statsHeatDim');
+    if (!dimSelect.options.length) for (const x of [0, 1, 2]) dimSelect.append(el('option', { value: String(x) }, t('dimension.' + x)));
+    for (const o of dimSelect.options) o.textContent = t('dimension.' + o.value);
+    dimSelect.value = String(stats.heatDim);
+    const w = c.clientWidth, hh = c.clientHeight;
+    if (!w || !hh) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(hh * dpr);
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, hh);
+    const cells = array(h && h.cells);
+    stats.heatView = null;
+    if (!cells.length) {
+      $('statsHeatNote').textContent = t('stats.heatEmpty');
+      c.setAttribute('aria-label', t('stats.heatEmpty'));
+      return;
+    }
+    const n = Number(h.cell) || 16, max = Number(h.maxSeconds) || 1;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [cx, cz] of cells) { x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); z0 = Math.min(z0, cz); z1 = Math.max(z1, cz); }
+    x0 -= 1; z0 -= 1; x1 += 2; z1 += 2;   // a cell of margin around
+    const scale = Math.min(w / ((x1 - x0) * n), hh / ((z1 - z0) * n));
+    const ox = (w - (x1 - x0) * n * scale) / 2, oz = (hh - (z1 - z0) * n * scale) / 2;
+    const size = n * scale;
+    const css = getComputedStyle(document.documentElement);
+    // 0, 0 (the world centre) as thin lines when it is in view
+    g.strokeStyle = css.getPropertyValue('--line-strong').trim() || '#999999';
+    g.lineWidth = 1;
+    const at0x = ox + (0 - x0 * n) * scale, at0z = oz + (0 - z0 * n) * scale;
+    g.beginPath();
+    if (at0x > 0 && at0x < w) { g.moveTo(at0x, 0); g.lineTo(at0x, hh); }
+    if (at0z > 0 && at0z < hh) { g.moveTo(0, at0z); g.lineTo(w, at0z); }
+    g.stroke();
+    const colours = spotColours();
+    const byCell = new Map();
+    for (const [cx, cz, v] of cells) {
+      byCell.set(cx + ',' + cz, v);
+      g.fillStyle = colours[spotLevel(v, max) - 1];
+      const gap = size >= 6 ? 1 : 0;
+      g.fillRect(ox + (cx - x0) * size + gap / 2, oz + (cz - z0) * size + gap / 2, Math.max(1, size - gap), Math.max(1, size - gap));
+    }
+    stats.heatView = { x0, z0, ox, oz, size, n, byCell };
+    const note = t('stats.heatNote', { cell: n, time: duration(Number(h.totalSeconds) / 60), x1: count((x0 + 1) * n), x2: count((x1 - 1) * n - 1), z1: count((z0 + 1) * n), z2: count((z1 - 1) * n - 1) });
+    $('statsHeatNote').textContent = Number(h.cellCount) > cells.length ? note + ' ' + t('stats.heatCut', { n: count(cells.length) }) : note;
+    c.setAttribute('aria-label', t('stats.heatLabel') + '. ' + note);
+  }
+
+  const statsHeatTask = task(async () => {
+    if (document.hidden || !stats.visible || !stats.data) return;
+    stats.heat = await apiGet('/api/stats/heat?world=' + encodeURIComponent(stats.data.world || '') + '&player=' + encodeURIComponent(stats.player) + '&dim=' + stats.heatDim);
+    renderStatsHeat();
+  }, () => 60000);
+
+  // Java: advancements done / total (per category for one player) and a few vanilla statistics from the world's player files.
+  // Advancements appear by their id made readable ("story/mine_stone" -> "Mine stone"), never by the game's own titles.
+  const ADV_CATEGORIES = ['story', 'nether', 'end', 'adventure', 'husbandry'];
+
+  function statsBar(done, total, label) {
+    const share = total > 0 ? Math.max(0, Math.min(1, done / total)) : 0;
+    const s = svgEl('svg', { class: 'stats-bar', viewBox: '0 0 100 8', preserveAspectRatio: 'none', role: 'img', 'aria-label': label });
+    s.append(svgEl('rect', { class: 'stats-bar-track', x: 0, y: 0, width: 100, height: 8, rx: 4 }));
+    if (share > 0) s.append(svgEl('rect', { class: 'stats-bar-fill', x: 0, y: 0, width: Math.max(2, share * 100), height: 8, rx: 4 }));
+    s.append(svgTitle(label));
+    return s;
+  }
+
+  function advText(a) {
+    if (!a) return '—';
+    return a.total ? t('stats.advOf', { done: count(a.done), total: count(a.total) }) : count(a.done);
+  }
+
+  function renderStatsJava(d, shown, selected) {
+    const java = d.edition === 'java';
+    $('statsJavaSection').classList.toggle('hidden', !java);
+    $('statsBedrockNote').classList.toggle('hidden', java);
+    if (!java) return;
+    const table = $('statsJava');
+    table.textContent = '';
+    const heads = ['stats.progressPlayer', 'stats.advancements', 'stats.playTime', 'stats.distance', 'stats.deaths', 'stats.mobKills', 'stats.mined'];
+    table.append(el('thead', null, el('tr', null, ...heads.map((k) => el('th', { scope: 'col' }, t(k))))));
+    const body = el('tbody');
+    let any = false;
+    for (const p of shown) {
+      const j = p.java;
+      if (!j) {
+        body.append(el('tr', null, el('td', null, p.name), el('td', { colspan: String(heads.length - 1), class: 'alt' }, t('stats.noJavaFiles'))));
+        continue;
+      }
+      any = true;
+      const a = j.advancements, s = j.stats;
+      const advCell = el('td', null, advText(a));
+      if (a && a.total) advCell.append(statsBar(a.done, a.total, t('stats.advOf', { done: count(a.done), total: count(a.total) })));
+      body.append(el('tr', null, el('td', null, p.name), advCell,
+        el('td', null, s ? duration(s.playMinutes) : '—'),
+        el('td', null, s ? t('stats.km', { n: Number(s.distanceKm).toLocaleString(language === 'en' ? 'en' : 'tr', { maximumFractionDigits: 1 }) }) : '—'),
+        el('td', null, s ? count(s.deaths) : '—'),
+        el('td', null, s ? count(s.mobKills) : '—'),
+        el('td', { title: s && s.topMined ? t('stats.topMined', { name: s.topMined, n: count(s.topMinedCount) }) : null }, s ? count(s.mined) : '—')));
+    }
+    table.append(body);
+    // One player: advancements per category and the latest ones.
+    const detail = $('statsJavaDetail');
+    detail.textContent = '';
+    const a = selected && selected.java && selected.java.advancements;
+    if (a) {
+      const list = el('ul', { class: 'stats-adv-cats' });
+      for (const c of array(a.categories)) {
+        const label = t('stats.cat.' + c.id) + ': ' + (c.total != null ? t('stats.advOf', { done: count(c.done), total: count(c.total) }) : count(c.done));
+        list.append(el('li', null, el('span', { class: 'stats-adv-name' }, t('stats.cat.' + c.id)),
+          c.total ? statsBar(c.done, c.total, label) : el('span'),
+          el('span', { class: 'stats-adv-count' }, c.total != null ? count(c.done) + ' / ' + count(c.total) : count(c.done))));
+      }
+      detail.append(el('h4', null, t('stats.advByCategory')), list);
+      const recent = array(a.recent);
+      if (recent.length) {
+        detail.append(el('h4', null, t('stats.advRecent')),
+          el('ul', { class: 'stats-adv-recent' }, ...recent.map((r) => el('li', null, el('span', null, r.name), ' ', el('span', { class: 'alt' }, relative(r.at))))));
+      }
+    }
+    $('statsJavaNote').textContent = any ? (d.advancementTotal ? t('stats.javaNote') : t('stats.javaNoTotal')) : '';
+  }
+
   function renderStats() {
     const d = stats.data;
     const players = array(d && d.players);
@@ -6632,12 +7073,17 @@
     renderStatsHours(array(selected ? selected.hours : d.hours).map(Number));
     renderStatsPlayers(players);
     $('statsSince').textContent = d.since ? t('stats.since', { date: yearFormat.format(statsDay(d.since)) }) : '';
+    renderStatsProgress(d, shown);
+    renderStatsHeat();
+    $('statsApprox').textContent = t('stats.approx', { interval: sampleText(Number(d.sampleMs) || 1000) });
+    renderStatsJava(d, shown, selected);
   }
 
   const statsTask = task(async () => {
     if (document.hidden || !stats.visible) return;
     stats.data = await apiGet('/api/stats?days=' + stats.days + (stats.world ? '&world=' + encodeURIComponent(stats.world) : ''));
     renderStats();
+    statsHeatTask.now();
   }, () => 60000);
 
   (function () {
@@ -6666,6 +7112,23 @@
     $('statsPlayer').addEventListener('change', (e) => {
       stats.player = e.target.value;
       renderStats();
+      statsHeatTask.now();
+    });
+    // The heat colours come from CSS (--spot-1..5, light and dark sets): redrawn when the colour scheme changes.
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderStatsHeat(); mapDraw(); });
+    $('statsHeatDim').addEventListener('change', (e) => {
+      stats.heatDim = Number(e.target.value) || 0;
+      statsHeatTask.now();
+    });
+    $('statsHeatCanvas').addEventListener('mousemove', (e) => {
+      const v = stats.heatView;
+      const c = e.currentTarget;
+      if (!v) { c.removeAttribute('title'); return; }
+      const r = c.getBoundingClientRect();
+      const cx = Math.floor((e.clientX - r.left - v.ox) / v.size) + v.x0, cz = Math.floor((e.clientY - r.top - v.oz) / v.size) + v.z0;
+      const s = v.byCell.get(cx + ',' + cz);
+      if (s == null) c.removeAttribute('title');
+      else c.setAttribute('title', t('stats.heatCell', { x: count(cx * v.n + v.n / 2), z: count(cz * v.n + v.n / 2), time: duration(s / 60) }));
     });
     $('btnStatsReset').addEventListener('click', async () => {
       if (!await ask(t('stats.resetQuestion'), t('stats.resetText'), t('stats.resetYes'), true)) return;
@@ -6685,6 +7148,8 @@
     logTask.now();
     positionTask.now();
     mapTask.now();
+    liveTask.now();
+    heatTask.now();
     internetTask.now();
     statsTask.now();
     if (state.local) phoneTask.now();
@@ -6713,6 +7178,7 @@
     positionTask.now();
     settingTask.now();
     mapTask.now();
+    liveTask.now();
     if (state.local) phoneTask.now();
   }
 

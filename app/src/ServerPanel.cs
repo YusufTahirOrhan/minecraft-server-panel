@@ -2121,7 +2121,9 @@ namespace ServerPanel
                     // Phones may read the connection check too; only the computer can ask for a fresh run (refresh=1).
                     case "/api/diagnostics": return JsonResponse(GetDiagnostics(i.IsLocal && i.Param("refresh") == "1", i.IsLocal));
                     case "/api/players": return JsonResponse(GetPlayerHistory());
-                case "/api/stats": return JsonResponse(GetStats(i.Param("world"), i.Param("days")));
+                    case "/api/positions": return JsonResponse(GetLivePositions());
+                    case "/api/stats": return JsonResponse(GetStats(i.Param("world"), i.Param("days")));
+                    case "/api/stats/heat": return JsonResponse(GetStatsHeat(i.Param("world"), i.Param("player"), i.Param("dim")));
                     case "/api/log": return JsonResponse(ReadLogChunk(i.Param("file"), i.Param("position")));
                     case "/api/worlds": return JsonResponse(GetWorlds());
                     case "/api/version": return JsonResponse(GetVersionStatus(i.Param("refresh") == "1"));
@@ -2177,7 +2179,7 @@ namespace ServerPanel
                     case "/api/allowlist/remove": return JsonResponse(RemoveFromAllowlist(Str(g, "name")));
                     case "/api/allowlist/enable": return JsonResponse(EnableAllowlist(g));
                     case "/api/operator": return JsonResponse(SetOperator(g));
-                case "/api/stats/reset": return JsonResponse(ResetStats());
+                    case "/api/stats/reset": return JsonResponse(ResetStats());
                     case "/api/backup/restore": return JsonResponse(Restore(Str(g, "name"), Str(g, "world")));
                     case "/api/backup/import": return JsonResponse(ImportBackup(i));
                     case "/api/login": return Login(i, g);
@@ -2866,7 +2868,13 @@ namespace ServerPanel
         static Dictionary<string, Dictionary<string, object>> ReadPositions()
         {
             var result = new Dictionary<string, Dictionary<string, object>>();
+            // The server manager rewrites the file in place (up to ten times a second): a half-written one is read again.
             var k = ReadJson(PositionsFile) as Dictionary<string, object>;
+            for (int i = 0; i < 3 && k == null && File.Exists(PositionsFile); i++)
+            {
+                Thread.Sleep(15);
+                k = ReadJson(PositionsFile) as Dictionary<string, object>;
+            }
             DateTime time;
             if (k == null || !TryReadDate(Str(k, "Time"), out time) || (DateTime.Now - time).TotalSeconds > 30) return result;
             var list = ArrayOf(k, "Players");
@@ -2962,7 +2970,88 @@ namespace ServerPanel
                     });
                 }
             var r = MinecraftServerPanel.Stats.PlayerStats.Build(sessions, known, world, ReadProperty("level-name"), days, now);
+            // How far they got: the sampled aggregates of the selected world (progress-<world key>.json).
+            MinecraftServerPanel.Stats.PlayerStats.AttachProgress(r, MinecraftServerPanel.Stats.PlayerStats.ReadShared(
+                Path.Combine(StatsDir, MinecraftServerPanel.Stats.PlayerStats.ProgressFileName((string)r["world"]))));
+            if (IsJava) AttachJavaPlayerFiles(r);
+            var settings = ReadManagementSettings();
             r["edition"] = IsJava ? "java" : "bedrock";
+            r["enabled"] = (bool)settings["PlayerStatsEnabled"];
+            r["sampleMs"] = settings["PositionSampleMs"];
+            return r;
+        }
+
+        // Java: advancements and vanilla statistics of each player from the world's own files (java\worlds\<world>\players\...).
+        static void AttachJavaPlayerFiles(Dictionary<string, object> r)
+        {
+            var world = r["world"] as string;
+            string dir = !string.IsNullOrEmpty(world) && IsValidFolderName(world) ? Path.Combine(WorldsDir, world) : null;
+            try { MinecraftServerPanel.Stats.JavaPlayerFiles.Attach(r, MinecraftServerPanel.Stats.JavaPlayerFiles.ReadWorld(dir), JavaAdvancementTotals()); }
+            catch (Exception e) { LogError("Java player files: " + e.Message); }
+        }
+
+        // Advancements per category in the installed server jar (java\versions\<version>\paper-<version>.jar, which Paper unpacks
+        // at its first start), counted once and kept in stats\advancement-total.json by jar path, size and time; null if none.
+        static Dictionary<string, int> JavaAdvancementTotals()
+        {
+            var jar = FindJavaServerJar();
+            if (jar == null) return null;
+            var fi = new FileInfo(jar);
+            var stamp = fi.FullName + "|" + fi.Length.ToString(CultureInfo.InvariantCulture) + "|" + fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            var cacheFile = Path.Combine(StatsDir, "advancement-total.json");
+            var c = ReadJson(cacheFile) as Dictionary<string, object>;
+            var counts = c != null && Str(c, "Jar") == stamp ? c["Counts"] as Dictionary<string, object> : null;
+            if (counts != null)
+            {
+                var cached = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var kv in counts)
+                {
+                    int n;
+                    if (kv.Value is int && (n = (int)kv.Value) >= 0) cached[kv.Key] = n;
+                }
+                return cached;
+            }
+            Dictionary<string, int> fresh;
+            try { fresh = MinecraftServerPanel.Stats.JavaPlayerFiles.CountAdvancements(jar); }
+            catch (Exception e) { LogError("advancement totals: " + e.Message); return null; }   // an unreadable jar: done counts only
+            try
+            {
+                Directory.CreateDirectory(StatsDir);
+                var o = new Dictionary<string, object>();
+                o["Jar"] = stamp;
+                o["Counts"] = fresh.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
+                WriteJson(cacheFile, o);
+            }
+            catch (Exception e) { LogError("advancement totals: " + e.Message); }
+            return fresh;
+        }
+
+        static string FindJavaServerJar()
+        {
+            var versions = Path.Combine(JavaRoot, "versions");
+            var info = ReadPaperInfo();
+            var mc = info != null ? Str(info, "MinecraftVersion") : null;
+            if (mc != null)
+            {
+                var p = Path.Combine(versions, mc, "paper-" + mc + ".jar");
+                if (File.Exists(p)) return p;
+            }
+            try
+            {
+                if (!Directory.Exists(versions)) return null;
+                return Directory.GetFiles(versions, "*.jar", SearchOption.AllDirectories).OrderByDescending(x => File.GetLastWriteTimeUtc(x)).FirstOrDefault();
+            }
+            catch { return null; }
+        }
+
+        // GET /api/stats/heat?world=&player=<key>&dim=0|1|2 (phones too): time per 16 x 16 block cell, never positions.
+        static Dictionary<string, object> GetStatsHeat(string world, string player, string dimText)
+        {
+            int dim;
+            if (!int.TryParse(dimText ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out dim) || dim > 2) dim = 0;
+            if (string.IsNullOrEmpty(world)) world = ReadProperty("level-name") ?? "";
+            var text = MinecraftServerPanel.Stats.PlayerStats.ReadShared(Path.Combine(StatsDir, MinecraftServerPanel.Stats.PlayerStats.ProgressFileName(world)));
+            var r = MinecraftServerPanel.Stats.PlayerStats.Heat(text, world, player ?? "", dim);
             r["enabled"] = (bool)ReadManagementSettings()["PlayerStatsEnabled"];
             return r;
         }
@@ -3878,6 +3967,30 @@ namespace ServerPanel
             if (!IsServerReady()) return Result(false, ServerNotRunning);
             WriteCommandFile("__POSITION__");
             return Result(true, "");
+        }
+
+        // GET /api/positions (phones too; /api/status carries the same positions): the newest sample for the live player dots on
+        // the map, which the panel reads as often as the host samples (PositionSampleMs). POST /api/positions keeps the sampling
+        // going while the player statistics are off.
+        static Dictionary<string, object> GetLivePositions()
+        {
+            var r = new Dictionary<string, object>();
+            var a = ReadManagementSettings();
+            r["sampleMs"] = a["PositionSampleMs"];
+            var list = new List<object>();
+            string time = null;
+            if (IsHostRunning())
+                foreach (var kv in ReadPositions())
+                {
+                    var p = new Dictionary<string, object>(kv.Value);
+                    time = Str(p, "time");
+                    p.Remove("time");
+                    p["name"] = kv.Key;
+                    list.Add(p);
+                }
+            r["time"] = time;
+            r["players"] = list;
+            return r;
         }
 
         // ---------------------------------------------------------------- Worlds
@@ -5417,8 +5530,12 @@ namespace ServerPanel
             "AutoShutdownMinutes", "WelcomeEnabled", "WelcomeText", "InternetEnabled", "PhoneAccess", "PinHash", "Language", "ChangePowerPlan",
             "ScheduledStopEnabled", "ScheduledStopTime", "SecondBackupFolder", "BackupFolders", "UpdateCheckEnabled", "MinimapEnabled", "MinimapIntervalMinutes",
             "World3DPackPath", "ServerEdition", "JavaMemoryMB", "JavaGeyserEnabled", "CloudGoogleEnabled", "CloudOneDriveEnabled", "AutoUpdateEnabled",
-            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled", "CrashRestartEnabled"
+            "AutoUpdateRestartEnabled", "AutoUpdateRestartMinutes", "PlayerStatsEnabled", "CrashRestartEnabled", "PositionSampleMs"
         };
+        // Milliseconds between position samples (PositionSampleMs; the same list as common.ps1 $PositionSampleOptions): the player
+        // statistics and the live player dots on the map. 1000 if missing or invalid.
+        internal static readonly int[] PositionSampleOptions = { 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 30000, 60000 };
+        internal const int DefaultPositionSample = 1000;
         // Minutes with nobody online before an idle restart to update (AutoUpdateRestartMinutes; the same list as common.ps1
         // $AutoUpdateRestartOptions); 10 if missing or invalid.
         internal static readonly int[] AutoUpdateRestartOptions = { 5, 10, 30 };
@@ -6402,6 +6519,9 @@ namespace ServerPanel
             // Crash auto-restart: off if missing or invalid (a feature never starts the server unless the user turned it on).
             o = ValueOf(raw, "CrashRestartEnabled");
             a["CrashRestartEnabled"] = o is bool && (bool)o;
+            var sampleRaw = ValueOf(raw, "PositionSampleMs");
+            int? sampleMs = sampleRaw is string ? null : ToIntOrNull(sampleRaw);   // a number only, like common.ps1
+            a["PositionSampleMs"] = sampleMs.HasValue && PositionSampleOptions.Contains(sampleMs.Value) ? sampleMs.Value : DefaultPositionSample;
             // Phone access counts as on only while there is a valid PIN hash (the PIN itself is never stored).
             var pinHash = ValueOf(raw, "PinHash") as string;
             a["PinHash"] = pinHash != null && Access.IsValidPinHash(pinHash) ? pinHash : null;
@@ -6451,6 +6571,7 @@ namespace ServerPanel
             d["autoUpdateRestartMinutes"] = a["AutoUpdateRestartMinutes"];
             d["playerStatsEnabled"] = a["PlayerStatsEnabled"];
             d["crashRestartEnabled"] = a["CrashRestartEnabled"];
+            d["positionSampleMs"] = a["PositionSampleMs"];
             var language = LanguageOf(a);
             bool power = ShouldChangePowerPlan(a);
             d["language"] = language;
@@ -6620,6 +6741,15 @@ namespace ServerPanel
                                 bool? on = ToBoolOrNull(kv.Value);
                                 if (!on.HasValue) return Result(false, InvalidValue);
                                 a["CrashRestartEnabled"] = on.Value;
+                                break;
+                            }
+                        case "positionSampleMs":
+                            {
+                                // Only from the server computer: a short interval costs CPU on this computer.
+                                if (!local) return Result(false, StatsLocalOnly);
+                                int? ms = kv.Value is string ? null : ToIntOrNull(kv.Value);
+                                if (!ms.HasValue || !PositionSampleOptions.Contains(ms.Value)) return Result(false, InvalidValue);
+                                a["PositionSampleMs"] = ms.Value;
                                 break;
                             }
                         case "updateCheckEnabled":

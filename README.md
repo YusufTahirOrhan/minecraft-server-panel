@@ -21,7 +21,8 @@ managed from a panel available in English and Turkish (the Turkish interface cal
   - **connection check** ("Can't join?"): a read-only check of what can stop players from joining, and a warning
     when the disk is nearly full
   - connected players and players who joined before, player positions
-  - **player statistics** (on by default): hours played per day or week and by hour of the day, per player and world
+  - **player statistics** (on by default): hours played per day or week and by hour of the day, per player and world;
+    how far each player got and a heatmap of where they spent time
   - **world map** (optional, off by default): a top-down view of the world with the players online that turns
     **3D** when you zoom in (textured only with your own copy of the game's resource pack)
   - quick commands (time, weather, difficulty, heal everyone) and game rules
@@ -470,6 +471,22 @@ player at the top; clicking a player in the list does the same.
 - Daily records start when this version is installed; earlier play time is only in the all-time total. If the computer
   loses power while players are online, their sessions are closed at their last minute the next time the server
   starts.
+- **How far they got:** for each player, the dimensions visited (with the first visit), the farthest distance from
+  0, 0, the deepest and highest Y and, on the Java server, the XP level.
+- **Where they spent time:** a heatmap of the time spent per 16 × 16 block square, for everyone or the chosen player,
+  per dimension. On the Bedrock server the **World map** card can show it over the map too (**Heatmap**, with a player
+  choice).
+- Both are worked out from position samples: while players are online and statistics are on, the server manager takes
+  their positions every second by default (**Management** → *How often player positions are taken*: 0.1 seconds to
+  1 minute, server computer only). The same setting makes the player dots on the map move smoothly. Only aggregates
+  are stored (farthest distance, lowest and highest Y, seconds per square), never a trail of positions, in
+  app\stats\progress-<world>.json. The values are **approximate**: moves between two samples are not seen.
+- **Java server: advancements and game statistics.** For each player, the advancements done out of all of them (per
+  tab when one player is chosen, with the latest ones) and a few of the game's own statistics: play time, distance,
+  deaths, mobs killed and blocks mined. They are read from the world's player files (the game writes them every few
+  minutes and when a player leaves); the total comes from the installed server jar and appears after the server's first
+  start. Advancements are shown by their ids made readable (*Mine stone*), and recipe advancements are not counted.
+  On Bedrock, achievements are kept on the players' Xbox accounts, which the server cannot see.
 - Phones signed in to the panel see the card too. Player IDs never leave the computer.
 
 ## World map (optional)

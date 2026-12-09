@@ -21,7 +21,8 @@ bir panelden yönetilir.
   - **bağlantı kontrolü** ("Bağlanamıyor musun?"): oyuncuların girmesini neyin engelleyebileceğine salt okunur bir
     bakış ve disk dolmak üzereyken bir uyarı
   - bağlı ve daha önce gelmiş oyuncular, oyuncuların konumları
-  - **oyuncu istatistikleri** (varsayılan açık): oyuncu ve dünya başına günlük ya da haftalık oynama süresi, günün saatlerine göre dağılım
+  - **oyuncu istatistikleri** (varsayılan açık): oyuncu ve dünya başına günlük ya da haftalık oynama süresi, günün saatlerine göre dağılım;
+    oyuncuların ne kadar ilerlediği ve nerede vakit geçirdiklerini gösteren ısı haritası
   - **dünya haritası** (isteğe bağlı, varsayılan kapalı): dünyanın üstten görünümü ve bağlı oyuncular;
     yakınlaşınca **3B** olur (dokular yalnızca oyunun kaynak paketinin kendi kopyanızdan)
   - hızlı komutlar (zaman, hava, zorluk, herkesi iyileştir) ve oyun kuralları
@@ -459,6 +460,22 @@ seçin; listede bir oyuncuya tıklamak da onu seçer.
   dünyalar etkilenmez.
 - Günlük kayıtlar bu sürüm kurulduğunda başlar; daha önceki oynama süreleri yalnızca tüm zamanların toplamında görünür.
   Oyuncular bağlıyken elektrik kesilirse oturumları, sunucu bir sonraki açılışta son dakikalarında kapatılır.
+- **Ne kadar ilerlediler:** her oyuncu için gittiği boyutlar (ilk gidiş zamanıyla), merkeze (0, 0) en uzak mesafe, en
+  derin ve en yüksek Y ile Java sunucusunda deneyim seviyesi.
+- **Nerede vakit geçirdiler:** herkes ya da seçili oyuncu için, boyut başına 16 × 16 blokluk karelerde geçirilen süreyi
+  gösteren ısı haritası. Bedrock sunucusunda **Dünya haritası** kartı bunu haritanın üstünde de gösterebilir (**Isı
+  haritası**, oyuncu seçimiyle).
+- İkisi de konum örneklerinden hesaplanır: oyuncular bağlıyken ve istatistikler açıkken yönetim süreci konumlarını
+  varsayılan olarak saniyede bir alır (**Yönetim** → *Oyuncu konumlarını alma sıklığı*: 0,1 saniyeden 1 dakikaya kadar,
+  yalnızca sunucu bilgisayarından). Aynı ayar haritadaki oyuncu noktalarının akıcı hareket etmesini de sağlar. Yalnızca
+  toplu değerler (en uzak mesafe, en düşük ve en yüksek Y, kare başına saniye) saklanır, konumların izi hiçbir zaman
+  tutulmaz; dosya: app\stats\progress-<dünya>.json. Değerler **yaklaşıktır**: iki örnek arasındaki hareketler görülmez.
+- **Java sunucusu: başarımlar ve oyun istatistikleri.** Her oyuncu için tüm başarımlardan kaçının kazanıldığı (tek oyuncu
+  seçiliyken bölümlere göre ve son kazanılanlarla) ve oyunun kendi istatistiklerinden birkaçı: oyun süresi, gidilen yol,
+  ölüm, öldürülen yaratık ve kazılan blok. Bunlar dünyanın oyuncu dosyalarından okunur (oyun bunları birkaç dakikada bir
+  ve oyuncu çıkınca yazar); toplam sayı kurulu sunucu dosyasından alınır ve sunucu ilk kez başlatıldıktan sonra görünür.
+  Başarımlar okunur hâle getirilmiş kimlikleriyle gösterilir (*Mine stone*); tarif başarımları sayılmaz. Bedrock'ta
+  başarımlar oyuncuların Xbox hesabında tutulur, sunucu bunları göremez.
 - Panele giriş yapmış telefonlar da kartı görür. Oyuncu kimlikleri bilgisayardan çıkmaz.
 
 ## Dünya haritası (isteğe bağlı)

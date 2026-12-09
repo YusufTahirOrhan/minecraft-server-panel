@@ -89,7 +89,7 @@ try {
   Check (Wait-Until { $p = $null; try { $p = [IO.File]::ReadAllText($PositionsFile) | ConvertFrom-Json } catch { }; $p -and @($p.Players).Count -eq 2 }) 'positions.json (app\java) written for both players'
   $p = [IO.File]::ReadAllText($PositionsFile) | ConvertFrom-Json
   $pa = @($p.Players | Where-Object { $_.Name -ceq 'Alex' })[0]
-  Check ($pa.Dimension -eq 1 -and $pa.X -eq 1.5 -and $pa.Y -eq 70 -and $pa.Z -le -2.2 -and $pa.Z -ge -2.3 -and $pa.Yaw -eq 45) ('position record: ' + ($pa | ConvertTo-Json -Compress))
+  Check ($pa.Dimension -eq 1 -and $pa.X -eq 1.5 -and $pa.Y -eq 70 -and $pa.Z -le -2.2 -and $pa.Z -ge -2.3 -and $pa.Yaw -eq 45 -and $pa.XpLevel -eq 7) ('position record (with XpLevel): ' + ($pa | ConvertTo-Json -Compress))
   Check (@((Read-StatusNow).Players).Count -eq 2 -and -not (@((Read-StatusNow).Players) -contains 'Carl')) 'chat "Carl joined the game" did not add a player'
   $log = Get-HostLog
   Check (-not $log.Contains('has the following entity data') -and $log.Contains('<Alex> Carl joined the game')) 'position answers kept out of the log; chat logged'
@@ -99,6 +99,11 @@ try {
   Check (@($hist | Where-Object { $_.Name -ceq 'Alex' -and $_.Uuid -and $_.SessionCount -eq 1 }).Count -eq 1) 'history record with Uuid and session count'
   Write-CommandFile "test-leave Alex`ntest-leave Bob"
   Check (Wait-Until { $s = Read-StatusNow; $s -and @($s.Players).Count -eq 0 }) 'leave lines -> nobody online'
+  $pf = Join-Path $JavaStateDir ('stats\progress-' + (Get-MinimapWorldKey 'world') + '.json')
+  Check (Wait-Until { [IO.File]::Exists($pf) }) 'how-far-they-got progress written to app\java\stats when the players left'
+  $pr = $null; try { $pr = [IO.File]::ReadAllText($pf) | ConvertFrom-Json } catch { }
+  $pp = $null; if ($pr) { $pp = @($pr.Players.PSObject.Properties | ForEach-Object { $_.Value } | Where-Object { $_.N -ceq 'Alex' })[0] }
+  Check ($pp -and $pp.Xp -eq 7 -and $pp.Dim.'1'.MaxY -eq 70 -and $null -ne $pp.Heat.'1'.'0,-1') ('progress record: level 7, Nether, heat cell 0,-1: ' + ($pp | ConvertTo-Json -Compress -Depth 5))
   Write-CommandFile '__MINIMAP_SNAPSHOT__:abc123'
   Write-CommandFile '__STOP__'
   Check ($h.WaitForExit(60000)) 'host exits after __STOP__'
