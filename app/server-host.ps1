@@ -1462,7 +1462,7 @@ function Invoke-CrashRestart {
           Write-Log (Get-LocalizedText 'Kapatma istendi; sunucu yeniden başlatılmadı.' 'A stop was requested; the server was not restarted.')
           return
         }
-        Write-Log ((Get-LocalizedText 'Sunucu yeniden başlatıldıekliyor; komut gönderilmedi: ' 'The server is waiting to restart; command not sent: ') + $line)
+        Write-Log ((Get-LocalizedText 'Sunucu yeniden başlatılmayı bekliyor; komut gönderilmedi: ' 'The server is waiting to restart; command not sent: ') + $line)
       }
     }
     Start-Sleep -Milliseconds 200
