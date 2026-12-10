@@ -142,7 +142,7 @@ Modem yeniden başlayınca IP adresi değişebilir; panelde her zaman güncel ad
 kamerasıyla taranacak bir QR kodu, paneli açan telefonda ise **Minecraft'a ekle (bu telefonda)** düğmesi gösterir.
 İkisi de Bedrock Edition'ın `minecraft://?addExternalServer=<ad>|<adres>:<bağlantı noktası>` bağlantısını kullanır:
 Minecraft açılır ve sunucu, girilmeden Sunucular listesine eklenir. Bu bağlantı Mojang'ın değil topluluğun
-belgelediği bir yoldur; bazı cihazlarda yalnızca oyunu açar, konsollarda çalışmaz. Adres her zaman yanında yazı
+belgelediği bir yoldur; bazı cihazlarda (iPhone'da görüldü) yalnızca oyunu açar, konsollarda çalışmaz. Adres her zaman yanında yazı
 olarak da görünür, elle de girilebilir.
 
 Bir telefon giremiyorsa paneldeki Durum kartında **Bağlanamıyor musun? Kontrol et** düğmesine basın. Kontrol

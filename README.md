@@ -148,7 +148,7 @@ The IP address can change when the router restarts; the panel always shows the c
 shows a QR code to scan with the phone's camera, and on a phone that opened the panel it shows **Add to Minecraft
 (on this phone)**. Both use the `minecraft://?addExternalServer=<name>|<address>:<port>` link of Bedrock Edition:
 Minecraft opens and the server is added to the Servers list without joining. The link is documented by the
-community, not by Mojang; on some devices it only opens the game, and it does not work on consoles. The address
+community, not by Mojang; on some devices (seen on iPhone) it only opens the game, and it does not work on consoles. The address
 is always shown as text next to it, so it can also be entered by hand.
 
 If a phone cannot join, press **Can't join? Run a check** in the panel's Status card. The check only reads and
