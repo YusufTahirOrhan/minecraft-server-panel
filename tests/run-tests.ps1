@@ -134,9 +134,13 @@ foreach (`$lang in 'tr', 'en') {
         $q = Invoke-Child 'ui-qr' $node.Source @((Join-Path $TestsDir 'ui\test-qr.js'), (Join-Path $RepoRoot 'app\panel'))
         $qok = $q.Code -eq 0 -and @($q.Lines | Where-Object { $_ -eq 'ALL QR TESTS PASSED' }).Count -eq 1
         $qline = [string](@($q.Lines | Where-Object { $_ -like 'QR RESULT *' }) | Select-Object -Last 1)
-        $r.Lines = @($r.Lines) + @($m.Lines) + @($v.Lines) + @($q.Lines)
-        $all = $ok -and $mok -and $vok -and $qok
-        Add-Result 'ui' $all $(if ($all) { 'all checks passed; ' + $mline + '; ' + $vline + '; ' + $qline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } elseif (-not $mok) { 'mesh tests failed: ' + $mline } elseif (-not $vok) { 'view tests failed: ' + $vline } else { 'QR tests failed: ' + $qline }) $r
+        # colour themes: theme.js against a stand-in browser, the theme blocks of panel.css
+        $th = Invoke-Child 'ui-theme' $node.Source @((Join-Path $TestsDir 'ui\test-theme.js'), (Join-Path $RepoRoot 'app\panel'))
+        $thok = $th.Code -eq 0 -and @($th.Lines | Where-Object { $_ -eq 'ALL THEME TESTS PASSED' }).Count -eq 1
+        $thline = [string](@($th.Lines | Where-Object { $_ -like 'THEME RESULT *' }) | Select-Object -Last 1)
+        $r.Lines = @($r.Lines) + @($m.Lines) + @($v.Lines) + @($q.Lines) + @($th.Lines)
+        $all = $ok -and $mok -and $vok -and $qok -and $thok
+        Add-Result 'ui' $all $(if ($all) { 'all checks passed; ' + $mline + '; ' + $vline + '; ' + $qline + '; ' + $thline } elseif (-not $ok) { [string]($r.Lines | Select-Object -Last 1) } elseif (-not $mok) { 'mesh tests failed: ' + $mline } elseif (-not $vok) { 'view tests failed: ' + $vline } elseif (-not $qok) { 'QR tests failed: ' + $qline } else { 'theme tests failed: ' + $thline }) $r
       }
     }
   }

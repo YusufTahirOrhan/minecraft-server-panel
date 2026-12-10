@@ -835,6 +835,13 @@
 
       'footer.window': 'Bu pencereyi kapatmak sunucuyu kapatmaz.',
       'footer.serverFolder': 'Sunucu klasörünü aç',
+      'theme.label': 'Tema',
+      'theme.auto': 'Sistem ayarı',
+      'theme.light': 'Açık',
+      'theme.dark': 'Koyu',
+      'theme.grass': 'Çimen',
+      'theme.nether': 'Nether',
+      'theme.end': 'End',
       'overlay.closed': 'Panel kapandı',
       'overlay.unreachable': 'Panele ulaşılamıyor',
       'overlay.localNote': 'Masaüstündeki **Sunucu Paneli** kısayoluyla yeniden açabilirsiniz. Minecraft sunucusu bundan etkilenmez.',
@@ -1872,6 +1879,13 @@
 
       'footer.window': 'Closing this window does not stop the server.',
       'footer.serverFolder': 'Open server folder',
+      'theme.label': 'Theme',
+      'theme.auto': 'System setting',
+      'theme.light': 'Light',
+      'theme.dark': 'Dark',
+      'theme.grass': 'Grass',
+      'theme.nether': 'Nether',
+      'theme.end': 'End',
       'overlay.closed': 'The panel has closed',
       'overlay.unreachable': 'Cannot reach the panel',
       'overlay.localNote': 'You can reopen it with the panel shortcut on the desktop. The Minecraft server is not affected.',
@@ -7254,8 +7268,8 @@
       renderStats();
       statsHeatTask.now();
     });
-    // The heat colours come from CSS (--spot-1..5, light and dark sets): redrawn when the colour scheme changes.
-    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { renderStatsHeat(); mapDraw(); });
+    // The heat colours come from CSS (--spot-1..5, light and dark sets): redrawn when the theme changes (theme.js).
+    document.addEventListener('themechange', () => { renderStatsHeat(); mapDraw(); });
     $('statsHeatDim').addEventListener('change', (e) => {
       stats.heatDim = Number(e.target.value) || 0;
       statsHeatTask.now();
@@ -7376,6 +7390,17 @@
 
   let languageInstalled = false;
 
+  // Theme of this device (theme.js keeps and applies it; the choice is not sent to the server).
+  function renderThemeSelect() {
+    const select = $('selectTheme');
+    const pt = window.panelTheme;
+    if (!pt) { select.closest('label').classList.add('hidden'); return; }
+    select.replaceChildren(...pt.names.map((n) => el('option', { value: n }, t('theme.' + n))));
+    select.value = pt.get();
+  }
+  $('selectTheme').addEventListener('change', (e) => { if (window.panelTheme) window.panelTheme.set(e.target.value); });
+  document.addEventListener('themechange', () => { if (window.panelTheme) $('selectTheme').value = window.panelTheme.get(); });
+
   // Switches the UI to the given language (without reloading). The last language is also stored in the browser: on the next
   // visit the page shows in the right language before the panel answers.
   function applyLanguage(newValue) {
@@ -7387,6 +7412,7 @@
     document.documentElement.lang = d;
     initFormats();
     staticTexts();
+    renderThemeSelect();
     $('appName').setAttribute('content', t('page.title'));
     document.title = t('page.title');
     if (!state.busy.has('language')) $('selectLanguage').value = d;

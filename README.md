@@ -188,6 +188,13 @@ No app needs to be installed.
 - Some actions, such as updates, opening folders and setting up online play, are only available on the computer.
 - **Sign out phones** signs out every phone; changing the PIN does the same.
 
+## Theme
+
+The **Theme** choice at the bottom of the panel changes its colours on that device only (the computer and each
+phone keep their own): **System setting** (light or dark, following the device), **Light**, **Dark**, and three
+Minecraft-style themes: **Grass**, **Nether** and **End**. They are colour schemes only and use no textures or
+other game files.
+
 ## Language and power plan
 
 Both are in the panel, in the **Management** section of the **Server settings** card.

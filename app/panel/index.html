@@ -8,6 +8,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="theme-color" content="#2e7d32">
+<script src="/theme.js"></script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Sunucu Paneli" id="appName">
@@ -683,6 +684,8 @@
   <span data-i18n="footer.window">Bu pencereyi kapatmak sunucuyu kapatmaz.</span>
   <span aria-hidden="true" data-local>·</span>
   <button class="link" data-folder="server" data-local data-i18n="footer.serverFolder">Sunucu klasörünü aç</button>
+  <span aria-hidden="true">·</span>
+  <label class="theme-pick"><span data-i18n="theme.label">Tema</span> <select id="selectTheme"></select></label>
 </footer>
 
 <div class="notifications" id="notifications" aria-live="polite"></div>

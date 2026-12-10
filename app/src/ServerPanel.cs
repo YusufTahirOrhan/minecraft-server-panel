@@ -2076,7 +2076,7 @@ namespace ServerPanel
 
         // What a phone (remote device) may request without a session: the files needed to show the sign-in page and the sign-in endpoints.
         static readonly string[] RemoteAllowedPaths = {
-            "/", "/panel.css", "/panel.js", "/world3d.js", "/favicon.svg", "/favicon.ico", "/manifest.webmanifest",
+            "/", "/panel.css", "/panel.js", "/theme.js", "/world3d.js", "/favicon.svg", "/favicon.ico", "/manifest.webmanifest",
             "/icon-180.png", "/icon-192.png", "/icon-512.png", "/api/session"
         };
 
@@ -2128,6 +2128,7 @@ namespace ServerPanel
                     case "/": return FileResponse("index.html", "text/html; charset=utf-8");
                     case "/panel.css": return FileResponse("panel.css", "text/css; charset=utf-8");
                     case "/panel.js": return FileResponse("panel.js", "application/javascript; charset=utf-8");
+                    case "/theme.js": return FileResponse("theme.js", "application/javascript; charset=utf-8");
                     case "/world3d.js": return FileResponse("world3d.js", "application/javascript; charset=utf-8");
                     case "/world3d-mesh.js": return FileResponse("world3d-mesh.js", "application/javascript; charset=utf-8");
                     case "/world3d-worker.js": return FileResponse("world3d-worker.js", "application/javascript; charset=utf-8");
@@ -8551,7 +8552,7 @@ namespace ServerPanel
         // setup.ps1 $RequiredFiles (tests\release\test-release.ps1 keeps the two lists equal).
         internal static readonly string[] ReleaseRequiredFiles = {
             "common.ps1", "server-host.ps1", "start.ps1", "stop.ps1", "update.ps1", "auto-update.ps1", "restore.ps1", "internet.ps1", "migrate.ps1", "uninstall.ps1", "java.ps1", "java-update.ps1", "app-update.ps1", "live-backup.ps1",
-            @"panel\index.html", @"panel\panel.js", @"panel\panel.css", @"panel\world3d.js", @"panel\world3d-mesh.js", @"panel\world3d-worker.js", @"panel\manifest.webmanifest",
+            @"panel\index.html", @"panel\panel.js", @"panel\theme.js", @"panel\panel.css", @"panel\world3d.js", @"panel\world3d-mesh.js", @"panel\world3d-worker.js", @"panel\manifest.webmanifest",
             @"src\Minimap.cs", @"src\JavaMap.cs", @"src\World3D.cs", @"src\BackupFolders.cs", @"src\Cloud.cs", @"src\CloudGoogle.cs", @"src\CloudMicrosoft.cs", @"src\Diagnostics.cs", @"src\MutexNames.cs", @"src\Stats.cs", @"src\ServerPanel.cs", @"src\build.ps1", "VERSION" };
         static readonly string AppUpdateWorkDir = Path.Combine(AppDir, "app-update");
         static readonly string AppUpdateScript = Path.Combine(AppDir, "app-update.ps1");

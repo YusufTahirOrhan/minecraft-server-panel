@@ -244,6 +244,10 @@ static partial class ProbeFeatures
                 f + ": 200, JavaScript, CSP", h);
             Equal(PhoneCode("GET", f, ""), f == "/world3d.js" ? 200 : 401, f + ": phone without a session " + (f == "/world3d.js" ? "200 (loaded by the page)" : "401"), null);
         }
+        // theme.js colours the sign-in page too: served like panel.css, also to a phone without a session.
+        h = Head(SendBytes(Encoding.ASCII.GetBytes("GET /theme.js HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n")));
+        Check(Code(h) == 200 && (Header(h, "Content-Type") ?? "").StartsWith("application/javascript"), "/theme.js: 200, JavaScript", h);
+        Equal(PhoneCode("GET", "/theme.js", ""), 200, "/theme.js: phone without a session 200 (sign-in page)", null);
         Directory.Delete(outDir, true);
         File.Delete(SettingsFile);
     }

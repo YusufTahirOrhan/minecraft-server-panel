@@ -20,32 +20,97 @@
   --console-text: #d3dbd5;
   --shadow: 0 1px 2px rgba(16, 24, 20, .05), 0 6px 20px rgba(16, 24, 20, .05);
   --radius: 14px;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0e1210;
-    --card: #161b18;
-    --line: #262f2a;
-    --line-strong: #34403a;
-    --text: #e4eae6;
-    --muted: #98a69e;
-    --accent: #66c26a;
-    --accent-text: #0a1a0b;
-    --accent-light: #1a2b1c;
-    --danger: #f07474;
-    --danger-text: #2a0909;
-    --danger-light: #2e1a1a;
-    --warning: #f0b64f;
-    --warning-light: #2b2312;
-    --info: #7fb0f2;
-    --info-light: #172235;
-    --input-bg: #111613;
-    --console-background: #0a0d0b;
-    --shadow: none;
-  }
+/* Colour themes (theme.js sets <html data-theme> and data-scheme, per device). data-scheme is the base: light (the :root colours
+   above) or dark (below); a Minecraft-style theme then changes the surfaces and the accent. Every theme keeps the text colours
+   at WCAG AA contrast (4.5:1 or more) on its card, background and tinted label surfaces. */
+:root[data-scheme="light"] { color-scheme: light; }
+
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --background: #0e1210;
+  --card: #161b18;
+  --line: #262f2a;
+  --line-strong: #34403a;
+  --text: #e4eae6;
+  --muted: #98a69e;
+  --accent: #66c26a;
+  --accent-text: #0a1a0b;
+  --accent-light: #1a2b1c;
+  --danger: #f07474;
+  --danger-text: #2a0909;
+  --danger-light: #2e1a1a;
+  --warning: #f0b64f;
+  --warning-light: #2b2312;
+  --info: #7fb0f2;
+  --info-light: #172235;
+  --input-bg: #111613;
+  --console-background: #0a0d0b;
+  --shadow: none;
 }
+
+/* Grass: daylight over a grass field; the top bar has a grass edge over a strip of earth. */
+:root[data-theme="grass"] {
+  --background: #eaf1df;
+  --card: #fffdf7;
+  --line: #dbe3cb;
+  --line-strong: #c3cfae;
+  --text: #1e2913;
+  --muted: #556140;
+  --accent: #3b7520;
+  --accent-light: #e2eed2;
+  --warning: #8c5200;
+  --warning-light: #fbf0d6;
+  --input-bg: #f5f7ee;
+}
+:root[data-theme="grass"] .top { border-bottom: 4px solid #6aa33f; box-shadow: 0 4px 0 #8b6542; }
+
+/* Nether: dark red rock with a lava-orange accent and a faint glow from below the top bar. */
+:root[data-theme="nether"] {
+  --background: #170b0a;
+  --card: #221110;
+  --line: #3a1e1b;
+  --line-strong: #4f2a26;
+  --text: #f3e6e1;
+  --muted: #bf9f97;
+  --accent: #ff8f45;
+  --accent-text: #2a0f00;
+  --accent-light: #3b1d0f;
+  --danger: #ff7070;
+  --danger-light: #3a1515;
+  --warning: #f6c454;
+  --warning-light: #33250d;
+  --info: #8fb6f5;
+  --info-light: #1c2033;
+  --input-bg: #1b0d0c;
+  --console-background: #120807;
+}
+:root[data-theme="nether"] body { background: radial-gradient(120% 60% at 50% 0%, #2b1210 0%, var(--background) 70%) fixed; }
+:root[data-theme="nether"] .top { border-bottom-color: #5a2418; box-shadow: 0 1px 14px rgba(255, 120, 40, .16); }
+
+/* End: the night of the End, with a pale purple accent and pale end-stone yellow warnings. */
+:root[data-theme="end"] {
+  --background: #0d0b15;
+  --card: #17142a;
+  --line: #29243f;
+  --line-strong: #3a3357;
+  --text: #eeeaf8;
+  --muted: #a9a2c6;
+  --accent: #c4a1ff;
+  --accent-text: #1b1030;
+  --accent-light: #2a2148;
+  --danger-light: #2e1a26;
+  --warning: #e9df8f;
+  --warning-light: #2a2716;
+  --info: #86b6f2;
+  --info-light: #182239;
+  --input-bg: #120f20;
+  --console-background: #0a0812;
+}
+:root[data-theme="end"] body { background: radial-gradient(120% 60% at 50% 0%, #1f1838 0%, var(--background) 70%) fixed; }
+:root[data-theme="end"] .top { border-bottom-color: #3a3357; box-shadow: 0 1px 14px rgba(196, 161, 255, .14); }
 
 * { box-sizing: border-box; }
 
@@ -400,9 +465,7 @@ body.java .grid > #cardAllowlist { grid-column: span 12; }
 .label.size0 { background: var(--accent-light); border-color: transparent; color: var(--accent); }
 .label.size1 { background: var(--danger-light); border-color: transparent; color: var(--danger); }
 .label.size2 { background: #efe7fb; border-color: transparent; color: #6a3fb5; }
-@media (prefers-color-scheme: dark) {
-  .label.size2 { background: #241c33; color: #c3a6f5; }
-}
+:root[data-scheme="dark"] .label.size2 { background: #241c33; color: #c3a6f5; }
 
 /* ---------- Console ---------- */
 
@@ -747,6 +810,17 @@ progress:not([value])::-webkit-progress-bar {
   flex-wrap: wrap;
 }
 
+/* Theme choice (theme.js): a small select in the footer, on every device. */
+.theme-pick { display: inline-flex; align-items: center; gap: 6px; }
+.theme-pick select {
+  font-size: 12.5px;
+  padding: 2px 6px;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+
 /* ---------- Notifications ---------- */
 
 .notifications {
@@ -899,7 +973,7 @@ body.login-mode > :not(#login) { display: none !important; }
 
 /* ------------------------------------------------------------ Player statistics
    Player colours: categorical, one per player in order of first appearance (players 9+ share p0). The order and both steps are
-   validated for colour-blind separation and contrast on the card surface (light #ffffff, dark #161b18); names are always shown
+   validated for colour-blind separation and contrast on the card surface (light #ffffff, dark #161b18; the themes keep cards of similar lightness); names are always shown
    next to the colour (legend, list). Hours of the day: one hue, light (little) to dark (much); in dark mode it gets brighter. */
 :root {
   --series-0: #8c9891; --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
@@ -909,13 +983,11 @@ body.login-mode > :not(#login) { display: none !important; }
      ordinal steps, little -> much; validated (monotone lightness, step gaps, the light end clears the card surface). */
   --spot-1: #f3a06a; --spot-2: #ec8441; --spot-3: #d9661f; --spot-4: #b04c12; --spot-5: #7c330a;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --series-0: #66736c; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
-    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
-    --heat-1: #1e3654; --heat-2: #285a93; --heat-3: #3f82d3; --heat-4: #8ec0f5;
-    --spot-1: #8a3b12; --spot-2: #b2501c; --spot-3: #da6a2b; --spot-4: #f08f52; --spot-5: #f8bb8f;
-  }
+:root[data-scheme="dark"] {
+  --series-0: #66736c; --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --heat-1: #1e3654; --heat-2: #285a93; --heat-3: #3f82d3; --heat-4: #8ec0f5;
+  --spot-1: #8a3b12; --spot-2: #b2501c; --spot-3: #da6a2b; --spot-4: #f08f52; --spot-5: #f8bb8f;
 }
 .p0 { fill: var(--series-0); background: var(--series-0); }
 .p1 { fill: var(--series-1); background: var(--series-1); }

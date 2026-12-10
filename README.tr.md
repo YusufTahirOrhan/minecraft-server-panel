@@ -180,6 +180,13 @@ Paneli bilgisayara gitmeden, aynı ev ağındaki telefonun tarayıcısından da 
 - Güncelleme, klasör açma ve internetten katılım kurulumu gibi bazı işlemler yalnızca bilgisayardan yapılabilir.
 - **Telefon oturumlarını kapat** ile tüm telefonlardan çıkış yapılır; PIN'i değiştirmek de aynı işi görür.
 
+## Tema
+
+Panelin en altındaki **Tema** seçimi renkleri yalnızca o cihazda değiştirir (bilgisayar ve her telefon kendi
+seçimini tutar): **Sistem ayarı** (cihaza göre açık ya da koyu), **Açık**, **Koyu** ve Minecraft havasında üç
+tema: **Çimen**, **Nether** ve **End**. Bunlar yalnızca renk düzenleridir; oyunun dokularını ya da başka
+dosyalarını kullanmaz.
+
 ## Dil ve güç planı
 
 İkisi de panelde **Sunucu ayarları** kartının **Yönetim** bölümündedir.
