@@ -160,6 +160,17 @@ test('under a cut the 2D surface map is never drawn and 3D loads at any zoom', (
   assert.strictEqual(V.loads3d(D.threshold, D, null), true);
 });
 
+test('the Nether and the End (flat): only the 2D map, at any zoom and cut', () => {
+  for (const scale of [1 / 16, D.threshold, D.maxScale]) {
+    assert.strictEqual(V.loads3d(scale, D, null, true), false);
+    assert.strictEqual(V.loads3d(scale, D, 50, true), false);
+  }
+  assert.strictEqual(V.showsGround(50, true), true);
+  assert.strictEqual(V.showsGround(null, true), true);
+  assert.strictEqual(V.loads3d(D.threshold, D, null, false), true);
+  assert.strictEqual(V.showsGround(50, false), false);
+});
+
 const run = (s, seconds, fps) => { const dt = 1 / (fps || 60); let moving = true, t = 0, frames = 0; for (; t < seconds && moving; t += dt) { moving = V.yawStep(s, dt); frames++; } return { moving, frames }; };
 
 test('rotation: a tap eases to a quarter turn without overshoot, then stops', () => {

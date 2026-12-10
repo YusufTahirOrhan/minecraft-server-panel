@@ -1660,6 +1660,10 @@ namespace MinecraftServerPanel.Minimap
         internal const short NoHeight = short.MinValue;
         internal const int MaxWaterScan = 16;    // blocks below the water surface searched for the floor
         internal const double WaterClearDepth = 12;
+        // The Nether (dimension 1): blocks at this height and above are never drawn (the bedrock roof and whatever is on top of
+        // it). Below it a column first skips the roof: opaque blocks until a non-opaque one (or a missing / empty subchunk, which
+        // is air); then the first opaque block, water or lava is taken as usual. A column without such an opening stays empty.
+        internal const int NetherRoof = 127;
 
         sealed class Decoded
         {
@@ -1673,7 +1677,10 @@ namespace MinecraftServerPanel.Minimap
         }
 
         // subchunks: (subchunk index, SubChunkPrefix value).
-        internal static ChunkResult Scan(int cx, int cz, List<KeyValuePair<int, byte[]>> subchunks, RenderStats stats)
+        internal static ChunkResult Scan(int cx, int cz, List<KeyValuePair<int, byte[]>> subchunks, RenderStats stats) { return Scan(cx, cz, 0, subchunks, stats); }
+
+        // dimension: 0 overworld, 1 Nether (roof rule, NetherRoof), 2 End.
+        internal static ChunkResult Scan(int cx, int cz, int dimension, List<KeyValuePair<int, byte[]>> subchunks, RenderStats stats)
         {
             var l = new List<KeyValuePair<int, Func<Decoded>>>();
             foreach (var kv in subchunks)
@@ -1681,12 +1688,14 @@ namespace MinecraftServerPanel.Minimap
                 var k = kv;
                 l.Add(new KeyValuePair<int, Func<Decoded>>(k.Key, () => Decode(k.Key, k.Value, stats)));
             }
-            return ScanCore(cx, cz, l, stats);
+            return ScanCore(cx, cz, dimension, l, stats);
         }
 
         // Java chunks (JavaMap.cs): (section y, its blocks as a SubChunk made on demand: palette + XZY indices). Sections below the
         // lowest one needed are never made. An InvalidDataException counts as a subchunk error (the section is skipped).
-        internal static ChunkResult ScanSections(int cx, int cz, List<KeyValuePair<int, Func<SubChunk>>> sections, RenderStats stats)
+        internal static ChunkResult ScanSections(int cx, int cz, List<KeyValuePair<int, Func<SubChunk>>> sections, RenderStats stats) { return ScanSections(cx, cz, 0, sections, stats); }
+
+        internal static ChunkResult ScanSections(int cx, int cz, int dimension, List<KeyValuePair<int, Func<SubChunk>>> sections, RenderStats stats)
         {
             var l = new List<KeyValuePair<int, Func<Decoded>>>();
             foreach (var kv in sections)
@@ -1701,10 +1710,10 @@ namespace MinecraftServerPanel.Minimap
                     return Prepare(k.Key, s, stats);
                 }));
             }
-            return ScanCore(cx, cz, l, stats);
+            return ScanCore(cx, cz, dimension, l, stats);
         }
 
-        static ChunkResult ScanCore(int cx, int cz, List<KeyValuePair<int, Func<Decoded>>> subchunks, RenderStats stats)
+        static ChunkResult ScanCore(int cx, int cz, int dimension, List<KeyValuePair<int, Func<Decoded>>> subchunks, RenderStats stats)
         {
             var r = new ChunkResult();
             r.Cx = cx;
@@ -1717,9 +1726,26 @@ namespace MinecraftServerPanel.Minimap
             var waterDepth = new int[256];
             int left = 256;
             int previousIndex = int.MaxValue;
+            bool nether = dimension == 1;
+            bool[] roof = null;               // Nether: the column is still inside the roof
+            int coveredBelow = NetherRoof;    // Nether: lowest y of the subchunks taken so far
+            if (nether)
+            {
+                roof = new bool[256];
+                for (int c = 0; c < 256; c++) roof[c] = true;
+            }
             foreach (var kv in order)
             {
                 if (left == 0) break;
+                int top = 15;
+                if (nether)
+                {
+                    if (kv.Key * 16 >= NetherRoof) continue;
+                    top = Math.Min(15, NetherRoof - 1 - kv.Key * 16);
+                    // Missing subchunks between the roof line (or the last subchunk) and this one are air: an opening everywhere.
+                    if (kv.Key * 16 + top < coveredBelow - 1) Array.Clear(roof, 0, 256);
+                    coveredBelow = kv.Key * 16;
+                }
                 // Missing subchunks between two present ones are air: water columns go 16 blocks deeper per missing subchunk.
                 if (previousIndex != int.MaxValue && previousIndex - kv.Key > 1)
                     for (int c = 0; c < 256; c++)
@@ -1730,6 +1756,7 @@ namespace MinecraftServerPanel.Minimap
                 if (d.Mode == 3) continue;
                 if (d.AllTransparent)
                 {
+                    if (nether) Array.Clear(roof, 0, 256);
                     for (int c = 0; c < 256; c++) if (!resolved[c] && inWater[c]) waterDepth[c] += 16;
                     continue;
                 }
@@ -1738,7 +1765,7 @@ namespace MinecraftServerPanel.Minimap
                     {
                         int c = lz * 16 + lx;
                         if (resolved[c]) continue;
-                        for (int y = 15; y >= 0; y--)
+                        for (int y = top; y >= 0; y--)
                         {
                             int kind;
                             uint colour;
@@ -1753,6 +1780,11 @@ namespace MinecraftServerPanel.Minimap
                                 unknown = d.Unknown[p];
                             }
                             int h = kv.Key * 16 + y;
+                            if (nether && roof[c])
+                            {
+                                if (kind == MinimapColors.KindTransparent) roof[c] = false;
+                                continue;
+                            }
                             if (inWater[c])
                             {
                                 if (kind == MinimapColors.KindOpaque)
@@ -2217,18 +2249,41 @@ namespace MinecraftServerPanel.Minimap
         public RenderStats Render;
     }
 
-    // Renders a world database into region tiles + overview levels. Incremental: a chunk is decoded only if the hash of its subchunk
-    // records changed since the last run; nothing is parsed at all when the database files are unchanged.
+    // Renders a world database into region tiles + overview levels, for each dimension (0 overworld, 1 Nether, 2 End) in the same
+    // run: tiles\<d>\<level>\. Incremental: a chunk is decoded only if the hash of its subchunk records changed since the last run;
+    // nothing is parsed at all when the database files are unchanged. Each dimension has its own chunk index and recolour list
+    // (DimensionFile: the overworld keeps the names it had before the other dimensions were drawn, so an older cache stays usable).
     static class MinimapWorker
     {
         internal const int Levels = 4;            // overview levels 1..4 (2^l regions per side in one 512 px tile)
         internal const int CacheFormat = 2;      // 2: chunks.bin + table list (dirty-block filter)
-        const int Dimension = 0;                  // v1: overworld only
+        internal const int Dimensions = 3;        // 0 overworld, 1 Nether, 2 End
+        // cache.txt "dimensions": how many dimensions the cache draws. A cache without it (only the overworld) skips the
+        // unchanged-world fast path once, so that the other dimensions are drawn; its overworld tiles are kept.
+        internal const string DimensionsDrawn = "3";
 
-        internal static string TileDir(string outDir, int level) { return Path.Combine(outDir, "tiles", Dimension.ToString(CultureInfo.InvariantCulture), level.ToString(CultureInfo.InvariantCulture)); }
-        internal static string TilePath(string outDir, int level, int x, int z, string ext)
+        internal static string TileDir(string outDir, int level) { return TileDir(outDir, 0, level); }
+        internal static string TileDir(string outDir, int dimension, int level)
         {
-            return Path.Combine(TileDir(outDir, level), x.ToString(CultureInfo.InvariantCulture) + "_" + z.ToString(CultureInfo.InvariantCulture) + ext);
+            return Path.Combine(outDir, "tiles", dimension.ToString(CultureInfo.InvariantCulture), level.ToString(CultureInfo.InvariantCulture));
+        }
+        internal static string TilePath(string outDir, int level, int x, int z, string ext) { return TilePath(outDir, 0, level, x, z, ext); }
+        internal static string TilePath(string outDir, int dimension, int level, int x, int z, string ext)
+        {
+            return Path.Combine(TileDir(outDir, dimension, level), x.ToString(CultureInfo.InvariantCulture) + "_" + z.ToString(CultureInfo.InvariantCulture) + ext);
+        }
+
+        // A per-dimension cache file: <name><ext> for the overworld, <name>.<d><ext> for the others (chunks.1.bin, recolour.2.txt).
+        internal static string DimensionFile(string outDir, string name, string ext, int dimension)
+        {
+            return Path.Combine(outDir, dimension == 0 ? name + ext : name + "." + dimension.ToString(CultureInfo.InvariantCulture) + ext);
+        }
+
+        // Is a recolour list left for any dimension?
+        internal static bool RecolourPending(string outDir)
+        {
+            for (int d = 0; d < Dimensions; d++) if (File.Exists(DimensionFile(outDir, "recolour", ".txt", d))) return true;
+            return false;
         }
 
         // Name + length of every database file: equal to the last run -> nothing to do.
@@ -2310,7 +2365,7 @@ namespace MinecraftServerPanel.Minimap
             return d;
         }
 
-        // chunks.bin: the overworld chunks the cache holds (key prefixes, sorted, u64 little-endian each). Null if missing or damaged.
+        // chunks.bin (chunks.<d>.bin): the chunks of one dimension the cache holds (key prefixes, sorted, u64 little-endian each). Null if missing or damaged.
         static ulong[] ReadChunkIndex(string path)
         {
             if (!File.Exists(path)) return null;
@@ -2331,13 +2386,13 @@ namespace MinecraftServerPanel.Minimap
             TileFiles.WriteAtomic(path, b);
         }
 
-        static bool IsOverworldSubchunk(byte[] key)
+        static bool IsSubchunk(byte[] key)
         {
             ChunkKey c;
-            return ChunkKey.TryParse(key, out c) && c.Dimension == Dimension && c.Tag == ChunkKey.TagSubChunkPrefix;
+            return ChunkKey.TryParse(key, out c) && c.Tag == ChunkKey.TagSubChunkPrefix;
         }
 
-        // recolour.txt: regions ("x z" per line) still drawn with the previous map colours.
+        // recolour.txt (recolour.<d>.txt): regions ("x z" per line) still drawn with the previous map colours.
         internal static List<long> ReadRegionList(string path)
         {
             var l = new List<long>();
@@ -2373,6 +2428,7 @@ namespace MinecraftServerPanel.Minimap
         internal sealed class Compose
         {
             public string OutDir;
+            public int Dimension;
             public HashSet<long> Existing;                 // regions that have tiles (level 0 .dat)
             public SortedSet<long> Dirty;                  // regions still to draw (row-major order)
             public readonly Dictionary<long, short[]> BottomRows = new Dictionary<long, short[]>();
@@ -2391,13 +2447,13 @@ namespace MinecraftServerPanel.Minimap
             var result = c.Result;
             int rx = r.Rx, rz = r.Rz;
             long key = RegionKey.Of(rx, rz);
-            var datPath = TilePath(c.OutDir, 0, rx, rz, ".dat");
-            var pngPath = TilePath(c.OutDir, 0, rx, rz, ".png");
+            var datPath = TilePath(c.OutDir, c.Dimension, 0, rx, rz, ".dat");
+            var pngPath = TilePath(c.OutDir, c.Dimension, 0, rx, rz, ".png");
             if (!r.Any())
             {
                 DeleteFile(datPath, result);
                 DeleteFile(pngPath, result);
-                c.Versions.Remove(VersionKey(0, rx, rz));
+                c.Versions.Remove(VersionKey(c.Dimension, 0, rx, rz));
                 c.Existing.Remove(key);
                 result.RegionsDeleted++;
                 c.ChangedTiles.Add(key);
@@ -2411,13 +2467,13 @@ namespace MinecraftServerPanel.Minimap
             long northKey = RegionKey.Of(rx, rz - 1);
             if (!c.BottomRows.TryGetValue(northKey, out north))
             {
-                var nr = c.Existing.Contains(northKey) ? RegionData.Load(TilePath(c.OutDir, 0, rx, rz - 1, ".dat"), rx, rz - 1, false) : null;
+                var nr = c.Existing.Contains(northKey) ? RegionData.Load(TilePath(c.OutDir, c.Dimension, 0, rx, rz - 1, ".dat"), rx, rz - 1, false) : null;
                 north = nr != null ? nr.BottomRow() : null;
             }
             var png = TileFiles.EncodePng(Shading.Shade(r, north), RegionData.Size);
             TileFiles.WriteAtomic(pngPath, png);
             result.Written.Add(pngPath);
-            c.Versions[VersionKey(0, rx, rz)] = c.Generation;
+            c.Versions[VersionKey(c.Dimension, 0, rx, rz)] = c.Generation;
             if (modified) result.RegionsWritten++;
             c.ChangedTiles.Add(key);
             var bottom = r.BottomRow();
@@ -2442,22 +2498,22 @@ namespace MinecraftServerPanel.Minimap
                     int children = 0;
                     for (int q = 0; q < 4; q++)
                     {
-                        var child = TileFiles.DecodePng(TilePath(c.OutDir, level - 1, 2 * px + (q & 1), 2 * pz + (q >> 1), ".png"), RegionData.Size);
+                        var child = TileFiles.DecodePng(TilePath(c.OutDir, c.Dimension, level - 1, 2 * px + (q & 1), 2 * pz + (q >> 1), ".png"), RegionData.Size);
                         if (child == null) continue;
                         children++;
                         TileFiles.DownscaleInto(child, pixels, q & 1, q >> 1, RegionData.Size);
                     }
-                    var path = TilePath(c.OutDir, level, px, pz, ".png");
+                    var path = TilePath(c.OutDir, c.Dimension, level, px, pz, ".png");
                     if (children == 0)
                     {
                         if (DeleteFile(path, result)) result.OverviewsDeleted++;
-                        c.Versions.Remove(VersionKey(level, px, pz));
+                        c.Versions.Remove(VersionKey(c.Dimension, level, px, pz));
                         continue;
                     }
                     TileFiles.WriteAtomic(path, TileFiles.EncodePng(pixels, RegionData.Size));
                     result.Written.Add(path);
                     result.OverviewsWritten++;
-                    c.Versions[VersionKey(level, px, pz)] = c.Generation;
+                    c.Versions[VersionKey(c.Dimension, level, px, pz)] = c.Generation;
                 }
                 changedTiles = parents;
             }
@@ -2477,7 +2533,6 @@ namespace MinecraftServerPanel.Minimap
             var outDir = Path.GetFullPath(o.Out);
             Directory.CreateDirectory(outDir);
             var cachePath = Path.Combine(outDir, "cache.txt");
-            var indexPath = Path.Combine(outDir, "chunks.bin");
             var cache = ReadKeyValues(cachePath);
             var signature = Signature(source);
             ulong maxFile = MaxFileNumber(source);
@@ -2487,10 +2542,10 @@ namespace MinecraftServerPanel.Minimap
             ulong lastMax = cache.TryGetValue("maxFile", out s) ? ulong.Parse(s, CultureInfo.InvariantCulture) : 0;
             var colours = o.Palette != null && !string.IsNullOrEmpty(o.Palette.Key) ? o.Palette.Key : MapPalette.BuiltinKey;
             var oldColours = cache.TryGetValue("colours", out s) ? s : MapPalette.BuiltinKey;
-            var recolourPath = Path.Combine(outDir, "recolour.txt");
-            bool recolour = colours != oldColours || File.Exists(recolourPath);
+            bool recolour = colours != oldColours || RecolourPending(outDir);
+            bool dimensionsOk = cache.TryGetValue("dimensions", out s) && s == DimensionsDrawn;
             result.Colours = colours;
-            if (!o.Force && !recolour && formatOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(TileDir(outDir, 0)))
+            if (!o.Force && !recolour && formatOk && dimensionsOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(TileDir(outDir, 0)))
             {
                 result.Unchanged = true;
                 result.Generation = generation;
@@ -2500,223 +2555,271 @@ namespace MinecraftServerPanel.Minimap
 
             var stats = new RenderStats();
             result.Render = stats;
-            using (var db = new DbReader(source))
-            using (var spool = new Spool(Path.Combine(outDir, "spool")))
+            var dims = new DimensionRun[Dimensions];
+            try
             {
-                result.Db = db.Stats;
-                // Start from scratch when the cache format changed or the database went back in time (restore, import, a world
-                // replaced): file numbers or the MANIFEST number went backwards, or a known table number came back with another size.
-                var oldTables = formatOk && cache.TryGetValue("tables", out s) ? ParseTableList(s) : null;
-                ulong manifestNumber = 0, lastManifest = 0;
-                if (db.Manifest.Name != null) ulong.TryParse(Regex.Match(db.Manifest.Name, "[0-9]+").Value, NumberStyles.None, CultureInfo.InvariantCulture, out manifestNumber);
-                if (cache.TryGetValue("manifest", out s)) ulong.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out lastManifest);
-                bool reused = oldTables != null && db.Tables.Any(f => { CachedTable c; return oldTables.TryGetValue(f.Number, out c) && c.Size != f.Size; });
-                result.FullRebuild = !formatOk || maxFile < lastMax || manifestNumber < lastManifest || reused;
-                if (result.FullRebuild && Directory.Exists(Path.Combine(outDir, "tiles"))) Directory.Delete(Path.Combine(outDir, "tiles"), true);
-                generation++;
-                result.Generation = generation;
-                var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : ReadVersions(Path.Combine(outDir, "tiles.txt"));
-                var oldIndex = result.FullRebuild ? null : ReadChunkIndex(indexPath);
-                var tile0 = TileDir(outDir, 0);
-                var existing = new HashSet<long>();
-                if (Directory.Exists(tile0))
-                    foreach (var f in Directory.GetFiles(tile0, "*.dat"))
-                    {
-                        int rx, rz;
-                        if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
-                    }
-
-                // New map colours: the regions still drawn with the old ones, and those redrawn in this run (forced: every chunk decoded).
-                var stale = new SortedSet<long>(Comparer<long>.Create(RegionKey.CompareRowMajor));
-                if (!result.FullRebuild)
+                using (var db = new DbReader(source))
                 {
-                    if (colours != oldColours) stale.UnionWith(existing);
-                    else foreach (var k in ReadRegionList(recolourPath)) if (existing.Contains(k)) stale.Add(k);
-                }
-                var forced = new HashSet<long>(stale.Take(Math.Max(1, o.RecolourRegions)));
-
-                // Dirty-block filter: only chunks written since the last run are read. They are the keys of the logs, the keys of the
-                // tables that are new since then, and the cached chunks inside the key range of tables that are gone (a compaction may
-                // have dropped a deleted chunk completely). Without a usable chunk index or table list every chunk is read.
-                KeyFilter filter = null;
-                if (!result.FullRebuild && !o.FullScan && oldTables != null && oldIndex != null && !db.FallbackAllFiles)
-                {
-                    var dirtySet = new HashSet<ulong>();
-                    foreach (var k in db.LogKeys()) if (IsOverworldSubchunk(k)) dirtySet.Add(KeyFilter.Prefix(k, 0));
-                    var live = new HashSet<ulong>();
-                    foreach (var f in db.Tables)
+                    result.Db = db.Stats;
+                    // Start from scratch when the cache format changed or the database went back in time (restore, import, a world
+                    // replaced): file numbers or the MANIFEST number went backwards, or a known table number came back with another size.
+                    var oldTables = formatOk && cache.TryGetValue("tables", out s) ? ParseTableList(s) : null;
+                    ulong manifestNumber = 0, lastManifest = 0;
+                    if (db.Manifest.Name != null) ulong.TryParse(Regex.Match(db.Manifest.Name, "[0-9]+").Value, NumberStyles.None, CultureInfo.InvariantCulture, out manifestNumber);
+                    if (cache.TryGetValue("manifest", out s)) ulong.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out lastManifest);
+                    bool reused = oldTables != null && db.Tables.Any(f => { CachedTable c; return oldTables.TryGetValue(f.Number, out c) && c.Size != f.Size; });
+                    result.FullRebuild = !formatOk || maxFile < lastMax || manifestNumber < lastManifest || reused;
+                    if (result.FullRebuild && Directory.Exists(Path.Combine(outDir, "tiles"))) Directory.Delete(Path.Combine(outDir, "tiles"), true);
+                    generation++;
+                    result.Generation = generation;
+                    var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : ReadVersions(Path.Combine(outDir, "tiles.txt"));
+                    for (int d = 0; d < Dimensions; d++)
                     {
-                        live.Add(f.Number);
-                        if (oldTables.ContainsKey(f.Number)) continue;
-                        Throttle.Tick();
-                        foreach (var e in db.TableEntries(f)) if (IsOverworldSubchunk(e.Key)) dirtySet.Add(KeyFilter.Prefix(e.Key, 0));
-                        result.NewTables++;
-                    }
-                    foreach (var kv in oldTables)
-                    {
-                        if (live.Contains(kv.Key)) continue;
-                        result.GoneTables++;
-                        for (int i = KeyFilter.LowerBound(oldIndex, kv.Value.Low); i < oldIndex.Length && oldIndex[i] <= kv.Value.High; i++) dirtySet.Add(oldIndex[i]);
-                    }
-                    if (forced.Count > 0)
-                        foreach (var p in oldIndex)
+                        var dr = new DimensionRun();
+                        dims[d] = dr;
+                        dr.D = d;
+                        dr.Existing = ExistingRegions(outDir, d);
+                        dr.IndexPath = DimensionFile(outDir, "chunks", ".bin", d);
+                        dr.RecolourPath = DimensionFile(outDir, "recolour", ".txt", d);
+                        // A dimension without an index (a cache from before the Nether and the End were drawn): every chunk is read once.
+                        dr.OldIndex = result.FullRebuild ? null : ReadChunkIndex(dr.IndexPath);
+                        // New map colours: the regions still drawn with the old ones, and those redrawn in this run (forced: every chunk decoded).
+                        dr.Stale = Compose.NewDirty();
+                        if (!result.FullRebuild)
                         {
-                            int x, z;
-                            KeyFilter.Chunk(p, out x, out z);
-                            if (forced.Contains(RegionKey.Of(x >> 5, z >> 5))) dirtySet.Add(p);
+                            if (colours != oldColours) dr.Stale.UnionWith(dr.Existing);
+                            else foreach (var k in ReadRegionList(dr.RecolourPath)) if (dr.Existing.Contains(k)) dr.Stale.Add(k);
                         }
-                    filter = new KeyFilter(dirtySet);
-                    result.Filtered = true;
-                    result.DirtyChunks = filter.Count;
+                        dr.Forced = new HashSet<long>(dr.Stale.Take(Math.Max(1, o.RecolourRegions)));
+                        dr.Spool = new Spool(Path.Combine(outDir, d == 0 ? "spool" : "spool." + d.ToString(CultureInfo.InvariantCulture)));
+                    }
+
+                    // Dirty-block filter: only chunks written since the last run are read. They are the keys of the logs, the keys of the
+                    // tables that are new since then, and the cached chunks inside the key range of tables that are gone (a compaction may
+                    // have dropped a deleted chunk completely). Without a usable chunk index (of every dimension) or table list every chunk
+                    // is read. The filter holds chunk positions (x, z), so a dirty position is read in every dimension.
+                    KeyFilter filter = null;
+                    if (!result.FullRebuild && !o.FullScan && oldTables != null && dims.All(x => x.OldIndex != null) && !db.FallbackAllFiles)
+                    {
+                        var dirtySet = new HashSet<ulong>();
+                        foreach (var k in db.LogKeys()) if (IsSubchunk(k)) dirtySet.Add(KeyFilter.Prefix(k, 0));
+                        var live = new HashSet<ulong>();
+                        foreach (var f in db.Tables)
+                        {
+                            live.Add(f.Number);
+                            if (oldTables.ContainsKey(f.Number)) continue;
+                            Throttle.Tick();
+                            foreach (var e in db.TableEntries(f)) if (IsSubchunk(e.Key)) dirtySet.Add(KeyFilter.Prefix(e.Key, 0));
+                            result.NewTables++;
+                        }
+                        foreach (var kv in oldTables)
+                        {
+                            if (live.Contains(kv.Key)) continue;
+                            result.GoneTables++;
+                            foreach (var dr in dims)
+                                for (int i = KeyFilter.LowerBound(dr.OldIndex, kv.Value.Low); i < dr.OldIndex.Length && dr.OldIndex[i] <= kv.Value.High; i++) dirtySet.Add(dr.OldIndex[i]);
+                        }
+                        foreach (var dr in dims)
+                            if (dr.Forced.Count > 0)
+                                foreach (var p in dr.OldIndex)
+                                {
+                                    int x, z;
+                                    KeyFilter.Chunk(p, out x, out z);
+                                    if (dr.Forced.Contains(RegionKey.Of(x >> 5, z >> 5))) dirtySet.Add(p);
+                                }
+                        filter = new KeyFilter(dirtySet);
+                        result.Filtered = true;
+                        result.DirtyChunks = filter.Count;
+                    }
+
+                    long pendingBytes = 0;
+                    int gx = 0, gz = 0, gd = 0;
+                    bool inGroup = false;
+                    ulong hash = 0;
+                    var group = new List<KeyValuePair<int, byte[]>>();
+                    Action flush = () =>
+                    {
+                        if (!inGroup || group.Count == 0) return;
+                        var dr = dims[gd];
+                        int rx = gx >> 5, rz = gz >> 5, ci = (gz & 31) * 32 + (gx & 31);
+                        long key = RegionKey.Of(rx, rz);
+                        bool[] sn;
+                        if (!dr.Seen.TryGetValue(key, out sn)) dr.Seen[key] = sn = new bool[1024];
+                        sn[ci] = true;
+                        dr.SeenChunks.Add(KeyFilter.ChunkPrefix(gx, gz));
+                        stats.Chunks++;
+                        RegionData hr;
+                        if (!dr.Hashes.TryGetValue(key, out hr))
+                        {
+                            hr = dr.Existing.Contains(key) ? RegionData.Load(TilePath(outDir, gd, 0, rx, rz, ".dat"), rx, rz, true) : null;
+                            if (hr == null) hr = new RegionData();
+                            dr.Hashes[key] = hr;
+                        }
+                        if (hr.IsPresent(ci) && hr.Hash[ci] == hash && !dr.Forced.Contains(key)) return;
+                        Throttle.Tick();
+                        var cr = ColumnScanner.Scan(gx, gz, gd, group, stats);
+                        cr.Hash = hash;
+                        stats.ChunksDecoded++;
+                        List<ChunkResult> l;
+                        if (!dr.Pending.TryGetValue(key, out l)) dr.Pending[key] = l = new List<ChunkResult>();
+                        l.Add(cr);
+                        pendingBytes += ChunkResult.ApproxBytes;
+                        if (pendingBytes > o.MemoryBudget)
+                        {
+                            foreach (var x in dims)
+                            {
+                                foreach (var kv in x.Pending) { x.Spool.Write(kv.Key, kv.Value); result.SpooledChunks += kv.Value.Count; }
+                                x.Pending.Clear();
+                            }
+                            pendingBytes = 0;
+                        }
+                    };
+                    // The keys of one chunk of one dimension are next to each other (x, z, [dimension], tag, index).
+                    foreach (var e in db.Entries(filter))
+                    {
+                        Throttle.Tick();
+                        ChunkKey c;
+                        if (!ChunkKey.TryParse(e.Key, out c) || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
+                        if (!inGroup || c.X != gx || c.Z != gz || c.Dimension != gd)
+                        {
+                            flush();
+                            group = new List<KeyValuePair<int, byte[]>>();
+                            gx = c.X;
+                            gz = c.Z;
+                            gd = c.Dimension;
+                            inGroup = true;
+                            hash = 14695981039346656037ul;
+                        }
+                        hash = Fnv(Fnv(hash, e.Key), e.Value);
+                        group.Add(new KeyValuePair<int, byte[]>(c.SubIndex, e.Value));
+                    }
+                    flush();
+                    result.ChunksChecked = stats.Chunks;
+                    result.ChunksDecoded = stats.ChunksDecoded;
+
+                    foreach (var dr in dims)
+                    {
+                        // Chunks to clear. Whole scan: every cached chunk not seen. Filtered: the dirty chunks of the index not seen.
+                        var gone = new Dictionary<long, bool[]>();
+                        dr.Index = new HashSet<ulong>(dr.SeenChunks);
+                        if (filter != null)
+                        {
+                            foreach (var p in dr.OldIndex)
+                            {
+                                if (dr.SeenChunks.Contains(p)) continue;
+                                int x, z;
+                                KeyFilter.Chunk(p, out x, out z);
+                                if (!filter.Contains(p)) { dr.Index.Add(p); continue; }
+                                long key = RegionKey.Of(x >> 5, z >> 5);
+                                bool[] g;
+                                if (!gone.TryGetValue(key, out g)) gone[key] = g = new bool[1024];
+                                g[(z & 31) * 32 + (x & 31)] = true;
+                            }
+                        }
+                        result.Chunks += dr.Index.Count;
+
+                        // Regions to compose: new results, deleted chunks, whole regions gone.
+                        var dirty = Compose.NewDirty();
+                        foreach (var k in dr.Pending.Keys) dirty.Add(k);
+                        foreach (var k in dr.Spool.Regions) dirty.Add(k);
+                        if (filter != null)
+                            foreach (var k in gone.Keys) { if (dr.Existing.Contains(k)) dirty.Add(k); }
+                        else
+                        {
+                            foreach (var kv in dr.Hashes)
+                            {
+                                bool[] sn = dr.Seen[kv.Key];
+                                for (int ci = 0; ci < 1024; ci++)
+                                    if (kv.Value.IsPresent(ci) && !sn[ci]) { dirty.Add(kv.Key); break; }
+                            }
+                            foreach (var k in dr.Existing) if (!dr.Seen.ContainsKey(k)) dirty.Add(k);
+                        }
+
+                        var compose = new Compose { OutDir = outDir, Dimension = dr.D, Existing = dr.Existing, Dirty = dirty, Versions = versions, Generation = generation, Result = result };
+                        while (dirty.Count > 0)
+                        {
+                            long key = dirty.Min;
+                            dirty.Remove(key);
+                            Throttle.Tick();
+                            int rx = RegionKey.X(key), rz = RegionKey.Z(key);
+                            var r = dr.Existing.Contains(key) ? RegionData.Load(TilePath(outDir, dr.D, 0, rx, rz, ".dat"), rx, rz, false) : null;
+                            var oldBottom = r != null ? r.BottomRow() : null;
+                            if (r == null) r = RegionData.Empty(rx, rz);
+                            bool modified = false;
+                            bool[] sn, g;
+                            dr.Seen.TryGetValue(key, out sn);
+                            gone.TryGetValue(key, out g);
+                            for (int ci = 0; ci < 1024; ci++)
+                            {
+                                bool clear = filter != null ? g != null && g[ci] : sn == null || !sn[ci];
+                                if (clear && r.IsPresent(ci)) { r.Clear(ci); result.ChunksDeleted++; modified = true; }
+                            }
+                            foreach (var c in dr.Spool.Read(key)) { r.Apply(c); modified = true; }
+                            List<ChunkResult> l;
+                            if (dr.Pending.TryGetValue(key, out l)) { foreach (var c in l) r.Apply(c); modified = true; dr.Pending.Remove(key); }
+                            FinishRegion(compose, r, oldBottom, modified);
+                        }
+                        WriteOverviews(compose);
+
+                        result.Recoloured += dr.Forced.Count;
+                        dr.Stale.ExceptWith(dr.Forced);
+                        dr.Stale.RemoveWhere(k => !dr.Existing.Contains(k));
+                        result.RecolourPending += dr.Stale.Count;
+                    }
+                    foreach (var dr in dims) WriteRegionList(dr.RecolourPath, dr.Stale);
+                    WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
+                    foreach (var dr in dims) WriteChunkIndex(dr.IndexPath, dr.Index);
+                    cache["tables"] = TableList(db);
+                    cache["manifest"] = manifestNumber.ToString(CultureInfo.InvariantCulture);
+                    result.BlocksRead = db.Stats.BlocksRead;
+                    result.BlocksSkipped = db.Stats.BlocksSkipped;
+                    result.Milliseconds = sw.ElapsedMilliseconds;
+                    WriteState(Path.Combine(outDir, "state.json"), result, versions);
                 }
-
-                var hashes = new Dictionary<long, RegionData>();
-                var seen = new Dictionary<long, bool[]>();
-                var seenChunks = new HashSet<ulong>();
-                var pending = new Dictionary<long, List<ChunkResult>>();
-                long pendingBytes = 0;
-
-                int gx = 0, gz = 0;
-                bool inGroup = false;
-                ulong hash = 0;
-                var group = new List<KeyValuePair<int, byte[]>>();
-                Action flush = () =>
-                {
-                    if (!inGroup || group.Count == 0) return;
-                    int rx = gx >> 5, rz = gz >> 5, ci = (gz & 31) * 32 + (gx & 31);
-                    long key = RegionKey.Of(rx, rz);
-                    bool[] sn;
-                    if (!seen.TryGetValue(key, out sn)) seen[key] = sn = new bool[1024];
-                    sn[ci] = true;
-                    seenChunks.Add(KeyFilter.ChunkPrefix(gx, gz));
-                    stats.Chunks++;
-                    RegionData hr;
-                    if (!hashes.TryGetValue(key, out hr))
-                    {
-                        hr = existing.Contains(key) ? RegionData.Load(TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, true) : null;
-                        if (hr == null) hr = new RegionData();
-                        hashes[key] = hr;
-                    }
-                    if (hr.IsPresent(ci) && hr.Hash[ci] == hash && !forced.Contains(key)) return;
-                    Throttle.Tick();
-                    var cr = ColumnScanner.Scan(gx, gz, group, stats);
-                    cr.Hash = hash;
-                    stats.ChunksDecoded++;
-                    List<ChunkResult> l;
-                    if (!pending.TryGetValue(key, out l)) pending[key] = l = new List<ChunkResult>();
-                    l.Add(cr);
-                    pendingBytes += ChunkResult.ApproxBytes;
-                    if (pendingBytes > o.MemoryBudget)
-                    {
-                        foreach (var kv in pending) { spool.Write(kv.Key, kv.Value); result.SpooledChunks += kv.Value.Count; }
-                        pending.Clear();
-                        pendingBytes = 0;
-                    }
-                };
-                foreach (var e in db.Entries(filter))
-                {
-                    Throttle.Tick();
-                    ChunkKey c;
-                    if (!ChunkKey.TryParse(e.Key, out c) || c.Dimension != Dimension || c.Tag != ChunkKey.TagSubChunkPrefix) continue;
-                    if (!inGroup || c.X != gx || c.Z != gz)
-                    {
-                        flush();
-                        group = new List<KeyValuePair<int, byte[]>>();
-                        gx = c.X;
-                        gz = c.Z;
-                        inGroup = true;
-                        hash = 14695981039346656037ul;
-                    }
-                    hash = Fnv(Fnv(hash, e.Key), e.Value);
-                    group.Add(new KeyValuePair<int, byte[]>(c.SubIndex, e.Value));
-                }
-                flush();
-                result.ChunksChecked = stats.Chunks;
-                result.ChunksDecoded = stats.ChunksDecoded;
-
-                // Chunks to clear. Whole scan: every cached chunk not seen. Filtered: the dirty chunks of the index not seen.
-                var gone = new Dictionary<long, bool[]>();
-                var index = new HashSet<ulong>(seenChunks);
-                if (filter != null)
-                {
-                    foreach (var p in oldIndex)
-                    {
-                        if (seenChunks.Contains(p)) continue;
-                        int x, z;
-                        KeyFilter.Chunk(p, out x, out z);
-                        if (!filter.Contains(p)) { index.Add(p); continue; }
-                        long key = RegionKey.Of(x >> 5, z >> 5);
-                        bool[] g;
-                        if (!gone.TryGetValue(key, out g)) gone[key] = g = new bool[1024];
-                        g[(z & 31) * 32 + (x & 31)] = true;
-                    }
-                }
-                result.Chunks = index.Count;
-
-                // Regions to compose: new results, deleted chunks, whole regions gone.
-                var dirty = new SortedSet<long>(Comparer<long>.Create(RegionKey.CompareRowMajor));
-                foreach (var k in pending.Keys) dirty.Add(k);
-                foreach (var k in spool.Regions) dirty.Add(k);
-                if (filter != null)
-                    foreach (var k in gone.Keys) { if (existing.Contains(k)) dirty.Add(k); }
-                else
-                {
-                    foreach (var kv in hashes)
-                    {
-                        bool[] sn = seen[kv.Key];
-                        for (int ci = 0; ci < 1024; ci++)
-                            if (kv.Value.IsPresent(ci) && !sn[ci]) { dirty.Add(kv.Key); break; }
-                    }
-                    foreach (var k in existing) if (!seen.ContainsKey(k)) dirty.Add(k);
-                }
-
-                var compose = new Compose { OutDir = outDir, Existing = existing, Dirty = dirty, Versions = versions, Generation = generation, Result = result };
-                while (dirty.Count > 0)
-                {
-                    long key = dirty.Min;
-                    dirty.Remove(key);
-                    Throttle.Tick();
-                    int rx = RegionKey.X(key), rz = RegionKey.Z(key);
-                    var r = existing.Contains(key) ? RegionData.Load(TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, false) : null;
-                    var oldBottom = r != null ? r.BottomRow() : null;
-                    if (r == null) r = RegionData.Empty(rx, rz);
-                    bool modified = false;
-                    bool[] sn, g;
-                    seen.TryGetValue(key, out sn);
-                    gone.TryGetValue(key, out g);
-                    for (int ci = 0; ci < 1024; ci++)
-                    {
-                        bool clear = filter != null ? g != null && g[ci] : sn == null || !sn[ci];
-                        if (clear && r.IsPresent(ci)) { r.Clear(ci); result.ChunksDeleted++; modified = true; }
-                    }
-                    foreach (var c in spool.Read(key)) { r.Apply(c); modified = true; }
-                    List<ChunkResult> l;
-                    if (pending.TryGetValue(key, out l)) { foreach (var c in l) r.Apply(c); modified = true; pending.Remove(key); }
-                    FinishRegion(compose, r, oldBottom, modified);
-                }
-                WriteOverviews(compose);
-
-                result.Recoloured = forced.Count;
-                stale.ExceptWith(forced);
-                stale.RemoveWhere(k => !existing.Contains(k));
-                result.RecolourPending = stale.Count;
-                WriteRegionList(recolourPath, stale);
-                WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
-                WriteChunkIndex(indexPath, index);
-                cache["tables"] = TableList(db);
-                cache["manifest"] = manifestNumber.ToString(CultureInfo.InvariantCulture);
-                result.BlocksRead = db.Stats.BlocksRead;
-                result.BlocksSkipped = db.Stats.BlocksSkipped;
-                result.Milliseconds = sw.ElapsedMilliseconds;
-                WriteState(Path.Combine(outDir, "state.json"), result, versions);
+            }
+            finally
+            {
+                foreach (var dr in dims) if (dr != null && dr.Spool != null) dr.Spool.Dispose();
             }
             cache["format"] = CacheFormat.ToString(CultureInfo.InvariantCulture);
             cache["colours"] = colours;
             cache["generation"] = generation.ToString(CultureInfo.InvariantCulture);
             cache["maxFile"] = maxFile.ToString(CultureInfo.InvariantCulture);
             cache["signature"] = signature;
+            cache["dimensions"] = DimensionsDrawn;
             WriteKeyValues(cachePath, cache);
             return result;
+        }
+
+        // The state of one dimension during a database run.
+        sealed class DimensionRun
+        {
+            public int D;
+            public HashSet<long> Existing;                 // regions with tiles (level 0 .dat)
+            public string IndexPath, RecolourPath;
+            public ulong[] OldIndex;                       // chunks.bin of the last run; null: none (or a full rebuild)
+            public SortedSet<long> Stale;                  // regions still drawn with older map colours
+            public HashSet<long> Forced;                   // regions redrawn for new colours in this run
+            public Spool Spool;
+            public HashSet<ulong> Index;                   // the chunks the cache holds after this run
+            public readonly Dictionary<long, RegionData> Hashes = new Dictionary<long, RegionData>();
+            public readonly Dictionary<long, bool[]> Seen = new Dictionary<long, bool[]>();
+            public readonly HashSet<ulong> SeenChunks = new HashSet<ulong>();
+            public readonly Dictionary<long, List<ChunkResult>> Pending = new Dictionary<long, List<ChunkResult>>();
+        }
+
+        // Regions of a dimension that have tiles (level 0 .dat).
+        internal static HashSet<long> ExistingRegions(string outDir, int dimension)
+        {
+            var existing = new HashSet<long>();
+            var tile0 = TileDir(outDir, dimension, 0);
+            if (Directory.Exists(tile0))
+                foreach (var f in Directory.GetFiles(tile0, "*.dat"))
+                {
+                    int rx, rz;
+                    if (ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
+                }
+            return existing;
         }
 
         static void MarkSouth(int rx, int rz, HashSet<long> existing, SortedSet<long> dirty, WorkerResult result)
@@ -2741,9 +2844,9 @@ namespace MinecraftServerPanel.Minimap
                 && int.TryParse(m.Groups[2].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out z);
         }
 
-        internal static string VersionKey(int level, int x, int z)
+        internal static string VersionKey(int dimension, int level, int x, int z)
         {
-            return Dimension + " " + level + " " + x.ToString(CultureInfo.InvariantCulture) + " " + z.ToString(CultureInfo.InvariantCulture);
+            return dimension.ToString(CultureInfo.InvariantCulture) + " " + level.ToString(CultureInfo.InvariantCulture) + " " + x.ToString(CultureInfo.InvariantCulture) + " " + z.ToString(CultureInfo.InvariantCulture);
         }
 
         internal static Dictionary<string, int> ReadVersions(string path)
@@ -2780,18 +2883,29 @@ namespace MinecraftServerPanel.Minimap
             return sb.Append('"').ToString();
         }
 
+        // state.json. "bounds": the region tiles (level 0) of the overworld, { minRx, maxRx, minRz, maxRz } or null (as before the
+        // other dimensions were drawn); "dimensions": { "0": { "bounds": ..., "tiles": n }, "1": ..., "2": ... }, the same for every
+        // dimension (tiles: its tiles of all levels; a dimension without chunks has "bounds": null, "tiles": 0); "tiles": all tiles.
         internal static void WriteState(string path, WorkerResult r, Dictionary<string, int> versions)
         {
-            int minX = 0, maxX = -1, minZ = 0, maxZ = -1;
-            bool any = false;
+            var minX = new int[Dimensions];
+            var maxX = new int[Dimensions];
+            var minZ = new int[Dimensions];
+            var maxZ = new int[Dimensions];
+            var any = new bool[Dimensions];
+            var count = new int[Dimensions];
             foreach (var k in versions.Keys)
             {
                 var p = k.Split(' ');
-                if (p.Length != 4 || p[1] != "0") continue;
+                int d;
+                if (p.Length != 4 || !int.TryParse(p[0], NumberStyles.None, CultureInfo.InvariantCulture, out d) || d >= Dimensions) continue;
+                count[d]++;
+                if (p[1] != "0") continue;
                 int x = int.Parse(p[2], CultureInfo.InvariantCulture), z = int.Parse(p[3], CultureInfo.InvariantCulture);
-                if (!any) { minX = maxX = x; minZ = maxZ = z; any = true; }
-                minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minZ = Math.Min(minZ, z); maxZ = Math.Max(maxZ, z);
+                if (!any[d]) { minX[d] = maxX[d] = x; minZ[d] = maxZ[d] = z; any[d] = true; }
+                minX[d] = Math.Min(minX[d], x); maxX[d] = Math.Max(maxX[d], x); minZ[d] = Math.Min(minZ[d], z); maxZ[d] = Math.Max(maxZ[d], z);
             }
+            Func<int, string> bounds = i => any[i] ? "{ \"minRx\": " + minX[i] + ", \"maxRx\": " + maxX[i] + ", \"minRz\": " + minZ[i] + ", \"maxRz\": " + maxZ[i] + " }" : "null";
             var st = r.Render;
             var db = r.Db;
             var sb = new StringBuilder();
@@ -2801,7 +2915,11 @@ namespace MinecraftServerPanel.Minimap
             sb.Append("  \"time\": ").Append(Json(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))).Append(",\r\n");
             sb.Append("  \"mode\": ").Append(Json(r.Mode ?? "directory")).Append(",\r\n");
             sb.Append("  \"colours\": ").Append(Json(r.Colours ?? MapPalette.BuiltinKey)).Append(", \"recolourPending\": ").Append(r.RecolourPending).Append(",\r\n");
-            sb.Append("  \"bounds\": ").Append(any ? "{ \"minRx\": " + minX + ", \"maxRx\": " + maxX + ", \"minRz\": " + minZ + ", \"maxRz\": " + maxZ + " }" : "null").Append(",\r\n");
+            sb.Append("  \"bounds\": ").Append(bounds(0)).Append(",\r\n");
+            sb.Append("  \"dimensions\": {");
+            for (int d = 0; d < Dimensions; d++)
+                sb.Append(d == 0 ? " " : ", ").Append(Json(d.ToString(CultureInfo.InvariantCulture))).Append(": { \"bounds\": ").Append(bounds(d)).Append(", \"tiles\": ").Append(count[d]).Append(" }");
+            sb.Append(" },\r\n");
             sb.Append("  \"tiles\": ").Append(versions.Count).Append(",\r\n");
             sb.Append("  \"lastRun\": { \"ms\": ").Append(r.Milliseconds).Append(", \"fullRebuild\": ").Append(r.FullRebuild ? "true" : "false")
                 .Append(", \"chunks\": ").Append(r.Chunks).Append(", \"decoded\": ").Append(r.ChunksDecoded).Append(", \"deleted\": ").Append(r.ChunksDeleted)
@@ -2941,6 +3059,7 @@ namespace MinecraftServerPanel.Minimap
         public string SnapshotMutex = SnapshotManager.SnapshotMutexName;
         public TimeSpan SnapshotMutexWait = TimeSpan.FromSeconds(30);
         public bool Java;                  // a Java world: region files (r.<x>.<z>.mca) instead of a database (JavaMap.cs JavaSnapshot)
+        public string[] LiveDimensions;    // Java: the Nether's and the End's region folders (index 1, 2; null: none)
     }
 
     class SnapshotResult
@@ -3091,17 +3210,23 @@ namespace MinecraftServerPanel.Minimap
             }
         }
 
-        // Removes snapshot files that are not in the live set (and leftovers: *.tmp, old answers).
+        // Removes snapshot files that are not in the live set (and leftovers: *.tmp, old answers). Java: in the dimension folders too.
         static void Prune(string snap, ICollection<string> live, SnapshotResult r, bool java)
         {
             var keep = new HashSet<string>(live, StringComparer.OrdinalIgnoreCase);
-            foreach (var f in new DirectoryInfo(snap).GetFiles())
+            for (int d = 0; d < (java ? JavaSnapshot.DimensionFolders.Length : 1); d++)
             {
-                bool db = java ? JavaWorld.IsRegionFileName(f.Name) : DbFileName.IsMatch(f.Name);
-                bool leftover = f.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || (f.Name.StartsWith("ready-", StringComparison.OrdinalIgnoreCase) && f.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-10));
-                if ((db && !keep.Contains(f.Name)) || leftover)
+                var dir = java ? JavaSnapshot.DimensionDir(snap, d) : snap;
+                if (!Directory.Exists(dir)) continue;
+                foreach (var f in new DirectoryInfo(dir).GetFiles())
                 {
-                    try { f.Delete(); r.Pruned++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    bool db = java ? JavaWorld.IsRegionFileName(f.Name) : DbFileName.IsMatch(f.Name);
+                    var name = java ? JavaSnapshot.ListedName(d, f.Name) : f.Name;
+                    bool leftover = f.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || (d == 0 && f.Name.StartsWith("ready-", StringComparison.OrdinalIgnoreCase) && f.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-10));
+                    if ((db && !keep.Contains(name)) || leftover)
+                    {
+                        try { f.Delete(); r.Pruned++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    }
                 }
             }
         }
@@ -3141,15 +3266,18 @@ namespace MinecraftServerPanel.Minimap
 
         static void TakeStopped(SnapshotOptions o, string snap, SnapshotResult r)
         {
-            var before = Listing(o.LiveDb, o.Java);
+            var before = o.Java ? JavaSnapshot.Listing(o) : Listing(o.LiveDb, false);
             foreach (var name in before.Keys)
             {
                 var target = Path.Combine(snap, name);
                 if (o.Java)
                 {
                     // Region files change in place: copied when they differ from the snapshot's copy (length or header).
-                    if (JavaSnapshot.SameRegionFile(Path.Combine(o.LiveDb, name), target)) continue;
-                    CopyFile(Path.Combine(o.LiveDb, name), target, -1, 0, false);
+                    target = JavaSnapshot.SnapshotPath(snap, name);
+                    var live = JavaSnapshot.LivePath(o, name);
+                    if (JavaSnapshot.SameRegionFile(live, target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    CopyFile(live, target, -1, 0, false);
                 }
                 else if (TableFileName.IsMatch(name))
                 {
@@ -3163,7 +3291,7 @@ namespace MinecraftServerPanel.Minimap
             if (o.BeforeRecheck != null) o.BeforeRecheck();
             // The copy counts only if the server stayed stopped and nothing changed meanwhile.
             if (MutexExists(o.HostMutex) || File.Exists(o.StatusFile) || ServerProcessRunning(o.ServerExe)) { r.Skipped = "the server started while copying"; return; }
-            var after = Listing(o.LiveDb, o.Java);
+            var after = o.Java ? JavaSnapshot.Listing(o) : Listing(o.LiveDb, false);
             if (!before.SequenceEqual(after)) { r.Skipped = "the world changed while copying"; return; }
             Prune(snap, before.Keys, r, o.Java);
             r.Mode = "stopped";
@@ -3226,12 +3354,15 @@ namespace MinecraftServerPanel.Minimap
             if (!Regex.IsMatch(text, "\"Ok\"\\s*:\\s*true") || mode != "hold") { r.Error = "snapshot failed: " + (reason ?? mode); return; }
             if (!world.Success || !string.Equals(JsonUnescape(world.Groups[1].Value), o.World, StringComparison.OrdinalIgnoreCase)) { r.Error = "the snapshot is of another world"; return; }
             var live = new List<string>();
-            foreach (Match f in Regex.Matches(text, "\\{\"Name\":\"([A-Za-z0-9.-]{1,40})\",\"Length\":([0-9]{1,15})\\}"))
+            // Java names may start with a dimension folder ("DIM-1/r.0.0.mca"; JavaSnapshot.ParseListedName).
+            foreach (Match f in Regex.Matches(text, "\\{\"Name\":\"([A-Za-z0-9./-]{1,46})\",\"Length\":([0-9]{1,15})\\}"))
             {
-                var file = new FileInfo(Path.Combine(snap, f.Groups[1].Value));
-                if (!(o.Java ? JavaWorld.IsRegionFileName(file.Name) : DbFileName.IsMatch(file.Name)) || !file.Exists || file.Length != long.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture))
-                { r.Error = "snapshot incomplete: " + file.Name; return; }
-                live.Add(file.Name);
+                var listed = f.Groups[1].Value;
+                var path = o.Java ? JavaSnapshot.SnapshotPath(snap, listed) : DbFileName.IsMatch(listed) ? Path.Combine(snap, listed) : null;
+                var file = path != null ? new FileInfo(path) : null;
+                if (file == null || !file.Exists || file.Length != long.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture))
+                { r.Error = "snapshot incomplete: " + listed; return; }
+                live.Add(listed);
             }
             if (o.Java && live.Count == 0) { r.Error = "snapshot has no region files"; return; }
             if (!o.Java && !live.Any(n => n.Equals("CURRENT", StringComparison.OrdinalIgnoreCase))) { r.Error = "snapshot has no CURRENT"; return; }
@@ -3372,8 +3503,10 @@ namespace MinecraftServerPanel.Minimap
                 && DateTime.UtcNow - new DateTime(lockedTicks, DateTimeKind.Utc) < LockedRetry;
             var snap = SnapshotManager.Take(new SnapshotOptions
             {
-                // Java: the overworld's region folder (the 26.x layout or the classic one; the 26.x path while the world has none).
+                // Java: the overworld's region folder (the 26.x layout or the classic one; the 26.x path while the world has none),
+                // and those of the Nether and the End (any layout; none yet: null).
                 LiveDb = o.Java ? JavaWorld.RegionDir(worldDir, 0) ?? JavaWorld.ModernRegionDir(worldDir, 0) : Path.Combine(worldDir, "db"),
+                LiveDimensions = o.Java ? new[] { null, JavaWorld.RegionDir(worldDir, 1), JavaWorld.RegionDir(worldDir, 2) } : null,
                 OutDir = outDir,
                 World = o.World,
                 CommandsDir = Path.Combine(o.AppDir, "commands"),

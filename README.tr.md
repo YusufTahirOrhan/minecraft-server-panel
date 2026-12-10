@@ -492,7 +492,7 @@ seçin; listede bir oyuncuya tıklamak da onu seçer.
   derin ve en yüksek Y ile Java sunucusunda deneyim seviyesi.
 - **Nerede vakit geçirdiler:** herkes ya da seçili oyuncu için, boyut başına 16 × 16 blokluk karelerde geçirilen süreyi
   gösteren ısı haritası. Bedrock sunucusunda **Dünya haritası** kartı bunu haritanın üstünde de gösterebilir (**Isı
-  haritası**, oyuncu seçimiyle).
+  haritası**, oyuncu seçimiyle; gösterilen boyut için).
 - İkisi de konum örneklerinden hesaplanır: oyuncular bağlıyken ve istatistikler açıkken yönetim süreci konumlarını
   varsayılan olarak saniyede bir alır (**Yönetim** → *Oyuncu konumlarını alma sıklığı*: 0,1 saniyeden 1 dakikaya kadar,
   yalnızca sunucu bilgisayarından). Aynı ayar haritadaki oyuncu noktalarının akıcı hareket etmesini de sağlar. Yalnızca
@@ -512,8 +512,11 @@ Varsayılan olarak kapalıdır. Panelin **Yönetim** bölümünde (yalnızca sun
 seçeneğini açın ve ne sıklıkla yenileneceğini seçin (1, 5, 15, 30 ya da 60 dakika; varsayılan 15). Ardından
 **Dünya haritası** kartı seçili dünyayı üstten gösterir: sürükleyerek kaydırın, fare tekerleği, iki parmak ya da
 +/− düğmeleriyle yakınlaştırın, bir oyuncuyu seçip takip edin. Noktalar bağlı oyunculardır (baktıkları yönle
-birlikte). Şimdilik yalnızca Üst Dünya çizilir. Yeterince yakınlaşınca harita 3B olur (aşağıdaki **3B görünüm**
-bölümüne bakın).
+birlikte). Üst Dünya, Nether ve End ayrı ayrı çizilir; Nether ya da End ziyaret edilip çizildiğinde kartta aralarında
+geçiş yapılan bir liste çıkar (önce Üst Dünya gösterilir; noktalar ve ısı haritası gösterilen boyuta göredir).
+Nether tavanının altı çizilir: ana kaya tavan ve altındaki ilk boşluğa kadar olan katı bloklar atlanır, böylece
+harita tavanın altındaki ilk zemini gösterir. Yeterince yakınlaşınca Üst Dünya haritası 3B olur (aşağıdaki **3B
+görünüm** bölümüne bakın); Nether ve End yalnızca 2B gösterilir.
 
 - **Yalnızca panel çalışırken yenilenir** (panel penceresi açıkken ya da telefondan erişim paneli arka planda açık
   tutarken). Çizim bu bilgisayarda ayrı, düşük öncelikli bir arka plan işlemi olarak yapılır; **Şimdi yenile**

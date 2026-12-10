@@ -198,6 +198,9 @@
       <button type="button" class="button secondary small" id="btnMapZoomIn" title="Yakınlaştır" aria-label="Yakınlaştır" data-i18n-title="map.zoomIn" data-i18n-aria-label="map.zoomIn">+</button>
       <button type="button" class="button secondary small hidden" id="btnMapLeft" title="Sola döndür" aria-label="Sola döndür" data-i18n-title="world3d.rotateLeft" data-i18n-aria-label="world3d.rotateLeft">⟲</button>
       <button type="button" class="button secondary small hidden" id="btnMapRight" title="Sağa döndür" aria-label="Sağa döndür" data-i18n-title="world3d.rotateRight" data-i18n-aria-label="world3d.rotateRight">⟳</button>
+      <select class="small-choice hidden" id="mapDim" aria-label="Gösterilen boyut" data-i18n-aria-label="map.dimension">
+        <option value="0" data-i18n="dimension.0">Üst Dünya</option>
+      </select>
       <select class="small-choice" id="mapPlayer" aria-label="Oyuncuya git" data-i18n-aria-label="map.player">
         <option value="" data-i18n="map.playerChoose">Oyuncuya git…</option>
       </select>
@@ -225,7 +228,7 @@
     <p class="note hidden" id="map3dNote"></p>
     <p class="note warning-text hidden" id="mapNote"></p>
     <p class="note hidden" id="mapHeatNote"></p>
-    <p class="note" id="mapHelp" data-i18n="map.help">Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.</p>
+    <p class="note" id="mapHelp" data-i18n="map.help">Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Nether ve End çizildiyse boyut listesinden seçilir (Nether’de tavanın altındaki zemin gösterilir); noktalar o boyuttaki bağlı oyunculardır.</p>
     <p class="note small-print hidden" id="noteMap3dDisclaimer" data-i18n="world3d.disclaimer">Resmî bir Minecraft ürünü değildir. Mojang veya Microsoft tarafından onaylanmamıştır ve onlarla ilişkili değildir.</p>
   </section>
 
@@ -415,7 +418,7 @@
             <option value="60" data-i18n="management.min60">1 saat</option>
           </select>
         </label>
-        <p class="note hidden" id="noteMinimap" data-local data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp dosyaların kopyası alınır (Bedrock: save hold; Java: save-off ve save-all, ardından save-on); oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.</p>
+        <p class="note hidden" id="noteMinimap" data-local data-i18n="management.minimapNote">Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp dosyaların kopyası alınır (Bedrock: save hold; Java: save-off ve save-all, ardından save-on); oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\minimap klasörü). Üst Dünya, Nether ve End ayrı ayrı çizilir.</p>
         <label class="full hidden" id="rowWorld3dPack" data-local><span data-i18n="management.world3dPack">3B görünüm için doku paketi (isteğe bağlı)</span><input name="world3dPackPath" maxlength="260" autocomplete="off" spellcheck="false" placeholder="örn. D:\bedrock-samples.zip" data-i18n-placeholder="management.world3dPackExample"></label>
         <p class="note hidden" id="noteWorld3dAtlas" data-local role="status"></p>
         <p class="note hidden" id="noteWorld3dPack" data-local data-i18n="management.world3dPackNote">3B görünüm, Minecraft'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\world3d klasörü) ve yalnızca panelinize gösterilir. Java dünyaları da aynı paketle çizilir (blok adları Bedrock karşılıklarına çevrilir). Boş bırakırsanız 3B görünüm düz renklerle çizilir.</p>

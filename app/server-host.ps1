@@ -834,8 +834,9 @@ function Receive-JavaPositionLine([string]$s) {
 # CURRENT, MANIFEST-*, *.log (and tables the worker has not copied yet) are copied to app\minimap\<world key>\snapshot, each
 # cut to the length BDS listed -> 'save resume'. Once 'save hold' was sent, 'save resume' is ALWAYS sent: right after the copy
 # (finally), after $MinimapHoldCapSeconds at the latest, before a shutdown goes on (Start-ServerShutdown) and in the outer catch.
-# Java: 'save-off' -> 'save-all flush' (until "Saved the game") -> the overworld's region files that differ from the snapshot's copy
-# (length or 8 KiB header) are copied whole -> 'save-on', with the same "always resume" rule; Files then lists every region file.
+# Java: 'save-off' -> 'save-all flush' (until "Saved the game") -> the region files that differ from the snapshot's copy (length or
+# 8 KiB header) are copied whole (the overworld's into snapshot\, the Nether's into snapshot\DIM-1, the End's into snapshot\DIM1)
+# -> 'save-on', with the same "always resume" rule; Files then lists every region file ('DIM-1/r.0.0.mca' for the Nether's).
 # The answer for the worker is snapshot\ready-<id>.json (Ok, Mode: hold | locked | refused | error, Reason, Files). The BDS lines
 # of this exchange are not written to the log. No snapshot while the user holds saving from the console ('save hold' typed),
 # during a shutdown, before the server is ready, with the map turned off, or within $MinimapHoldGapSeconds of the last hold.
@@ -1087,6 +1088,19 @@ function Step-JavaMinimapSnapshot($m, [datetime]$now) {
       $listed.Add(@{ Name = $f.Name; Length = [long]$f.Length })
     }
     if ($listed.Count -eq 0) { throw (Get-LocalizedText 'dünyada bölge dosyası yok' 'the world has no region files') }
+    # The Nether and the End (if the world has them yet).
+    foreach ($d in 1, 2) {
+      $dimDir = Get-JavaRegionDir (Join-Path $WorldsDir $m.World) $d
+      if (-not $dimDir) { continue }
+      $folder = $JavaMapDimensionFolders[$d]
+      $targetDir = Join-Path $m.Dir $folder
+      foreach ($f in @(Get-ChildItem -LiteralPath $dimDir -File -Filter 'r.*.mca' | Where-Object { $_.Name -match $JavaRegionFilePattern })) {
+        if (-not [IO.Directory]::Exists($targetDir)) { [void][IO.Directory]::CreateDirectory($targetDir) }
+        $target = Join-Path $targetDir $f.Name
+        if (-not (Test-SameRegionFile $f.FullName $target)) { Copy-SnapshotFile $f.FullName $target $f.Length }
+        $listed.Add(@{ Name = ($folder + '/' + $f.Name); Length = [long]$f.Length })
+      }
+    }
     $m.Listed = $listed.ToArray()
     $m.Ok = $true
     $m.Mode = 'hold'

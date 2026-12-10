@@ -287,6 +287,27 @@ Step-MinimapSnapshot $t0.AddMinutes(5).AddMilliseconds(100)
 [void](Receive-MinimapLine '[12:05:02 INFO]: System chat: Saved the game')
 Step-MinimapSnapshot $t0.AddMinutes(5).AddMilliseconds(200)
 Check ((Read-JavaResult 'j2').Ok -eq $true -and [IO.File]::GetLastWriteTimeUtc((Join-Path $jsnap 'r.0.0.mca')) -eq $copyTime -and ($script:rawItems -join '|') -ceq 'save-off|save-all flush|save-on') 'Java: an unchanged region file is not copied again ("already turned off" accepted)'
+# The Nether (26.x layout) and the End (Bukkit's <world>_the_end): copied into snapshot\DIM-1 and snapshot\DIM1, listed with the folder.
+$jnether = [IO.Path]::Combine($WorldsDir, $jworld, 'dimensions', 'minecraft', 'the_nether', 'region')
+$jend = [IO.Path]::Combine($WorldsDir, ($jworld + '_the_end'), 'DIM1', 'region')
+[void][IO.Directory]::CreateDirectory($jnether)
+[void][IO.Directory]::CreateDirectory($jend)
+[IO.File]::WriteAllBytes((Join-Path $jnether 'r.0.0.mca'), (New-Bytes 300 8))
+[IO.File]::WriteAllBytes((Join-Path $jend 'r.-1.2.mca'), (New-Bytes 200 9))
+$jw = Join-Path $WorldsDir $jworld
+Check ((Get-JavaRegionDir $jw 1) -ceq $jnether -and (Get-JavaRegionDir $jw 2) -ceq $jend -and (Get-JavaRegionDir $jw 0) -ceq $jregion -and $null -eq (Get-JavaRegionDir $jw 3) -and $null -eq (Get-JavaRegionDir (Join-Path $WorldsDir 'none') 1)) 'Java: Nether (26.x) and End (Bukkit) region folders found'
+$script:minimapLastHold = [datetime]::MinValue
+$script:rawItems.Clear()
+Start-MinimapSnapshot 'j2b' $t0.AddMinutes(10)
+[void](Receive-MinimapLine '[12:10:01 INFO]: System chat: Automatic saving is now disabled')
+Step-MinimapSnapshot $t0.AddMinutes(10).AddMilliseconds(100)
+[void](Receive-MinimapLine '[12:10:02 INFO]: System chat: Saved the game')
+Step-MinimapSnapshot $t0.AddMinutes(10).AddMilliseconds(200)
+$jr = Read-JavaResult 'j2b'
+Check ($jr.Ok -eq $true -and @($jr.Files).Count -eq 4 -and @($jr.Files | Where-Object { $_.Name -ceq 'DIM-1/r.0.0.mca' -and $_.Length -eq 300 }).Count -eq 1 -and @($jr.Files | Where-Object { $_.Name -ceq 'DIM1/r.-1.2.mca' -and $_.Length -eq 200 }).Count -eq 1) ('Java: the Nether''s and the End''s files listed with their folder: ' + ($jr | ConvertTo-Json -Compress -Depth 3))
+Check ((Test-SameRegionFile (Join-Path $jnether 'r.0.0.mca') ([IO.Path]::Combine($jsnap, 'DIM-1', 'r.0.0.mca'))) -and (Test-SameRegionFile (Join-Path $jend 'r.-1.2.mca') ([IO.Path]::Combine($jsnap, 'DIM1', 'r.-1.2.mca')))) 'Java: Nether and End copied into DIM-1 and DIM1'
+Remove-Item -LiteralPath ([IO.Path]::Combine($WorldsDir, $jworld, 'dimensions', 'minecraft', 'the_nether')) -Recurse -Force
+Remove-Item -LiteralPath (Join-Path $WorldsDir ($jworld + '_the_end')) -Recurse -Force
 # save-all fails: save-on, error.
 Reset-JavaMapState
 Start-MinimapSnapshot 'j3' $t0

@@ -333,6 +333,26 @@ namespace MinecraftServerPanel.Minimap
             return null;
         }
 
+        // The world folder of an overworld region folder (<world>\region or <world>\dimensions\minecraft\overworld\region); null
+        // if the folder is neither (e.g. the map's snapshot).
+        internal static string WorldOfRegionDir(string regionDir)
+        {
+            var dir = regionDir.TrimEnd('\\');
+            if (!string.Equals(Path.GetFileName(dir), "region", StringComparison.OrdinalIgnoreCase)) return null;
+            var parent = Path.GetDirectoryName(dir);
+            if (parent == null) return null;
+            var candidates = new List<string> { parent };
+            var dims = Path.GetDirectoryName(Path.GetDirectoryName(parent) ?? "");
+            if (dims != null && string.Equals(Path.GetFileName(dims), "dimensions", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(dims) != null)
+                candidates.Insert(0, Path.GetDirectoryName(dims));
+            foreach (var w in candidates)
+            {
+                var r = RegionDir(w, 0);
+                if (r != null && string.Equals(Path.GetFullPath(r).TrimEnd('\\'), Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase)) return w;
+            }
+            return null;
+        }
+
         // Region files of a folder (r.<x>.<z>.mca); empty if the folder does not exist.
         internal static List<FileInfo> RegionFiles(string dir)
         {
@@ -763,14 +783,47 @@ namespace MinecraftServerPanel.Minimap
     }
 
     // ------------------------------------------------------------------------------------------------ renderer
-    // Renders a folder of region files (the snapshot) into the same tiles as Minimap.cs MinimapWorker: tiles\0\<level>\<x>_<z>.png,
-    // the region data (.dat with a hash per chunk), tiles.txt, state.json, cache.txt (format "java-1", the colours, a stamp per region
-    // file). Incremental: a region file whose length and time are those of the last run is not read; in a changed one only the
-    // chunks whose stored bytes changed are decoded. A Java region (32 x 32 chunks) is exactly one tile. New map colours redraw a
-    // few regions per run (WorkerOptions.RecolourRegions), as for Bedrock.
+    // Renders the region files of the three dimensions (the snapshot: its own files are the overworld, DIM-1\ the Nether and DIM1\
+    // the End; JavaSnapshot) into the same tiles as Minimap.cs MinimapWorker: tiles\<d>\<level>\<x>_<z>.png, the region data (.dat
+    // with a hash per chunk), tiles.txt, state.json, cache.txt (format "java-1", the colours, a stamp per region file: "regions" for
+    // the overworld, "regions.1" and "regions.2" for the others). Incremental: a region file whose length and time are those of the
+    // last run is not read; in a changed one only the chunks whose stored bytes changed are decoded. A Java region (32 x 32 chunks)
+    // is exactly one tile. New map colours redraw a few regions per dimension and run (WorkerOptions.RecolourRegions), as for
+    // Bedrock. A cache from before the Nether and the End were drawn stays as it is: their files are simply all new.
     static class JavaRender
     {
         internal const string CacheFormat = "java-1";
+
+        // Region folders of the dimensions for a render source (index = dimension; null: none). The snapshot keeps the Nether and
+        // the End in subfolders; a world's own overworld region folder (manual mode) finds them with JavaWorld.RegionDir.
+        internal static string[] DimensionDirs(string source)
+        {
+            var dirs = new string[MinimapWorker.Dimensions];
+            dirs[0] = source;
+            string world = null;
+            bool snapshot = false;
+            for (int d = 1; d < dirs.Length; d++) if (Directory.Exists(JavaSnapshot.DimensionDir(source, d))) snapshot = true;
+            if (!snapshot) world = JavaWorld.WorldOfRegionDir(source);
+            for (int d = 1; d < dirs.Length; d++)
+            {
+                if (snapshot) { var sub = JavaSnapshot.DimensionDir(source, d); if (Directory.Exists(sub)) dirs[d] = sub; }
+                else if (world != null) dirs[d] = JavaWorld.RegionDir(world, d);
+            }
+            return dirs;
+        }
+
+        static Dictionary<long, FileInfo> RegionFilesOf(string dir)
+        {
+            var files = new Dictionary<long, FileInfo>();
+            foreach (var f in JavaWorld.RegionFiles(dir))
+            {
+                int x, z;
+                if (JavaWorld.ParseRegionName(f.Name, out x, out z) && Math.Abs(x) <= 4000 && Math.Abs(z) <= 4000) files[RegionKey.Of(x, z)] = f;
+            }
+            return files;
+        }
+
+        static string StampKey(int dimension) { return dimension == 0 ? "regions" : "regions." + dimension.ToString(CultureInfo.InvariantCulture); }
 
         sealed class Stamp { public long Length, Ticks; public int Chunks; }
 
@@ -814,22 +867,22 @@ namespace MinecraftServerPanel.Minimap
             Directory.CreateDirectory(outDir);
             var cachePath = Path.Combine(outDir, "cache.txt");
             var cache = MinimapWorker.ReadKeyValues(cachePath);
-            var files = new Dictionary<long, FileInfo>();
-            foreach (var f in JavaWorld.RegionFiles(source))
-            {
-                int x, z;
-                if (JavaWorld.ParseRegionName(f.Name, out x, out z) && Math.Abs(x) <= 4000 && Math.Abs(z) <= 4000) files[RegionKey.Of(x, z)] = f;
-            }
-            var signature = Signature(files.Values.ToList());
+            var dirs = DimensionDirs(source);
+            var allFiles = new Dictionary<long, FileInfo>[dirs.Length];
+            for (int d = 0; d < dirs.Length; d++) allFiles[d] = RegionFilesOf(dirs[d]);
+            // The overworld's part is the signature an older cache has; the other dimensions are added only when they have files.
+            var signature = Signature(allFiles[0].Values.ToList());
+            for (int d = 1; d < dirs.Length; d++)
+                if (allFiles[d].Count > 0) signature += " " + d.ToString(CultureInfo.InvariantCulture) + Signature(allFiles[d].Values.ToList());
             string s;
             int generation = cache.TryGetValue("generation", out s) ? int.Parse(s, CultureInfo.InvariantCulture) : 0;
             bool formatOk = cache.TryGetValue("format", out s) && s == CacheFormat;
             var colours = o.Palette != null && !string.IsNullOrEmpty(o.Palette.Key) ? o.Palette.Key : MapPalette.BuiltinKey;
             var oldColours = cache.TryGetValue("colours", out s) ? s : MapPalette.BuiltinKey;
-            var recolourPath = Path.Combine(outDir, "recolour.txt");
-            bool recolour = colours != oldColours || File.Exists(recolourPath);
+            bool recolour = colours != oldColours || MinimapWorker.RecolourPending(outDir);
+            bool dimensionsOk = cache.TryGetValue("dimensions", out s) && s == MinimapWorker.DimensionsDrawn;
             result.Colours = colours;
-            if (!o.Force && !recolour && formatOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(MinimapWorker.TileDir(outDir, 0)))
+            if (!o.Force && !recolour && formatOk && dimensionsOk && cache.TryGetValue("signature", out s) && s == signature && Directory.Exists(MinimapWorker.TileDir(outDir, 0)))
             {
                 result.Unchanged = true;
                 result.Generation = generation;
@@ -845,15 +898,41 @@ namespace MinecraftServerPanel.Minimap
             generation++;
             result.Generation = generation;
             var versions = result.FullRebuild ? new Dictionary<string, int>(StringComparer.Ordinal) : MinimapWorker.ReadVersions(Path.Combine(outDir, "tiles.txt"));
-            var oldStamps = result.FullRebuild ? new Dictionary<long, Stamp>() : ParseStamps(cache.TryGetValue("regions", out s) ? s : null);
-            var tile0 = MinimapWorker.TileDir(outDir, 0);
-            var existing = new HashSet<long>();
-            if (Directory.Exists(tile0))
-                foreach (var f in Directory.GetFiles(tile0, "*.dat"))
-                {
-                    int rx, rz;
-                    if (MinimapWorker.ParseTileName(Path.GetFileNameWithoutExtension(f), out rx, out rz)) existing.Add(RegionKey.Of(rx, rz));
-                }
+            var blocks = new JavaBlocks();
+            long chunks = 0;
+            for (int d = 0; d < dirs.Length; d++)
+            {
+                var stamps = RenderDimension(o, d, outDir, allFiles[d], cache, colours, oldColours, versions, generation, blocks, stats, result);
+                chunks += stamps.Values.Sum(x => (long)x.Chunks);
+                if (d == 0 || stamps.Count > 0) cache[StampKey(d)] = StampList(stamps);
+                else cache.Remove(StampKey(d));
+            }
+
+            result.ChunksChecked = stats.Chunks;
+            result.ChunksDecoded = stats.ChunksDecoded;
+            result.Chunks = chunks;
+            result.Filtered = result.DirtyChunks < allFiles.Sum(x => x.Count);
+            MinimapWorker.WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
+            result.Milliseconds = sw.ElapsedMilliseconds;
+            MinimapWorker.WriteState(Path.Combine(outDir, "state.json"), result, versions);
+            cache["format"] = CacheFormat;
+            cache["colours"] = colours;
+            cache["generation"] = generation.ToString(CultureInfo.InvariantCulture);
+            cache["signature"] = signature;
+            cache["dimensions"] = MinimapWorker.DimensionsDrawn;
+            foreach (var k in new[] { "tables", "manifest", "maxFile" }) cache.Remove(k);
+            MinimapWorker.WriteKeyValues(cachePath, cache);
+            return result;
+        }
+
+        // One dimension of a run: its regions drawn, its recolour list written; returns the stamps of its region files.
+        static Dictionary<long, Stamp> RenderDimension(WorkerOptions o, int dimension, string outDir, Dictionary<long, FileInfo> files, Dictionary<string, string> cache,
+            string colours, string oldColours, Dictionary<string, int> versions, int generation, JavaBlocks blocks, RenderStats stats, WorkerResult result)
+        {
+            string s;
+            var oldStamps = result.FullRebuild ? new Dictionary<long, Stamp>() : ParseStamps(cache.TryGetValue(StampKey(dimension), out s) ? s : null);
+            var existing = MinimapWorker.ExistingRegions(outDir, dimension);
+            var recolourPath = MinimapWorker.DimensionFile(outDir, "recolour", ".txt", dimension);
             var stale = MinimapWorker.Compose.NewDirty();
             if (!result.FullRebuild)
             {
@@ -876,17 +955,15 @@ namespace MinecraftServerPanel.Minimap
             var dirty = MinimapWorker.Compose.NewDirty();
             foreach (var k in toRead) dirty.Add(k);
             foreach (var k in existing) if (!files.ContainsKey(k)) dirty.Add(k);
-            result.DirtyChunks = toRead.Count;
-            result.Filtered = toRead.Count < files.Count;
-            var blocks = new JavaBlocks();
-            var compose = new MinimapWorker.Compose { OutDir = outDir, Existing = existing, Dirty = dirty, Versions = versions, Generation = generation, Result = result };
+            result.DirtyChunks += toRead.Count;
+            var compose = new MinimapWorker.Compose { OutDir = outDir, Dimension = dimension, Existing = existing, Dirty = dirty, Versions = versions, Generation = generation, Result = result };
             while (dirty.Count > 0)
             {
                 long key = dirty.Min;
                 dirty.Remove(key);
                 Throttle.Tick();
                 int rx = RegionKey.X(key), rz = RegionKey.Z(key);
-                var r = existing.Contains(key) ? RegionData.Load(MinimapWorker.TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, false) : null;
+                var r = existing.Contains(key) ? RegionData.Load(MinimapWorker.TilePath(outDir, dimension, 0, rx, rz, ".dat"), rx, rz, false) : null;
                 var oldBottom = r != null ? r.BottomRow() : null;
                 if (r == null) r = RegionData.Empty(rx, rz);
                 bool modified = false;
@@ -934,7 +1011,7 @@ namespace MinecraftServerPanel.Minimap
                                 var one = sec;
                                 list.Add(new KeyValuePair<int, Func<SubChunk>>(one.Y, () => one.Decode(blocks, false)));
                             }
-                            var cr = ColumnScanner.ScanSections(rx * 32 + (ci & 31), rz * 32 + (ci >> 5), list, stats);
+                            var cr = ColumnScanner.ScanSections(rx * 32 + (ci & 31), rz * 32 + (ci >> 5), dimension, list, stats);
                             cr.Hash = hash;
                             r.Apply(cr);
                             stats.ChunksDecoded++;
@@ -947,25 +1024,12 @@ namespace MinecraftServerPanel.Minimap
             }
             MinimapWorker.WriteOverviews(compose);
 
-            result.ChunksChecked = stats.Chunks;
-            result.ChunksDecoded = stats.ChunksDecoded;
-            result.Chunks = stamps.Values.Sum(x => (long)x.Chunks);
-            result.Recoloured = forced.Count;
+            result.Recoloured += forced.Count;
             stale.ExceptWith(forced);
             stale.RemoveWhere(k => !existing.Contains(k));
-            result.RecolourPending = stale.Count;
+            result.RecolourPending += stale.Count;
             MinimapWorker.WriteRegionList(recolourPath, stale);
-            MinimapWorker.WriteVersions(Path.Combine(outDir, "tiles.txt"), versions);
-            result.Milliseconds = sw.ElapsedMilliseconds;
-            MinimapWorker.WriteState(Path.Combine(outDir, "state.json"), result, versions);
-            cache["format"] = CacheFormat;
-            cache["colours"] = colours;
-            cache["generation"] = generation.ToString(CultureInfo.InvariantCulture);
-            cache["signature"] = signature;
-            cache["regions"] = StampList(stamps);
-            foreach (var k in new[] { "tables", "manifest", "maxFile" }) cache.Remove(k);
-            MinimapWorker.WriteKeyValues(cachePath, cache);
-            return result;
+            return stamps;
         }
     }
 
@@ -1012,15 +1076,73 @@ namespace MinecraftServerPanel.Minimap
     }
 
     // ------------------------------------------------------------------------------------------------ snapshot
-    // The map's copy of a Java world: the overworld's region files in minimap\<key>\snapshot (Minimap.cs SnapshotManager with
-    // SnapshotOptions.Java). Region files change in place, so a file is copied when its length or its 8 KiB header (chunk locations
-    // and save times: every chunk write changes them) differs from the copy. Without a hold, changed files are first copied slowly
-    // to snapshot\incoming (a server writing meanwhile is caught later: its header then differs), and moved into the snapshot under
-    // the snapshot lock; the server manager (server-host.ps1, save-off / save-all flush / save-on) or the stopped-server copy then
-    // copies whatever still differs.
+    // The map's copy of a Java world: the overworld's region files in minimap\<key>\snapshot, the Nether's in snapshot\DIM-1 and
+    // the End's in snapshot\DIM1 (Minimap.cs SnapshotManager with SnapshotOptions.Java; the 3D view reads only the overworld's).
+    // Region files change in place, so a file is copied when its length or its 8 KiB header (chunk locations and save times: every
+    // chunk write changes them) differs from the copy. Without a hold, changed files are first copied slowly to <folder>\incoming
+    // (a server writing meanwhile is caught later: its header then differs), and moved into the snapshot under the snapshot lock;
+    // the server manager (server-host.ps1, save-off / save-all flush / save-on) or the stopped-server copy then copies whatever
+    // still differs. Listed names (the host's answer, the stopped-server listing) are "r.<x>.<z>.mca" for the overworld and
+    // "DIM-1/r.<x>.<z>.mca", "DIM1/r.<x>.<z>.mca" for the others.
     static class JavaSnapshot
     {
         internal const string Incoming = "incoming";
+        internal static readonly string[] DimensionFolders = { null, "DIM-1", "DIM1" };
+
+        internal static string DimensionDir(string snap, int dimension) { return dimension == 0 ? snap : Path.Combine(snap, DimensionFolders[dimension]); }
+
+        internal static string ListedName(int dimension, string file) { return dimension == 0 ? file : DimensionFolders[dimension] + "/" + file; }
+
+        // A listed name: its dimension and region file name; false for anything else (other folders, "..", backslashes).
+        internal static bool ParseListedName(string name, out int dimension, out string file)
+        {
+            dimension = 0;
+            file = name ?? "";
+            int slash = file.IndexOf('/');
+            if (slash >= 0)
+            {
+                var folder = file.Substring(0, slash);
+                dimension = Array.IndexOf(DimensionFolders, folder);
+                if (dimension <= 0) return false;
+                file = file.Substring(slash + 1);
+            }
+            return JavaWorld.IsRegionFileName(file);
+        }
+
+        // Path of a listed name inside the snapshot (null if the name is not one).
+        internal static string SnapshotPath(string snap, string name)
+        {
+            int d;
+            string file;
+            return ParseListedName(name, out d, out file) ? Path.Combine(DimensionDir(snap, d), file) : null;
+        }
+
+        // The live region folder of a dimension (null: none).
+        internal static string LiveDir(SnapshotOptions o, int dimension)
+        {
+            if (dimension == 0) return o.LiveDb;
+            return o.LiveDimensions != null && dimension < o.LiveDimensions.Length ? o.LiveDimensions[dimension] : null;
+        }
+
+        // Region files of all live dimensions: listed name -> "length:last write ticks".
+        internal static SortedDictionary<string, string> Listing(SnapshotOptions o)
+        {
+            var d = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int dim = 0; dim < DimensionFolders.Length; dim++)
+                foreach (var f in JavaWorld.RegionFiles(LiveDir(o, dim)))
+                    d[ListedName(dim, f.Name)] = f.Length.ToString(CultureInfo.InvariantCulture) + ":" + f.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+            return d;
+        }
+
+        // The live file of a listed name.
+        internal static string LivePath(SnapshotOptions o, string name)
+        {
+            int d;
+            string file;
+            if (!ParseListedName(name, out d, out file)) return null;
+            var dir = LiveDir(o, d);
+            return dir != null ? Path.Combine(dir, file) : null;
+        }
 
         // Same length and the same header (the first 8 KiB, or the whole file if shorter); false if either is missing.
         internal static bool SameRegionFile(string a, string b)
@@ -1053,39 +1175,47 @@ namespace MinecraftServerPanel.Minimap
 
         internal static void PreCopy(SnapshotOptions o, string snap, SnapshotResult r)
         {
-            var incoming = Path.Combine(snap, Incoming);
-            foreach (var f in JavaWorld.RegionFiles(o.LiveDb))
+            for (int d = 0; d < DimensionFolders.Length; d++)
             {
-                var staged = Path.Combine(incoming, f.Name);
-                try
+                var dir = DimensionDir(snap, d);
+                var incoming = Path.Combine(dir, Incoming);
+                foreach (var f in JavaWorld.RegionFiles(LiveDir(o, d)))
                 {
-                    if (SameRegionFile(f.FullName, File.Exists(staged) ? staged : Path.Combine(snap, f.Name))) continue;
-                    Directory.CreateDirectory(incoming);
-                    if (SnapshotManager.CopyFile(f.FullName, staged, -1, o.CopyBytesPerSecond, false)) r.PreCopied++;
+                    var staged = Path.Combine(incoming, f.Name);
+                    try
+                    {
+                        if (SameRegionFile(f.FullName, File.Exists(staged) ? staged : Path.Combine(dir, f.Name))) continue;
+                        Directory.CreateDirectory(incoming);
+                        if (SnapshotManager.CopyFile(f.FullName, staged, -1, o.CopyBytesPerSecond, false)) r.PreCopied++;
+                    }
+                    catch (IOException) { }                    // removed or locked meanwhile: the copy under the hold decides
+                    catch (UnauthorizedAccessException) { }
                 }
-                catch (IOException) { }                    // removed or locked meanwhile: the copy under the hold decides
-                catch (UnauthorizedAccessException) { }
             }
         }
 
-        // Puts the pre-copied files in place (called with the snapshot lock held) and removes the incoming folder.
+        // Puts the pre-copied files in place (called with the snapshot lock held) and removes the incoming folders.
         internal static void MoveIncoming(string snap)
         {
-            var incoming = Path.Combine(snap, Incoming);
-            if (!Directory.Exists(incoming)) return;
-            foreach (var f in new DirectoryInfo(incoming).GetFiles())
+            for (int d = 0; d < DimensionFolders.Length; d++)
             {
-                try
+                var dir = DimensionDir(snap, d);
+                var incoming = Path.Combine(dir, Incoming);
+                if (!Directory.Exists(incoming)) continue;
+                foreach (var f in new DirectoryInfo(incoming).GetFiles())
                 {
-                    if (!JavaWorld.IsRegionFileName(f.Name)) { f.Delete(); continue; }
-                    var target = Path.Combine(snap, f.Name);
-                    if (File.Exists(target)) File.Delete(target);
-                    File.Move(f.FullName, target);
+                    try
+                    {
+                        if (!JavaWorld.IsRegionFileName(f.Name)) { f.Delete(); continue; }
+                        var target = Path.Combine(dir, f.Name);
+                        if (File.Exists(target)) File.Delete(target);
+                        File.Move(f.FullName, target);
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                try { Directory.Delete(incoming, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
-            try { Directory.Delete(incoming, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 }

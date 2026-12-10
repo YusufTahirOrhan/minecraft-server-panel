@@ -178,8 +178,9 @@
 
   // Underground view (a cut below the top of the world): every block above the cut is gone everywhere in view, so 3D
   // sections load at any zoom and the 2D map (the surface) is never drawn; outside the loaded sections the view stays empty.
-  function loads3d(scale, limits, cut) { return cut !== null && cut !== undefined ? true : is3d(scale, limits); }
-  function showsGround(cut) { return cut === null || cut === undefined; }
+  // flat: the map shows a dimension without a 3D view (the Nether, the End): only the 2D map, at any zoom and cut.
+  function loads3d(scale, limits, cut, flat) { return flat ? false : cut !== null && cut !== undefined ? true : is3d(scale, limits); }
+  function showsGround(cut, flat) { return !!flat || cut === null || cut === undefined; }
 
   // Slider value -> cut: the right end (and anything past it, or not a number) is the surface view (null), the rest is
   // clamped to the world's block range.
@@ -309,7 +310,7 @@ void main() {
 
   // o: { canvas, overlay (2D canvas for player markers), map ({ cx, cz, scale }, shared with panel.js), t, tileUrl(level,
   // x, z) -> URL or null, players() -> [{ name, position }], heat() -> heatmap cells or null, playerColour(name), redraw() (asks panel.js for a frame),
-  // onStatus({ text, note }) }
+  // onStatus({ text, note }), flat() -> true while the map shows a dimension without a 3D view (only the 2D tiles are drawn) }
   function attach(o) {
     if (instance) return instance.api;
     const phone = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -625,10 +626,12 @@ void main() {
     // ---------------------------------------------------------------- drawing
     function view() { return { cx: map.cx, cz: map.cz, ty, scale: map.scale, yaw: spin.yaw, tilt }; }
     function size() { return [canvas.clientWidth, canvas.clientHeight]; }
-    function planeY() { return cut === null ? SEA : Math.min(cut, SEA); }
+    function isFlat() { return !!(o.flat && o.flat()); }
+    function planeY() { return cut === null || isFlat() ? SEA : Math.min(cut, SEA); }
 
     // Camera height: the ground under the centre (top of the loaded chunk there), never above the cut.
     function groundGoal() {
+      if (isFlat()) return SEA;
       const sx = Math.floor(map.cx / SECTION), sz = Math.floor(map.cz / SECTION);
       const s = sections.get(keyOf(sx, sz));
       let y = null;
@@ -663,15 +666,15 @@ void main() {
         if (yawStep(spin, spinAt ? (t0 - spinAt) / 1000 : 0)) again = true;
         spinAt = t0;
       } else spinAt = 0;
-      const v = view(), cam = camera(v, w, h, L);
-      if (loads3d(map.scale, L, cut)) update3d(cam, v);
+      const v = view(), cam = camera(v, w, h, L), flat = isFlat();
+      if (loads3d(map.scale, L, cut, flat)) update3d(cam, v);
       if (t0 - bgAt > 2000) { bg = parseColour(getComputedStyle(document.documentElement).getPropertyValue('--input-bg'), bg); bgAt = t0; }
       if (mipDirty) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, texArray); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); mipDirty = false; }
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(bg[0], bg[1], bg[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      const ready = [...sections.values()].filter((s) => s.mesh);
-      const ground = showsGround(cut);
+      const ready = flat ? [] : [...sections.values()].filter((s) => s.mesh);
+      const ground = showsGround(cut, flat);
       const fading = ground ? ready.filter((s) => t0 - s.readyAt < FADE_MS) : [];
       if (fading.length) again = true;
       // 3D: opaque
@@ -824,7 +827,7 @@ void main() {
       g.clearRect(0, 0, cam.w, cam.h);
       g.font = '600 12px system-ui, sans-serif';
       g.lineJoin = 'round';
-      const three = loads3d(map.scale, L, cut);
+      const three = loads3d(map.scale, L, cut, isFlat());
       // Heatmap overlay (panel.js: o.heat() -> { cell, max, cells: [[cx, cz, seconds]], colours, level }): cells on the ground
       // plane, under the player dots. A cell whose centre is far off screen is skipped.
       const heat = o.heat ? o.heat() : null;
@@ -882,6 +885,7 @@ void main() {
 
     // ---------------------------------------------------------------- status
     function status() {
+      if (isFlat()) { o.onStatus({ text: '', note: '' }); return; }
       const all = [...sections.values()];
       const parts = [];
       if (all.length) {

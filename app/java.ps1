@@ -197,14 +197,32 @@ function Get-JavaEntityData([string]$line) {
   return $null
 }
 
-# Overworld region folder of a Java world folder (r.<x>.<z>.mca files): <world>\dimensions\minecraft\overworld\region (26.x) or
-# <world>\region (older versions); $null if neither exists yet (the same rule as JavaMap.cs JavaWorld.RegionDir).
-function Get-JavaRegionDir([string]$worldDir) {
-  foreach ($d in ([IO.Path]::Combine($worldDir, 'dimensions', 'minecraft', 'overworld', 'region')), (Join-Path $worldDir 'region')) {
+# Region folder of a dimension (0 overworld, 1 Nether, 2 End) of a Java world folder (r.<x>.<z>.mca files), the first that exists
+# of: <world>\dimensions\minecraft\<overworld | the_nether | the_end>\region (26.x), the classic <world>\region, <world>\DIM-1\region,
+# <world>\DIM1\region, and Bukkit's <world>_nether\DIM-1\region, <world>_the_end\DIM1\region; $null if none exists yet (the same
+# rule as JavaMap.cs JavaWorld.RegionDir).
+function Get-JavaRegionDir([string]$worldDir, [int]$dimension = 0) {
+  $modern = @('overworld', 'the_nether', 'the_end')
+  $classic = @($null, 'DIM-1', 'DIM1')
+  $bukkit = @($null, '_nether', '_the_end')
+  if ($dimension -lt 0 -or $dimension -gt 2) { return $null }
+  $candidates = @([IO.Path]::Combine($worldDir, 'dimensions', 'minecraft', $modern[$dimension], 'region'))
+  if ($dimension -eq 0) { $candidates += (Join-Path $worldDir 'region') }
+  else {
+    $candidates += [IO.Path]::Combine($worldDir, $classic[$dimension], 'region')
+    $trimmed = $worldDir.TrimEnd('\')
+    $parent = [IO.Path]::GetDirectoryName($trimmed)
+    if ($parent) { $candidates += [IO.Path]::Combine($parent, ([IO.Path]::GetFileName($trimmed) + $bukkit[$dimension]), $classic[$dimension], 'region') }
+  }
+  foreach ($d in $candidates) {
     if ([IO.Directory]::Exists($d)) { return $d }
   }
   return $null
 }
+
+# Folders of the map snapshot for the Nether and the End (the overworld's files are the snapshot's own; JavaMap.cs JavaSnapshot).
+# Their files are listed for the worker as '<folder>/r.<x>.<z>.mca'.
+$JavaMapDimensionFolders = @($null, 'DIM-1', 'DIM1')
 
 # Region file names the map copies (JavaMap.cs JavaWorld: r.<x>.<z>.mca).
 $JavaRegionFilePattern = '^r\.-?[0-9]{1,7}\.-?[0-9]{1,7}\.mca$'

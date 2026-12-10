@@ -91,13 +91,23 @@ static partial class ProbeFeatures
         File.WriteAllBytes(Path.Combine(dir, @"tiles\0\0\0_0.png"), png);
         File.WriteAllBytes(Path.Combine(dir, @"tiles\0\0\-1_2.png"), png);
         File.WriteAllBytes(Path.Combine(dir, @"tiles\0\1\0_0.png"), png);
-        File.WriteAllText(Path.Combine(dir, "tiles.txt"), "0 0 -1 2 4\r\n0 0 0 0 3\r\n0 1 0 0 3\r\n1 0 0 0 1\r\nbad line\r\n");
-        File.WriteAllText(Path.Combine(dir, "state.json"), "{\"generation\":4,\"mode\":\"hold\",\"time\":\"2026-12-07T10:00:00Z\"}");
+        // The Nether and the End (tiles\1, tiles\2).
+        var pngNether = new byte[] { 0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10, 4, 5 };
+        var pngEnd = new byte[] { 0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10, 6, 7, 8 };
+        Directory.CreateDirectory(Path.Combine(dir, @"tiles\1\0"));
+        Directory.CreateDirectory(Path.Combine(dir, @"tiles\2\0"));
+        File.WriteAllBytes(Path.Combine(dir, @"tiles\1\0\0_0.png"), pngNether);
+        File.WriteAllBytes(Path.Combine(dir, @"tiles\2\0\3_-4.png"), pngEnd);
+        File.WriteAllText(Path.Combine(dir, "tiles.txt"), "0 0 -1 2 4\r\n0 0 0 0 3\r\n0 1 0 0 3\r\n1 0 0 0 1\r\n2 0 3 -4 2\r\n2 1 1 -2 2\r\nbad line\r\n");
+        File.WriteAllText(Path.Combine(dir, "state.json"), "{\"generation\":4,\"mode\":\"hold\",\"time\":\"2026-12-07T10:00:00Z\",\"bounds\":{\"minRx\":-1,\"maxRx\":0,\"minRz\":0,\"maxRz\":2},"
+            + "\"dimensions\":{\"0\":{\"bounds\":{\"minRx\":-1,\"maxRx\":0,\"minRz\":0,\"maxRz\":2},\"tiles\":3},\"1\":{\"bounds\":{\"minRx\":0,\"maxRx\":0,\"minRz\":0,\"maxRz\":0},\"tiles\":1},"
+            + "\"2\":{\"bounds\":{\"minRx\":3,\"maxRx\":3,\"minRz\":-4,\"maxRz\":-4},\"tiles\":2}}}");
         File.WriteAllText(Path.Combine(dir, "run.txt"), "mode=hold\r\nresult=rendered\r\ntime=2026-12-07T10:00:00Z\r\nms=120\r\nworld=Alpha\r\n");
 
         // Off: no tiles, nothing served.
         var y = J(Get("/api/minimap"));
-        Check(object.Equals(y["enabled"], false) && ((object[])y["tiles"]).Length == 0 && y["state"] == null, "off: enabled false, no tiles", y);
+        Check(object.Equals(y["enabled"], false) && ((object[])y["tiles"]).Length == 0 && y["state"] == null && ((object[])y["dimensions"]).Length == 0
+            && ((Dictionary<string, object>)y["dimensionTiles"]).Count == 0 && D(y, "dimensionBounds", "0") == null, "off: enabled false, no tiles in any dimension", y);
         Equal(Code(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=3")), 404, "off: tile 404", null);
 
         WriteSettings("{\"MinimapEnabled\":true,\"MinimapIntervalMinutes\":15}");
@@ -108,6 +118,15 @@ static partial class ProbeFeatures
             && string.Join(",", tiles) == "0 -1 2 4,0 0 0 3,1 0 0 3", "on: world, interval, overworld tiles [l,x,z,v] (" + string.Join(",", tiles) + ")", y);
         Check(object.Equals(D(y, "state", "generation"), 4) && object.Equals(D(y, "run", "result"), "rendered") && object.Equals(D(y, "run", "locked"), false)
             && object.Equals(D(y, "run", "ms"), "120"), "on: state.json and run.txt", y);
+        // The Nether and the End: their own tile lists, the dimensions that have tiles, bounds per dimension (from tiles.txt and state.json).
+        Func<string, string> dimTiles = d => string.Join(",", ((object[])D(y, "dimensionTiles", d)).Select(t => string.Join(" ", ((object[])t).Select(v => v.ToString()))).OrderBy(s => s, StringComparer.Ordinal));
+        Check(string.Join(",", ((object[])y["dimensions"]).Select(v => v.ToString())) == "0,1,2" && dimTiles("1") == "0 0 0 1" && dimTiles("2") == "0 3 -4 2,1 1 -2 2"
+            && D(y, "dimensionTiles", "0") == null, "on: tiles of the Nether and the End listed apart (" + dimTiles("1") + " / " + dimTiles("2") + "), dimensions 0, 1, 2", y);
+        Check(object.Equals(D(y, "dimensionBounds", "0", "minRx"), -1) && object.Equals(D(y, "dimensionBounds", "0", "maxRz"), 2) && object.Equals(D(y, "dimensionBounds", "1", "maxRx"), 0)
+            && object.Equals(D(y, "dimensionBounds", "2", "minRx"), 3) && object.Equals(D(y, "dimensionBounds", "2", "minRz"), -4) && object.Equals(D(y, "dimensionBounds", "2", "maxRz"), -4),
+            "on: bounds per dimension (level 0 tiles)", y);
+        Check(object.Equals(D(y, "state", "bounds", "minRx"), -1) && object.Equals(D(y, "state", "dimensions", "2", "bounds", "minRz"), -4) && object.Equals(D(y, "state", "dimensions", "1", "tiles"), 1),
+            "on: state.json's overworld bounds and bounds per dimension passed on", y);
         Equal(Header(raw, "Cache-Control"), "no-store", "/api/minimap is no-store", null);
         var k = y["key"] as string;
         Check(k != null && System.Text.RegularExpressions.Regex.IsMatch(k, "^[0-9a-f]{12}$"), "on: the map folder's key (part of the tile URLs)", y);
@@ -118,6 +137,15 @@ static partial class ProbeFeatures
             "tile: 200 image/png, the file's bytes", raw.Substring(0, Math.Min(200, raw.Length)));
         Equal(Header(raw, "Cache-Control"), "private, max-age=31536000, immutable", "tile with the current version: cached", null);
         Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=-1&z=2&v=4&k=" + k), "Cache-Control"), "private, max-age=31536000, immutable", "negative x, version 4: cached", null);
+        foreach (var t in new[] { Tuple.Create("d=1&l=0&x=0&z=0&v=1", pngNether, "Nether"), Tuple.Create("d=2&l=0&x=3&z=-4&v=2", pngEnd, "End") })
+        {
+            bytes = SendBytes(Encoding.ASCII.GetBytes("GET /api/minimap/tile?" + t.Item1 + "&k=" + k + " HTTP/1.1\r\nHost: 127.0.0.1:19150\r\nConnection: close\r\n\r\n"));
+            raw = Encoding.GetEncoding(28591).GetString(bytes);
+            Check(Code(raw) == 200 && BodyBytes(bytes).SequenceEqual(t.Item2) && Header(raw, "Cache-Control") == "private, max-age=31536000, immutable",
+                "tile of the " + t.Item3 + " (" + t.Item1 + "): its own file, cached", raw.Substring(0, Math.Min(200, raw.Length)));
+        }
+        Equal(Header(Get("/api/minimap/tile?d=1&l=0&x=0&z=0&v=3&k=" + k), "Cache-Control"), "no-store", "Nether tile with the overworld tile's version: no-store", null);
+        Equal(Code(Get("/api/minimap/tile?d=2&l=0&x=0&z=0&v=3")), 404, "End tile that does not exist (the overworld has one there): 404", null);
         Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=3"), "Cache-Control"), "no-store", "the current version without the folder key: no-store", null);
         Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=3&k=0123456789ab"), "Cache-Control"), "no-store", "the key of another world's map (Bedrock and Java share places and versions): no-store", null);
         Equal(Header(Get("/api/minimap/tile?d=0&l=0&x=0&z=0&v=2&k=" + k), "Cache-Control"), "no-store", "tile with an old version: no-store", null);
@@ -161,15 +189,19 @@ static partial class ProbeFeatures
             Check(Tick(now.AddMinutes(15)) == null && starts.Count == 2, "tick: regions left to redraw with new map colours -> started although idle", null);
             File.Delete(Path.Combine(dir, "recolour.txt"));
             P.GetField("minimapLastStart", SF).SetValue(null, lastStart);
+            File.WriteAllText(Path.Combine(dir, "recolour.2.txt"), "0 0\r\n");
+            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 3, "tick: End regions left to redraw (recolour.2.txt) -> started although idle", null);
+            File.Delete(Path.Combine(dir, "recolour.2.txt"));
+            P.GetField("minimapLastStart", SF).SetValue(null, lastStart);
             File.WriteAllText(Path.Combine(dir, "cache.txt"), "format=2\r\ncolours=atlas-0123456789ab-v1\r\n");
-            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 3, "tick: tiles drawn with a pack's colours, no pack chosen now -> started", null);
+            Check(Tick(now.AddMinutes(15)) == null && starts.Count == 4, "tick: tiles drawn with a pack's colours, no pack chosen now -> started", null);
             P.GetField("minimapLastStart", SF).SetValue(null, lastStart);
             File.WriteAllText(Path.Combine(dir, "cache.txt"), "format=2\r\ncolours=builtin\r\n");
             Equal(Tick(now.AddMinutes(15)), "idle", "tick: tiles in the current (built-in) colours -> idle", null);
             File.WriteAllText(Path.Combine(dir, "cache.txt"), "format=2\r\n");
             Equal(Tick(now.AddMinutes(15)), "idle", "tick: tiles of a version without the colours key count as built-in -> idle", null);
             File.Delete(Path.Combine(dir, "cache.txt"));
-            starts.RemoveRange(1, 2);
+            starts.RemoveRange(1, 3);
             int change = 0;
             Action touch = () => File.WriteAllText(Path.Combine(db, "000001.log"), new string('x', ++change));
             touch();

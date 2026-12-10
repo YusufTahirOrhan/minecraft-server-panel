@@ -42,8 +42,8 @@ static partial class ProbeMinimap
         if (Directory.Exists(Work)) Directory.Delete(Work, true);
         Directory.CreateDirectory(Work);
         var tests = new List<Action> { CrcTests, VarIntTests, HandWrittenTable, TableTests, LogTests, MergeTests, ManifestTests, ChunkKeyTests, InspectTests,
-            DecoderTests, RenderTests, PaletteTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke,
-            JavaNbtTests, JavaRegionFileTests, JavaSectionTests, JavaBlockNameTests, JavaLayoutTests, JavaRenderTests, JavaSnapshotTests };
+            DecoderTests, RenderTests, DimensionTests, PaletteTests, WorkerCommandTests, DirtyFilterTests, SnapshotTests, PanelWorkerTests, ThrottleTests, PerfSmoke,
+            JavaNbtTests, JavaRegionFileTests, JavaSectionTests, JavaBlockNameTests, JavaLayoutTests, JavaRenderTests, JavaDimensionTests, JavaSnapshotTests };
         foreach (var t in tests)
         {
             try { t(); }
@@ -391,6 +391,16 @@ static partial class ProbeMinimap
         public readonly List<Tuple<byte[], ulong, byte, byte[]>> E = new List<Tuple<byte[], ulong, byte, byte[]>>();
         ulong seq = 1;
         public World Sub(int cx, int cz, int sub, SubChunkBuilder s) { s.YIndex = sub; E.Add(DbBuilder.Put(Fx.SubKey(cx, cz, sub), seq++, s.ToArray())); return this; }
+        // A subchunk of another dimension (1 Nether, 2 End).
+        public World DimSub(int cx, int cz, int dim, int sub, SubChunkBuilder s) { s.YIndex = sub; E.Add(DbBuilder.Put(Fx.SubKey(cx, cz, dim, sub), seq++, s.ToArray())); return this; }
+        public World WithoutDim(int cx, int cz, int dim)
+        {
+            var w = new World();
+            var prefix = Fx.ChunkKey(cx, cz, dim, 47, int.MinValue).Take(12).ToArray();
+            foreach (var e in E) if (!(e.Item1.Length == 14 && e.Item1.Take(12).SequenceEqual(prefix))) w.E.Add(e);
+            w.seq = seq;
+            return w;
+        }
         public World Raw(byte[] k, byte[] v) { E.Add(DbBuilder.Put(k, seq++, v)); return this; }
         public World Without(int cx, int cz)
         {
@@ -587,8 +597,8 @@ static partial class ProbeMinimap
         var outDir = Path.Combine(Work, "r-out");
         var r = Render(db, outDir, 32L << 20, false);
         var t00 = Tile(outDir, 0, 0, 0);
-        Check(!r.Unchanged && r.FullRebuild && r.Chunks == 21 && r.ChunksDecoded == 21 && File.Exists(t00) && File.Exists(Tile(outDir, 0, 0, 1)) && File.Exists(Tile(outDir, 0, 1, 0)),
-            "first render: 21 chunks decoded, region tiles 0,0 / 0,1 / 1,0 (" + r.Chunks + " chunks)");
+        Check(!r.Unchanged && r.FullRebuild && r.Chunks == 22 && r.ChunksDecoded == 22 && File.Exists(t00) && File.Exists(Tile(outDir, 0, 0, 1)) && File.Exists(Tile(outDir, 0, 1, 0)),
+            "first render: 21 overworld chunks + 1 Nether chunk decoded, region tiles 0,0 / 0,1 / 1,0 (" + r.Chunks + " chunks)");
         Check(File.Exists(Tile(outDir, 1, 0, 0)) && File.Exists(Tile(outDir, 2, 0, 0)) && File.Exists(Tile(outDir, 3, 0, 0)) && File.Exists(Tile(outDir, 4, 0, 0)) && !File.Exists(Tile(outDir, 5, 0, 0)),
             "overview levels 1..4 written");
 
@@ -613,6 +623,9 @@ static partial class ProbeMinimap
             "water: shallow water shows the sand floor, deep water is plain water (" + H(shallow) + ", " + H(deepPx) + ")");
         Check(Px(t00, 176 + 4, 4) == Px(t00, 192 + 4, 4), "short grass is transparent: same as bare grass block");
         Check((Px(t00, 208 + 4, 4) >> 24) == 0, "Nether-only chunk -> transparent in the overworld");
+        uint ng = Px(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png"), 208 + 4, 4);
+        Check(R(ng) > 200 && G(ng) > 170 && Bl(ng) < 100 && (Px(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png"), 4, 4) >> 24) == 0,
+            "Nether-only chunk -> drawn in the Nether's tile (" + H(ng) + "), nothing else there");
         Check(R(Px(t00, 224 + 4, 16)) < R(Px(t00, 224 + 4, 17)) && R(Px(t00, 224 + 4, 16)) == (int)Math.Round(125 * 0.95 * 0.75), "shading across a chunk border (6 blocks lower -> 0.75)");
         Check(r.Render.UnknownBlocks.ContainsKey("minecraft:mystery_block") && Px(t00, 240 + 4, 4) == MinimapColors.Scale(MinimapColors.HashColour("mystery_block"), 0.95),
             "unknown block: hash colour, counted");
@@ -644,7 +657,7 @@ static partial class ProbeMinimap
         // Compaction-only rewrite: same records in a table with another number -> parsed, nothing decoded or written.
         var db2 = w.Write(Path.Combine(Work, "r-db2"), 20);
         r = Render(db2, outDir, 32L << 20, false);
-        Check(!r.Unchanged && !r.FullRebuild && r.Chunks == 21 && r.ChunksDecoded == 0 && r.Written.Count == 0 && Times(outDir).SequenceEqual(before),
+        Check(!r.Unchanged && !r.FullRebuild && r.Chunks == 22 && r.ChunksDecoded == 0 && r.Written.Count == 0 && Times(outDir).SequenceEqual(before),
             "compaction-only rewrite: no chunk decoded, no tile rewritten");
 
         // One changed chunk (20,10): exactly its region tile + one tile per overview level; pixels differ only inside the chunk
@@ -693,7 +706,7 @@ static partial class ProbeMinimap
         // Restore: lower file numbers than last time -> full rebuild.
         var db6 = w.Write(Path.Combine(Work, "r-db6"), 7);
         r = Render(db6, outDir, 32L << 20, false);
-        Check(r.FullRebuild && r.ChunksDecoded == 21 && File.Exists(Tile(outDir, 0, 1, 0)), "restore (file numbers went back): full rebuild");
+        Check(r.FullRebuild && r.ChunksDecoded == 22 && File.Exists(Tile(outDir, 0, 1, 0)), "restore (file numbers went back): full rebuild");
 
         // Forced spooling (memory budget of one chunk) gives byte-identical tiles.
         var outSpool = Path.Combine(Work, "r-out-spool");
@@ -703,7 +716,123 @@ static partial class ProbeMinimap
         var a1 = Directory.GetFiles(Path.Combine(outPlain, "tiles"), "*.png", SearchOption.AllDirectories).Select(f => f.Substring(outPlain.Length)).OrderBy(f => f).ToList();
         var a2 = Directory.GetFiles(Path.Combine(outSpool, "tiles"), "*.png", SearchOption.AllDirectories).Select(f => f.Substring(outSpool.Length)).OrderBy(f => f).ToList();
         bool same = a1.SequenceEqual(a2) && a1.All(f => File.ReadAllBytes(outPlain + f).SequenceEqual(File.ReadAllBytes(outSpool + f)));
-        Check(rs.SpooledChunks == 21 && same && !Directory.Exists(Path.Combine(outSpool, "spool")), "forced spool: " + a1.Count + " identical PNGs, spool folder removed");
+        Check(rs.SpooledChunks == 22 && same && !Directory.Exists(Path.Combine(outSpool, "spool")) && !Directory.Exists(Path.Combine(outSpool, "spool.1")),
+            "forced spool: " + a1.Count + " identical PNGs, spool folders removed");
+    }
+
+    // ---------------------------------------------------------------- Nether and End
+    // Height of a column (local x, z in the region) from a dimension's region data; -99999 without the region.
+    static int Heights(string outDir, int dim, int rx, int rz, int x, int z)
+    {
+        var reg = RegionData.Load(MinimapWorker.TilePath(outDir, dim, 0, rx, rz, ".dat"), rx, rz, false);
+        return reg == null ? -99999 : reg.Height[z * RegionData.Size + x];
+    }
+
+    static void DimensionTests()
+    {
+        var w = new World();
+        w.Sub(0, 0, 4, Layer("minecraft:stone", 0));   // overworld: stone at y 64
+        // Nether (0,0): a solid roof y 112 .. 127 (subchunk 7), netherrack at y 111 above an air gap (subchunk 6), a netherrack floor
+        // at y 32 with a gold block on it at local (2, 0) (subchunk 2); subchunks 3 .. 5 missing (air).
+        w.DimSub(0, 0, 1, 7, new SubChunkBuilder("minecraft:bedrock"));
+        w.DimSub(0, 0, 1, 6, Layer("minecraft:netherrack", 15));
+        var floor = Layer("minecraft:netherrack", 0);
+        int gold = floor.Add("minecraft:gold_block", null);
+        floor.Set(2, 1, 0, gold);
+        w.DimSub(0, 0, 1, 2, floor);
+        // Nether (1,0): solid from y 0 to 127, no opening -> nothing drawn.
+        for (int i = 0; i < 8; i++) w.DimSub(1, 0, 1, i, new SubChunkBuilder("minecraft:netherrack"));
+        // Nether (2,0): a gold block on the roof line (y 127, never drawn), air below it, a floor at y 40.
+        w.DimSub(2, 0, 1, 7, Layer("minecraft:gold_block", 15));
+        w.DimSub(2, 0, 1, 2, Layer("minecraft:netherrack", 8));
+        // End (0,0): end stone at y 60 (the normal top-down scan); End (-20,5) in region -1,0.
+        w.DimSub(0, 0, 2, 3, Layer("minecraft:end_stone", 12));
+        w.DimSub(-20, 5, 2, 3, Layer("minecraft:end_stone", 12));
+        var db = w.Write(Path.Combine(Work, "d-db1"), 10);
+        var outDir = Path.Combine(Work, "d-out");
+        var r = Render(db, outDir, 32L << 20, false);
+        Check(r.FullRebuild && r.Chunks == 6 && r.ChunksDecoded == 6 && File.Exists(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png")) && File.Exists(MinimapWorker.TilePath(outDir, 2, 0, -1, 0, ".png"))
+            && File.Exists(MinimapWorker.TilePath(outDir, 1, 4, 0, 0, ".png")) && File.Exists(MinimapWorker.TilePath(outDir, 2, 4, -1, 0, ".png")),
+            "dimensions: one run draws the overworld, the Nether and the End (tiles\\1, tiles\\2 with overview levels; " + r.Chunks + " chunks)");
+        Check(Heights(outDir, 0, 0, 0, 0, 0) == 64 && Heights(outDir, 1, 0, 0, 0, 0) == 32 && Heights(outDir, 1, 0, 0, 2, 0) == 33 && Heights(outDir, 1, 0, 0, 3, 0) == 32,
+            "Nether roof: a roofed column shows the floor (y 32, the gold block at y 33), not the bedrock roof");
+        uint ng = Px(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png"), 2, 0);
+        Check(R(ng) > 200 && G(ng) > 150 && Bl(ng) < 100, "Nether roof: the gold block on the floor is drawn (" + H(ng) + ")");
+        Check(Heights(outDir, 1, 0, 0, 16, 0) == ColumnScanner.NoHeight && (Px(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png"), 20, 4) >> 24) == 0,
+            "Nether roof: a column without an opening stays empty");
+        Check(Heights(outDir, 1, 0, 0, 32, 0) == 40, "Nether roof: a block at y 127 and above is never drawn; missing subchunks are air");
+        Check(Heights(outDir, 2, 0, 0, 0, 0) == 60 && Heights(outDir, 2, -1, 0, 192, 80) == 60
+            && (Px(MinimapWorker.TilePath(outDir, 2, 0, 0, 0, ".png"), 40, 4) >> 24) == 0, "End: the top-down scan, the void stays empty");
+        var tiles = File.ReadAllText(Path.Combine(outDir, "tiles.txt"));
+        Check(tiles.Contains("1 0 0 0 1\r\n") && tiles.Contains("2 0 -1 0 1\r\n") && tiles.Contains("2 4 -1 0 1\r\n") && tiles.Contains("0 0 0 0 1\r\n"), "dimensions: tiles.txt lists the tiles of every dimension");
+        var state = File.ReadAllText(Path.Combine(outDir, "state.json"));
+        Check(state.Contains("\"bounds\": { \"minRx\": 0, \"maxRx\": 0, \"minRz\": 0, \"maxRz\": 0 },")
+            && state.Contains("\"dimensions\": { \"0\": { \"bounds\": { \"minRx\": 0, \"maxRx\": 0, \"minRz\": 0, \"maxRz\": 0 }, \"tiles\": 5 }, \"1\": { \"bounds\": { \"minRx\": 0, \"maxRx\": 0, \"minRz\": 0, \"maxRz\": 0 }, \"tiles\": 5 }, \"2\": { \"bounds\": { \"minRx\": -1, \"maxRx\": 0, \"minRz\": 0, \"maxRz\": 0 }, \"tiles\": 10 } },")
+            && state.Contains("\"tiles\": 20,"), "state.json: overworld bounds as before, bounds and tile count per dimension");
+        Check(new FileInfo(Path.Combine(outDir, "chunks.bin")).Length == 8 && new FileInfo(Path.Combine(outDir, "chunks.1.bin")).Length == 3 * 8 && new FileInfo(Path.Combine(outDir, "chunks.2.bin")).Length == 2 * 8
+            && MinimapWorker.ReadKeyValues(Path.Combine(outDir, "cache.txt"))["dimensions"] == "3", "dimensions: a chunk index per dimension; cache.txt says three dimensions are drawn");
+
+        r = Render(db, outDir, 32L << 20, false);
+        Check(r.Unchanged, "dimensions: nothing changed -> fast path");
+
+        // Only a Nether chunk changes: decoded alone, only Nether tiles written.
+        var before = Times(outDir);
+        var w2 = w.WithoutDim(2, 0, 1);
+        w2.DimSub(2, 0, 1, 7, Layer("minecraft:gold_block", 15));
+        w2.DimSub(2, 0, 1, 2, Layer("minecraft:netherrack", 9));
+        var db2 = w2.Write(Path.Combine(Work, "d-db2"), 20);
+        r = Render(db2, outDir, 32L << 20, false);
+        var changed = Times(outDir).Where(kv => !before.ContainsKey(kv.Key) || before[kv.Key] != kv.Value).Select(kv => kv.Key).ToList();
+        Check(!r.FullRebuild && r.Filtered && r.ChunksDecoded == 1 && r.Written.Count == 5 && r.Written.All(p => p.Contains(@"\tiles\1\")) && Heights(outDir, 1, 0, 0, 32, 0) == 41
+            && changed.All(p => p.Contains(@"\tiles\1\")), "dimensions: a changed Nether chunk -> decoded alone, only Nether tiles written (" + string.Join(", ", r.Written.Select(p => p.Substring(outDir.Length))) + ")");
+
+        // An End chunk goes: its region's tiles go; the End's bounds shrink.
+        var w3 = w2.WithoutDim(-20, 5, 2);
+        var db3 = w3.Write(Path.Combine(Work, "d-db3"), 30);
+        r = Render(db3, outDir, 32L << 20, false);
+        state = File.ReadAllText(Path.Combine(outDir, "state.json"));
+        Check(r.ChunksDeleted == 1 && r.RegionsDeleted == 1 && !File.Exists(MinimapWorker.TilePath(outDir, 2, 0, -1, 0, ".png")) && File.Exists(MinimapWorker.TilePath(outDir, 2, 0, 0, 0, ".png"))
+            && state.Contains("\"2\": { \"bounds\": { \"minRx\": 0, \"maxRx\": 0, \"minRz\": 0, \"maxRz\": 0 }, \"tiles\": 5 }"), "dimensions: a removed End chunk -> its region tiles removed, bounds updated");
+
+        // No Nether chunk left: the Nether has no tiles at all.
+        var w4 = w3.WithoutDim(0, 0, 1).WithoutDim(1, 0, 1).WithoutDim(2, 0, 1);
+        var db4 = w4.Write(Path.Combine(Work, "d-db4"), 40);
+        r = Render(db4, outDir, 32L << 20, false);
+        state = File.ReadAllText(Path.Combine(outDir, "state.json"));
+        tiles = File.ReadAllText(Path.Combine(outDir, "tiles.txt"));
+        Check(Directory.GetFiles(Path.Combine(Path.Combine(outDir, "tiles"), "1"), "*", SearchOption.AllDirectories).Length == 0 && !tiles.Contains("\r\n1 ") && !tiles.StartsWith("1 ")
+            && state.Contains("\"1\": { \"bounds\": null, \"tiles\": 0 }") && new FileInfo(Path.Combine(outDir, "chunks.1.bin")).Length == 0,
+            "dimensions: a dimension without chunks has no tiles (bounds null)");
+
+        // New map colours: each dimension redraws RecolourRegions regions per run and keeps its own list.
+        var outRe = Path.Combine(Work, "d-out-recolour");
+        Render(db, outRe, 32L << 20, false);
+        var pal = new MapPalette { Key = "test-dims" };
+        r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outRe, Palette = pal, RecolourRegions = 1 });
+        Check(r.Recoloured == 3 && r.RecolourPending == 1 && File.ReadAllText(Path.Combine(outRe, "recolour.2.txt")) == "0 0\r\n" && !File.Exists(Path.Combine(outRe, "recolour.txt")) && !File.Exists(Path.Combine(outRe, "recolour.1.txt")),
+            "recolour per dimension: one region of each redrawn, the End's second region left in recolour.2.txt");
+        r = MinimapWorker.Render(new WorkerOptions { Source = db, Out = outRe, Palette = pal, RecolourRegions = 1 });
+        Check(r.Recoloured == 1 && r.RecolourPending == 0 && !MinimapWorker.RecolourPending(outRe), "recolour per dimension: the last region redrawn, no list left");
+
+        // A cache from before the other dimensions were drawn (overworld only: no tiles\1, tiles\2, chunks.<d>.bin, "dimensions"):
+        // the overworld tiles are kept (nothing of it decoded or rewritten), the Nether and the End are added in one run.
+        var outOld = Path.Combine(Work, "d-out-old");
+        Render(db, outOld, 32L << 20, false);
+        foreach (var d in new[] { "1", "2" }) Directory.Delete(Path.Combine(Path.Combine(outOld, "tiles"), d), true);
+        foreach (var f in new[] { "chunks.1.bin", "chunks.2.bin" }) File.Delete(Path.Combine(outOld, f));
+        File.WriteAllLines(Path.Combine(outOld, "tiles.txt"), File.ReadAllLines(Path.Combine(outOld, "tiles.txt")).Where(l => l.StartsWith("0 ")).ToArray());
+        var oldCache = MinimapWorker.ReadKeyValues(Path.Combine(outOld, "cache.txt"));
+        oldCache.Remove("dimensions");
+        MinimapWorker.WriteKeyValues(Path.Combine(outOld, "cache.txt"), oldCache);
+        var old0 = Directory.GetFiles(Path.Combine(Path.Combine(outOld, "tiles"), "0"), "*", SearchOption.AllDirectories).ToDictionary(f => f, f => File.GetLastWriteTimeUtc(f));
+        System.Threading.Thread.Sleep(30);
+        r = Render(db, outOld, 32L << 20, false);
+        var now0 = Directory.GetFiles(Path.Combine(Path.Combine(outOld, "tiles"), "0"), "*", SearchOption.AllDirectories).ToDictionary(f => f, f => File.GetLastWriteTimeUtc(f));
+        Check(!r.Unchanged && !r.FullRebuild && !r.Filtered && r.ChunksDecoded == 5 && now0.SequenceEqual(old0) && File.Exists(MinimapWorker.TilePath(outOld, 1, 0, 0, 0, ".png"))
+            && File.Exists(MinimapWorker.TilePath(outOld, 2, 0, -1, 0, ".png")) && File.ReadAllText(Path.Combine(outOld, "tiles.txt")).Contains("0 0 0 0 1\r\n"),
+            "old overworld-only cache: kept (no rebuild, overworld not redrawn), the Nether and the End added (" + r.ChunksDecoded + " decoded)");
+        r = Render(db, outOld, 32L << 20, false);
+        Check(r.Unchanged, "old overworld-only cache: afterwards the fast path again");
     }
 
     // Map colours from a palette (MapPalette; World3D.cs MapColours makes one from the 3D view's atlas, here it is hand-made): only

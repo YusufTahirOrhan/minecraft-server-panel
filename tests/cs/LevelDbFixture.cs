@@ -70,6 +70,8 @@ static class Fx
         return o.ToArray();
     }
     public static byte[] SubKey(int x, int z, int sub) { return ChunkKey(x, z, 0, 47, sub); }
+    // A subchunk key of a dimension (0 overworld, 1 Nether, 2 End: x, z, [dimension], 47, index).
+    public static byte[] SubKey(int x, int z, int dim, int sub) { return ChunkKey(x, z, dim, 47, sub); }
 }
 
 // SSTable writer: prefix-compressed entries (restart every RestartInterval), data blocks of about BlockSize bytes, one index

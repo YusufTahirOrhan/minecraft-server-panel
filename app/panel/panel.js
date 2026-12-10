@@ -264,10 +264,11 @@
       'map.zoomOut': 'Uzaklaştır',
       'map.player': 'Oyuncuya git',
       'map.playerChoose': 'Oyuncuya git…',
+      'map.dimension': 'Gösterilen boyut',
       'map.refresh': 'Şimdi yenile',
       'map.canvasLabel': 'Dünyanın üstten görünümü',
-      'map.help': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
-      'map.help3d': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yeterince yakınlaşınca harita kendiliğinden 3B olur; uzaklaşınca yüklenen yerler 3B kalır, çevresi 2B harita olarak görünür. Döndürmek için Shift ya da sağ tuşla sürükleyin (ya da döndürme düğmelerini veya Q/E tuşunu basılı tutun; kısa basış çeyrek tur). Kesit kaydırıcısı yeraltını gösterir: seçilen yüksekliğin üstü hiç gösterilmez. Yalnızca Üst Dünya gösterilir; noktalar bağlı oyunculardır.',
+      'map.help': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Nether ve End çizildiyse boyut listesinden seçilir (Nether’de tavanın altındaki zemin gösterilir); noktalar o boyuttaki bağlı oyunculardır.',
+      'map.help3d': 'Sürükleyerek kaydırın; tekerlek, iki parmak ya da +/− ile yakınlaştırın. Yeterince yakınlaşınca harita kendiliğinden 3B olur; uzaklaşınca yüklenen yerler 3B kalır, çevresi 2B harita olarak görünür. Döndürmek için Shift ya da sağ tuşla sürükleyin (ya da döndürme düğmelerini veya Q/E tuşunu basılı tutun; kısa basış çeyrek tur). Kesit kaydırıcısı yeraltını gösterir: seçilen yüksekliğin üstü hiç gösterilmez. Nether ve End çizildiyse boyut listesinden seçilir; onlar yalnızca 2B gösterilir (Nether’de tavanın altındaki zemin). Noktalar o boyuttaki bağlı oyunculardır.',
       'map.updated': 'Son güncelleme: {time}',
       'map.never': 'Henüz çizilmedi',
       'map.drawing': 'çiziliyor…',
@@ -279,7 +280,7 @@
       'map.view3dTitle': 'Haritanın ortasına (ya da seçili oyuncuya) 3B görünecek kadar yakınlaş',
       'map.heat': 'Isı haritası',
       'map.heatPlayer': 'Isı haritasındaki oyuncu',
-      'map.heatNote': 'Isı haritası: oyuncuların Üst Dünya’da en çok vakit geçirdiği yerler ({cell}×{cell} blokluk kareler, koyu = çok). Değerler yaklaşıktır; oyuncular bağlıyken konumları {interval} alınır.',
+      'map.heatNote': 'Isı haritası ({dim}): oyuncuların en çok vakit geçirdiği yerler ({cell}×{cell} blokluk kareler, koyu = çok). Değerler yaklaşıktır; oyuncular bağlıyken konumları {interval} alınır.',
       'map.heatOff': 'Isı haritası için Yönetim kartında oyuncu istatistiklerini açın.',
       'map.heatEmpty': 'Bu dünyada henüz konum örneği yok.',
       'player.view3d': '3B',
@@ -452,7 +453,7 @@
       'management.summaryMinimap': 'dünya haritası açık',
       'management.minimap': 'Dünya haritası (panelde üstten görünüm)',
       'management.minimapInterval': 'Harita yenileme aralığı',
-      'management.minimapNote': 'Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp dosyaların kopyası alınır (Bedrock: save hold; Java: save-off ve save-all, ardından save-on); oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\\minimap klasörü). Şimdilik yalnızca Üst Dünya çizilir.',
+      'management.minimapNote': 'Harita bu bilgisayarda, panel açıkken arka planda düşük öncelikle çizilir; panel kapalıyken yenilenmez. Sunucu çalışırken dünya kaydı çok kısa bir süre duraklatılıp dosyaların kopyası alınır (Bedrock: save hold; Java: save-off ve save-all, ardından save-on); oyun bundan etkilenmez. Kopya ve harita diskte aşağı yukarı dünya boyutu kadar yer kaplar (app\\minimap klasörü). Üst Dünya, Nether ve End ayrı ayrı çizilir.',
       'management.world3dPack': '3B görünüm için doku paketi (isteğe bağlı)',
       'management.world3dPackExample': 'örn. D:\\bedrock-samples.zip',
       'management.world3dPackNote': '3B görünüm, Minecraft\'ın resmî Bedrock doku paketinin bu bilgisayardaki kendi kopyanızla dokulu çizilir: bir klasör ya da .zip dosyası (örn. Mojang\'ın bedrock-samples indirmesi ya da kurulu oyundaki resource_packs\\vanilla klasörü). Panel hiçbir doku içermez ve kendiliğinden hiçbir şey indirmez; seçtiğiniz paketten bu bilgisayarda bir doku atlası hazırlanır (app\\world3d klasörü) ve yalnızca panelinize gösterilir. Java dünyaları da aynı paketle çizilir (blok adları Bedrock karşılıklarına çevrilir). Boş bırakırsanız 3B görünüm düz renklerle çizilir.',
@@ -1305,10 +1306,11 @@
       'map.zoomOut': 'Zoom out',
       'map.player': 'Go to player',
       'map.playerChoose': 'Go to player…',
+      'map.dimension': 'Dimension shown',
       'map.refresh': 'Refresh now',
       'map.canvasLabel': 'Top-down view of the world',
-      'map.help': 'Drag to move; zoom with the wheel, two fingers or +/−. Only the Overworld is shown; the dots are the players online.',
-      'map.help3d': 'Drag to move; zoom with the wheel, two fingers or +/−. Zoom in close and the map turns 3D by itself; zoom out again and the loaded places stay 3D with the 2D map around them. Drag with Shift or the right button to rotate (or hold the rotate buttons or Q/E; a short press turns a quarter). The Cut slider shows what is underground: nothing above the chosen height is shown. Only the Overworld is shown; the dots are the players online.',
+      'map.help': 'Drag to move; zoom with the wheel, two fingers or +/−. Once the Nether and the End are drawn, choose them in the dimension list (the Nether shows the ground below its roof); the dots are the players online in that dimension.',
+      'map.help3d': 'Drag to move; zoom with the wheel, two fingers or +/−. Zoom in close and the map turns 3D by itself; zoom out again and the loaded places stay 3D with the 2D map around them. Drag with Shift or the right button to rotate (or hold the rotate buttons or Q/E; a short press turns a quarter). The Cut slider shows what is underground: nothing above the chosen height is shown. Once the Nether and the End are drawn, choose them in the dimension list; they are shown in 2D only (the Nether: the ground below its roof). The dots are the players online in that dimension.',
       'map.updated': 'Last updated: {time}',
       'map.never': 'Not drawn yet',
       'map.drawing': 'drawing…',
@@ -1320,7 +1322,7 @@
       'map.view3dTitle': 'Zoom in on the map centre (or the chosen player) until it is 3D',
       'map.heat': 'Heatmap',
       'map.heatPlayer': 'Player in the heatmap',
-      'map.heatNote': 'Heatmap: where the players spent the most time in the Overworld ({cell}×{cell} block squares, darker = more). The values are approximate; positions are taken {interval} while players are online.',
+      'map.heatNote': 'Heatmap ({dim}): where the players spent the most time ({cell}×{cell} block squares, darker = more). The values are approximate; positions are taken {interval} while players are online.',
       'map.heatOff': 'Turn on the player statistics in the Management card for the heatmap.',
       'map.heatEmpty': 'No position samples in this world yet.',
       'player.view3d': '3D',
@@ -1493,7 +1495,7 @@
       'management.summaryMinimap': 'world map on',
       'management.minimap': 'World map (top-down view in the panel)',
       'management.minimapInterval': 'Map refresh interval',
-      'management.minimapNote': 'The map is drawn on this computer in the background at low priority while the panel is running; it is not refreshed while the panel is closed. While the server runs, saving is paused for a very short moment to copy the world files (Bedrock: save hold; Java: save-off and save-all, then save-on); the game is not affected. The copy and the map take about as much disk space as the world itself (app\\minimap folder). Only the Overworld is drawn for now.',
+      'management.minimapNote': 'The map is drawn on this computer in the background at low priority while the panel is running; it is not refreshed while the panel is closed. While the server runs, saving is paused for a very short moment to copy the world files (Bedrock: save hold; Java: save-off and save-all, then save-on); the game is not affected. The copy and the map take about as much disk space as the world itself (app\\minimap folder). The Overworld, the Nether and the End are drawn separately.',
       'management.world3dPack': 'Texture pack for the 3D view (optional)',
       'management.world3dPackExample': 'e.g. D:\\bedrock-samples.zip',
       'management.world3dPackNote': 'The 3D view is drawn with textures from your own copy of Minecraft\'s official Bedrock resource pack on this computer: a folder or a .zip file (e.g. Mojang\'s bedrock-samples download or the resource_packs\\vanilla folder of an installed game). The panel contains no textures and never downloads anything by itself; a texture atlas is prepared on this computer from the pack you choose (app\\world3d folder) and shown only in your panel. Java worlds are drawn with the same pack (their block names are mapped to the Bedrock ones). Leave it empty to draw the 3D view in flat colours.',
@@ -2178,7 +2180,8 @@
     visible: false,         // the card is on screen (live positions are read only then)
     live: new Map(),        // player name -> { from, to, t0, dur }: the newest sampled position and the glide to it
     liveMs: 1000,           // the host's sampling interval (PositionSampleMs)
-    heat: { on: false, player: '', data: null }   // heatmap overlay (GET /api/stats/heat, Overworld)
+    dim: 0,                 // dimension shown (0 Overworld, 1 Nether, 2 End); kept while the page is open
+    heat: { on: false, player: '', data: null }   // heatmap overlay (GET /api/stats/heat, the dimension shown)
   };
 
   // Game rules shown. A rule the server does not report is not listed.
@@ -3282,6 +3285,7 @@
       const g = date(o.login);
       s.duration.textContent = g ? t('player.onlineFor', { duration: duration((Date.now() - g.getTime()) / 60000) }) : t('player.connectedShort');
       writePosition(s.position, o.position);
+      // 3D exists for the Overworld only (open3d switches the map to it).
       s.view3d.classList.toggle('hidden', !(mapOn() && map.gl && o.position && Number(o.position.dimension) === 0 && o.position.x != null));
       showPermission(s, o);
       s.bedrock.classList.toggle('hidden', !(isJava() && o.bedrock));
@@ -3342,6 +3346,7 @@
 
   function open3d(p) {
     if (!map.gl) return;
+    if (map.dim !== 0) mapSetDim(0);
     if (p && p.position) {
       const select = $('mapPlayer');
       if ([...select.options].some((x) => x.value === p.name)) select.value = p.name;
@@ -6325,7 +6330,8 @@
   // Tiles come from /api/minimap/tile as PNG: level 0 is one region (512 x 512 blocks, 1 px per block), level l shows 2^l
   // regions per side in one 512 px picture. The canvas is drawn only when something changed (one requestAnimationFrame);
   // tile pictures are kept in a small LRU. A tile URL carries its version, so a redrawn tile is loaded again and an
-  // unchanged one comes from the browser cache. Players are the online players with a position in the Overworld.
+  // unchanged one comes from the browser cache. One dimension is shown at a time (map.dim; the list offers the Nether and
+  // the End once they have tiles); players are the online players with a position in that dimension. 3D: Overworld only.
   const MAP_TILE = 512, MAP_LEVELS = 4, MAP_MIN_SCALE = 1 / 16, MAP_MAX_SCALE = 8, MAP_CACHE = 64;
   const MAP_PLAYER_COLORS = ['#2e7d32', '#1565c0', '#6a1b9a', '#c62828', '#ef6c00', '#00838f', '#ad1457', '#4e5d6c'];
 
@@ -6333,17 +6339,53 @@
     if (document.hidden && map.info) return;
     const r = await apiGet('/api/minimap');
     map.info = r;
-    map.versions = new Map(array(r.tiles).filter((x) => Array.isArray(x) && x.length === 4).map((x) => [x[0] + ' ' + x[1] + ' ' + x[2], x[3]]));
+    if (!mapDims().includes(map.dim)) mapSetDim(0);
+    mapVersions();
     renderMap();
   }, () => (!map.info || !map.info.enabled ? 60000 : map.info.running ? 5000 : 30000));
 
   function mapOn() { return !!map.info && map.info.enabled === true; }
 
+  // Dimensions offered: the Overworld always, the Nether and the End once they have tiles (/api/minimap "dimensions").
+  function mapDims() {
+    const r = map.info;
+    return [0].concat(array(r && r.dimensions).map(Number).filter((d) => d === 1 || d === 2));
+  }
+
+  // Tile versions of the dimension shown: "tiles" is the Overworld's, "dimensionTiles" { "1": [...], "2": [...] } the others'.
+  function mapVersions() {
+    const r = map.info;
+    const list = !r ? [] : map.dim === 0 ? array(r.tiles) : array(r.dimensionTiles && r.dimensionTiles[String(map.dim)]);
+    map.versions = new Map(list.filter((x) => Array.isArray(x) && x.length === 4).map((x) => [x[0] + ' ' + x[1] + ' ' + x[2], x[3]]));
+  }
+
+  // Drawn area of the dimension shown ({ minRx, maxRx, minRz, maxRz } in regions), or null.
+  function mapBounds() {
+    const r = map.info;
+    if (!r) return null;
+    const b = r.dimensionBounds && r.dimensionBounds[String(map.dim)];
+    if (b && typeof b === 'object') return b;
+    return map.dim === 0 && r.state && r.state.bounds ? r.state.bounds : null;
+  }
+
+  // Shows another dimension: its tiles, its players and heatmap; the view is fitted to its drawn area again. Following a
+  // player stops; the 3D controls are hidden outside the Overworld.
+  function mapSetDim(d) {
+    if (d === map.dim) return;
+    map.dim = d;
+    map.placed = false;
+    $('mapPlayer').value = '';
+    map.heat.data = null;
+    mapVersions();
+    if (map.info) renderMap();
+    if (map.heat.on) heatTask.now();
+  }
+
   // The map folder's key is in the URL: Bedrock and Java (or a replaced world) can have a tile with the same level, place and
   // version, and the browser keeps tiles for a year.
   function mapTileUrl(level, x, z, v) {
     const k = map.info && typeof map.info.key === 'string' ? '&k=' + encodeURIComponent(map.info.key) : '';
-    return '/api/minimap/tile?d=0&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v + k;
+    return '/api/minimap/tile?d=' + map.dim + '&l=' + level + '&x=' + x + '&z=' + z + '&v=' + v + k;
   }
 
   // Text next to the cut slider (3D renderer only).
@@ -6359,6 +6401,16 @@
     if (!mapOn()) return;
     $('mapWorld').textContent = r.world ? '· ' + r.world : '';
     if (map.gl) mapCutText();
+    // Dimension list (hidden while only the Overworld has a map); the 3D controls only for the Overworld.
+    const dims = mapDims();
+    const dimSelect = $('mapDim');
+    if (dimSelect.dataset.signature !== dims.join(' ') + ' ' + language) {
+      dimSelect.dataset.signature = dims.join(' ') + ' ' + language;
+      dimSelect.replaceChildren(...dims.map((d) => el('option', { value: String(d) }, t('dimension.' + d))));
+    }
+    dimSelect.value = String(map.dim);
+    dimSelect.classList.toggle('hidden', dims.length < 2);
+    for (const id of ['btnMap3d', 'mapCutRow']) $(id).classList.toggle('hidden', !map.gl || map.dim !== 0);
     const st = r.state && typeof r.state === 'object' ? r.state : null;
     const run = r.run && typeof r.run === 'object' ? r.run : null;
     let updated = st && st.time ? t('map.updated', { time: relative(st.time) }) : t('map.never');
@@ -6371,9 +6423,9 @@
     const empty = !r.world ? t('map.noWorld') : map.versions.size ? null : t('map.empty');
     $('mapEmpty').classList.toggle('hidden', !empty);
     $('mapEmpty').textContent = empty || '';
-    if (!map.placed && st && st.bounds) mapFit(st.bounds);
+    if (!map.placed && mapBounds()) mapFit(mapBounds());
     if (map.gl) map.gl.snapshot(String(r.world || '') + ' ' + String(st && st.time || '') + ' ' + String(st && st.generation || ''));
-    if (map.heat.on && map.heat.data && map.heat.data.world !== r.world) heatTask.now();
+    if (map.heat.on && map.heat.data && (map.heat.data.world !== r.world || Number(map.heat.data.dim) !== map.dim)) heatTask.now();
     renderMapHeat();
     mapPlayers();
     mapDraw();
@@ -6394,15 +6446,15 @@
 
   const mapClamp = (s) => Math.min(map.gl ? map.gl.limits.maxScale : MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, s));
 
-  // Online players with a position in the Overworld (positions older than 30 s are not sent by the panel). A live position
-  // (below) replaces the one in the status while the card is on screen.
+  // Online players with a position in the dimension shown (positions older than 30 s are not sent by the panel). A live
+  // position (below) replaces the one in the status while the card is on screen.
   function mapPlayerList() {
     const d = connected() ? state.status : null;
     const now = performance.now();
     return (d ? array(d.players) : []).map((o) => {
       const e = o && o.name ? map.live.get(o.name) : null;
       return e ? Object.assign({}, o, { position: mapLiveAt(e, now) }) : o;
-    }).filter((o) => o && o.name && o.position && Number(o.position.dimension) === 0
+    }).filter((o) => o && o.name && o.position && Number(o.position.dimension) === map.dim
       && Number.isFinite(Number(o.position.x)) && Number.isFinite(Number(o.position.z)));
   }
 
@@ -6447,11 +6499,14 @@
 
   const mapGliding = () => [...map.live.values()].some((e) => e.dur > 0 && performance.now() - e.t0 < e.dur);
 
-  // Heatmap overlay: time per 16 x 16 block cell in the Overworld for everyone or one player, in five orange steps (square
-  // root scale, so a few very busy places do not hide the rest).
+  // Heatmap overlay: time per 16 x 16 block cell in the dimension shown for everyone or one player, in five orange steps
+  // (square root scale, so a few very busy places do not hide the rest).
   const heatTask = task(async () => {
     if (document.hidden || !map.heat.on || !mapOn() || !map.info.world) return;
-    map.heat.data = await apiGet('/api/stats/heat?dim=0&world=' + encodeURIComponent(map.info.world) + '&player=' + encodeURIComponent(map.heat.player));
+    const dim = map.dim;
+    const h = await apiGet('/api/stats/heat?dim=' + dim + '&world=' + encodeURIComponent(map.info.world) + '&player=' + encodeURIComponent(map.heat.player));
+    if (dim !== map.dim) return;   // another dimension was chosen meanwhile (it asks again)
+    map.heat.data = h;
     renderMapHeat();
     mapDraw();
   }, () => 60000);
@@ -6478,7 +6533,7 @@
     if (map.heat.on && h) {
       if (h.enabled === false && !array(h.cells).length) note = t('map.heatOff');
       else if (!array(h.cells).length) note = t('map.heatEmpty');
-      else note = t('map.heatNote', { cell: h.cell, interval: sampleText(map.liveMs) });
+      else note = t('map.heatNote', { cell: h.cell, interval: sampleText(map.liveMs), dim: t('dimension.' + map.dim) });
     }
     $('mapHeatNote').classList.toggle('hidden', !note);
     $('mapHeatNote').textContent = note || '';
@@ -6565,7 +6620,7 @@
     const c = $('mapCanvas');
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h || !mapOn()) return;
-    if (!map.placed && map.info.state && map.info.state.bounds) mapFit(map.info.state.bounds);
+    if (!map.placed && mapBounds()) mapFit(mapBounds());
     if (map.gl) {
       mapFollow();
       map.gl.render();
@@ -6706,6 +6761,7 @@
         },
         players: mapPlayerList,
         heat: mapHeatCells,
+        flat: () => map.dim !== 0,   // the Nether and the End: 2D tiles only
         playerColour: (name) => MAP_PLAYER_COLORS[Number(colorClass(name).slice(5)) || 0],
         redraw: mapDraw,
         onStatus: (s) => {
@@ -6801,6 +6857,7 @@
     c.addEventListener('blur', () => { if (map.gl) map.gl.spinEnd(); });
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => mapDraw()).observe(c);
     else window.addEventListener('resize', () => mapDraw());
+    $('mapDim').addEventListener('change', (e) => mapSetDim(Number(e.currentTarget.value) || 0));
     $('btnMapZoomIn').addEventListener('click', () => mapZoom(2));
     $('btnMapZoomOut').addEventListener('click', () => mapZoom(0.5));
     $('btnMap3d').addEventListener('click', () => {

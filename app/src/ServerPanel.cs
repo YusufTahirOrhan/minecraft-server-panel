@@ -1262,12 +1262,13 @@ namespace ServerPanel
             return key == null ? MinecraftServerPanel.Minimap.MapPalette.BuiltinKey : MinecraftServerPanel.World3D.MapColours.KeyOf(key);
         }
 
-        // Does the world's map still need runs for new colours: regions left on recolour.txt, or tiles drawn with other colours than
-        // the current ones (cache.txt "colours"; none = built in)? A map that was never drawn does not count (its first run draws it).
+        // Does the world's map still need runs for new colours: regions left on recolour.txt (recolour.<d>.txt for the Nether and the
+        // End), or tiles drawn with other colours than the current ones (cache.txt "colours"; none = built in)? A map that was never
+        // drawn does not count (its first run draws it).
         static bool MinimapRecolourDue(string world)
         {
             var dir = MinimapWorldDir(world);
-            if (File.Exists(Path.Combine(dir, "recolour.txt"))) return true;
+            if (MinecraftServerPanel.Minimap.MinimapWorker.RecolourPending(dir)) return true;
             var cache = MinecraftServerPanel.Minimap.MinimapWorker.ReadKeyValues(Path.Combine(dir, "cache.txt"));
             if (!cache.ContainsKey("format")) return false;
             string colours;
@@ -1400,8 +1401,11 @@ namespace ServerPanel
             return 0;
         }
 
-        // GET /api/minimap: settings, worker state, the last render (state.json), the last attempt (run.txt) and the tile list
-        // [[level, x, z, version], ...] of the overworld (tiles.txt).
+        // GET /api/minimap: settings, worker state, the last render (state.json, with "bounds" of the overworld and "dimensions": bounds
+        // and tile count per dimension), the last attempt (run.txt) and from tiles.txt: "tiles", the tile list [[level, x, z, version],
+        // ...] of the overworld; "dimensionTiles", the same for the Nether and the End ({ "1": [...], "2": [...] }, only those with
+        // tiles); "dimensions", the dimensions that have tiles ([0, 1, 2] or fewer); "dimensionBounds", the region tiles (level 0) of
+        // each dimension ({ "0": { minRx, maxRx, minRz, maxRz } or null, "1": ..., "2": ... }).
         static Dictionary<string, object> GetMinimap()
         {
             var m = ReadManagementSettings();
@@ -1417,6 +1421,13 @@ namespace ServerPanel
             d["running"] = on && MinimapWorkerRunning();
             var tiles = new List<int[]>();
             d["tiles"] = tiles;
+            var dimensionTiles = new Dictionary<string, object>();
+            d["dimensionTiles"] = dimensionTiles;
+            var dimensions = new List<int>();
+            d["dimensions"] = dimensions;
+            var bounds = new Dictionary<string, object>();
+            for (int i = 0; i < 3; i++) bounds[i.ToString(CultureInfo.InvariantCulture)] = null;
+            d["dimensionBounds"] = bounds;
             d["state"] = null;
             d["run"] = null;
             if (!on || world == null) return d;
@@ -1437,10 +1448,26 @@ namespace ServerPanel
                 }
                 d["run"] = run;
             }
+            var lists = new[] { tiles, new List<int[]>(), new List<int[]>() };
+            var box = new int[3][];
             foreach (var kv in MinimapVersions(dir))
             {
                 var p = kv.Key.Split(' ');
-                if (p[0] == "0") tiles.Add(new[] { int.Parse(p[1], CultureInfo.InvariantCulture), int.Parse(p[2], CultureInfo.InvariantCulture), int.Parse(p[3], CultureInfo.InvariantCulture), kv.Value });
+                int dim = int.Parse(p[0], CultureInfo.InvariantCulture), level = int.Parse(p[1], CultureInfo.InvariantCulture);
+                int x = int.Parse(p[2], CultureInfo.InvariantCulture), z = int.Parse(p[3], CultureInfo.InvariantCulture);
+                lists[dim].Add(new[] { level, x, z, kv.Value });
+                if (level != 0) continue;
+                var b = box[dim];
+                if (b == null) box[dim] = new[] { x, x, z, z };
+                else { b[0] = Math.Min(b[0], x); b[1] = Math.Max(b[1], x); b[2] = Math.Min(b[2], z); b[3] = Math.Max(b[3], z); }
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                if (lists[i].Count == 0) continue;
+                dimensions.Add(i);
+                if (i > 0) dimensionTiles[i.ToString(CultureInfo.InvariantCulture)] = lists[i];
+                var b = box[i];
+                if (b != null) bounds[i.ToString(CultureInfo.InvariantCulture)] = new Dictionary<string, object> { { "minRx", b[0] }, { "maxRx", b[1] }, { "minRz", b[2] }, { "maxRz", b[3] } };
             }
             return d;
         }

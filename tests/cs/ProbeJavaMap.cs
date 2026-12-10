@@ -234,9 +234,11 @@ static partial class ProbeMinimap
         File.WriteAllBytes(JavaFixture.RegionPath(dir, rx, rz), JavaFixture.Region(stored, ++javaClock));
     }
 
-    static RegionData LoadRegion(string outDir, int rx, int rz)
+    static RegionData LoadRegion(string outDir, int rx, int rz) { return LoadRegion(outDir, 0, rx, rz); }
+
+    static RegionData LoadRegion(string outDir, int dim, int rx, int rz)
     {
-        return RegionData.Load(MinimapWorker.TilePath(outDir, 0, rx, rz, ".dat"), rx, rz, false);
+        return RegionData.Load(MinimapWorker.TilePath(outDir, dim, 0, rx, rz, ".dat"), rx, rz, false);
     }
 
     static void JavaRenderTests()
@@ -334,6 +336,99 @@ static partial class ProbeMinimap
             "manual worker: the output may not be inside the Java world folder");
     }
 
+    // ---------------------------------------------------------------- Nether and End
+    // A Nether chunk: a solid bedrock roof y 112 .. 127, netherrack at y 111 above an air gap, a netherrack floor at `floor` with a
+    // gold block on it at local (2, 0), and a gold block on top of the roof (y 128, never drawn).
+    static byte[] NetherChunk(int cx, int cz, int floor)
+    {
+        var roof = new JSection(7, "minecraft:bedrock");
+        var under = new JSection(6, "minecraft:air", "minecraft:netherrack").Layer(15, 1);
+        var gap = new JSection(floor >> 4, "minecraft:air", "minecraft:netherrack", "minecraft:gold_block").Layer(floor & 15, 1).Set(2, (floor & 15) + 1, 0, 2);
+        var top = new JSection(8, "minecraft:air", "minecraft:gold_block").Layer(0, 1);
+        return JavaFixture.Chunk(cx, cz, new[] { gap, under, roof, top });
+    }
+
+    static byte[] EndChunk(int cx, int cz, int y)
+    {
+        return JavaFixture.Chunk(cx, cz, new[] { new JSection(y >> 4, "minecraft:air", "minecraft:end_stone").Layer(y & 15, 1) });
+    }
+
+    static Dictionary<string, DateTime> TileTimes(string outDir, int dim)
+    {
+        var dir = Path.Combine(Path.Combine(outDir, "tiles"), dim.ToString());
+        return Directory.Exists(dir) ? Directory.GetFiles(dir, "*", SearchOption.AllDirectories).ToDictionary(f => f, f => File.GetLastWriteTimeUtc(f)) : new Dictionary<string, DateTime>();
+    }
+
+    static void JavaDimensionTests()
+    {
+        // A classic world (region, DIM-1\region) with Bukkit's End world next to it (<world>_the_end\DIM1\region), drawn in manual mode.
+        var root = Path.Combine(Work, "java-dims");
+        var world = Path.Combine(root, "world");
+        var over = Path.Combine(world, "region");
+        var nether = Path.Combine(Path.Combine(world, "DIM-1"), "region");
+        var end = Path.Combine(Path.Combine(Path.Combine(root, "world_the_end"), "DIM1"), "region");
+        WriteJavaRegion(over, 0, 0, new Dictionary<int, byte[]> { { 0, JavaFixture.Chunk(0, 0, JavaFixture.Flat(64, "minecraft:grass_block")) } });
+        var netherChunks = new Dictionary<int, byte[]> { { JavaFixture.Index(0, 0), NetherChunk(0, 0, 32) } };
+        // (1,0): solid netherrack from y 0 to 127, no opening.
+        netherChunks[JavaFixture.Index(1, 0)] = JavaFixture.Chunk(1, 0, Enumerable.Range(0, 8).Select(i => new JSection(i, "minecraft:netherrack")).ToList());
+        WriteJavaRegion(nether, 0, 0, netherChunks);
+        WriteJavaRegion(end, -1, 0, new Dictionary<int, byte[]> { { JavaFixture.Index(-20, 5), EndChunk(-20, 5, 60) } });
+        var dirs = JavaRender.DimensionDirs(over);
+        Check(dirs[0] == over && dirs[1] == nether && dirs[2] == end && JavaWorld.WorldOfRegionDir(over) == world
+            && JavaWorld.WorldOfRegionDir(JavaWorld.ModernRegionDir(Path.Combine(root, "modern"), 0)) == null,
+            "dimensions: a world's own region folder finds the Nether and the End (classic and Bukkit layouts)");
+        var outDir = Path.Combine(root, "map");
+        var log = new StringWriter();
+        int code = MinimapWorker.Run(new[] { "--minimap-worker", "--source", over, "--out", outDir }, log);
+        Check(code == 0 && File.Exists(MinimapWorker.TilePath(outDir, 0, 0, 0, 0, ".png")) && File.Exists(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png"))
+            && File.Exists(MinimapWorker.TilePath(outDir, 2, 0, -1, 0, ".png")) && File.Exists(MinimapWorker.TilePath(outDir, 2, 4, -1, 0, ".png")),
+            "dimensions: the Java renderer draws the overworld, the Nether and the End (" + log.ToString().Replace(Environment.NewLine, " | ") + ")");
+        var n = LoadRegion(outDir, 1, 0, 0);
+        Check(n.Height[0] == 32 && n.Height[2] == 33 && n.Height[16] == ColumnScanner.NoHeight && LoadRegion(outDir, 0, 0, 0).Height[0] == 64,
+            "Java Nether roof: the floor (y 32, gold at y 33) instead of the roof; above y 127 never drawn; no opening -> empty");
+        var e = LoadRegion(outDir, 2, -1, 0);
+        Check(e.Height[80 * RegionData.Size + 192] == 60 && e.Height[0] == ColumnScanner.NoHeight, "Java End: the top-down scan, the void stays empty");
+        var cache = MinimapWorker.ReadKeyValues(Path.Combine(outDir, "cache.txt"));
+        Check(cache["regions"].StartsWith("0,0,") && cache["regions.1"].StartsWith("0,0,") && cache["regions.2"].StartsWith("-1,0,") && cache["dimensions"] == "3",
+            "dimensions: a stamp list per dimension in cache.txt");
+        var state = File.ReadAllText(Path.Combine(outDir, "state.json"));
+        Check(state.Contains("\"2\": { \"bounds\": { \"minRx\": -1, \"maxRx\": -1, \"minRz\": 0, \"maxRz\": 0 }, \"tiles\": 5 }"), "dimensions: state.json has the End's bounds");
+
+        var r = MinimapWorker.Render(new WorkerOptions { Source = over, Out = outDir, Java = true });
+        Check(r.Unchanged, "dimensions: nothing changed -> unchanged");
+
+        // Only the Nether's region file changes: only its changed chunk is decoded, only Nether tiles written.
+        var t0 = TileTimes(outDir, 0);
+        var t2 = TileTimes(outDir, 2);
+        netherChunks[JavaFixture.Index(0, 0)] = NetherChunk(0, 0, 36);
+        WriteJavaRegion(nether, 0, 0, netherChunks);
+        r = MinimapWorker.Render(new WorkerOptions { Source = over, Out = outDir, Java = true });
+        Check(!r.Unchanged && !r.FullRebuild && r.DirtyChunks == 1 && r.ChunksDecoded == 1 && r.Written.Count == 5 && r.Written.All(p => p.Contains(@"\tiles\1\"))
+            && TileTimes(outDir, 0).SequenceEqual(t0) && TileTimes(outDir, 2).SequenceEqual(t2) && LoadRegion(outDir, 1, 0, 0).Height[0] == 36,
+            "dimensions: a changed Nether region file -> only its changed chunk decoded, only Nether tiles written");
+
+        // The End's region file goes: its tiles go.
+        File.Delete(JavaFixture.RegionPath(end, -1, 0));
+        r = MinimapWorker.Render(new WorkerOptions { Source = over, Out = outDir, Java = true });
+        Check(r.RegionsDeleted == 1 && !File.Exists(MinimapWorker.TilePath(outDir, 2, 0, -1, 0, ".png")) && !MinimapWorker.ReadKeyValues(Path.Combine(outDir, "cache.txt")).ContainsKey("regions.2")
+            && File.ReadAllText(Path.Combine(outDir, "state.json")).Contains("\"2\": { \"bounds\": null, \"tiles\": 0 }"), "dimensions: no End region file left -> no End tiles");
+        WriteJavaRegion(end, -1, 0, new Dictionary<int, byte[]> { { JavaFixture.Index(-20, 5), EndChunk(-20, 5, 60) } });
+        MinimapWorker.Render(new WorkerOptions { Source = over, Out = outDir, Java = true });
+
+        // A cache from before the other dimensions were drawn: kept, the Nether and the End added without touching the overworld.
+        foreach (var d in new[] { "1", "2" }) Directory.Delete(Path.Combine(Path.Combine(outDir, "tiles"), d), true);
+        File.WriteAllLines(Path.Combine(outDir, "tiles.txt"), File.ReadAllLines(Path.Combine(outDir, "tiles.txt")).Where(l => l.StartsWith("0 ")).ToArray());
+        var c = MinimapWorker.ReadKeyValues(Path.Combine(outDir, "cache.txt"));
+        foreach (var k in new[] { "regions.1", "regions.2", "dimensions" }) c.Remove(k);
+        c["signature"] = JavaRender.Signature(JavaWorld.RegionFiles(over));
+        MinimapWorker.WriteKeyValues(Path.Combine(outDir, "cache.txt"), c);
+        t0 = TileTimes(outDir, 0);
+        System.Threading.Thread.Sleep(30);
+        r = MinimapWorker.Render(new WorkerOptions { Source = over, Out = outDir, Java = true });
+        Check(!r.Unchanged && !r.FullRebuild && r.ChunksDecoded == 3 && TileTimes(outDir, 0).SequenceEqual(t0) && File.Exists(MinimapWorker.TilePath(outDir, 1, 0, 0, 0, ".png"))
+            && File.Exists(MinimapWorker.TilePath(outDir, 2, 0, -1, 0, ".png")), "old overworld-only Java cache: kept, the Nether and the End added (" + r.ChunksDecoded + " decoded)");
+    }
+
     // ---------------------------------------------------------------- snapshot of a Java world and the panel worker
     class JavaInstall
     {
@@ -367,7 +462,8 @@ static partial class ProbeMinimap
         public SnapshotOptions Options()
         {
             return new SnapshotOptions { LiveDb = Region, OutDir = OutDir, World = World, CommandsDir = Commands, StatusFile = Status, ServerExe = Path.Combine(Root, @"java\runtime\bin\java.exe"),
-                HostMutex = HostMutex, ReadyTimeout = TimeSpan.FromSeconds(10), CopyBytesPerSecond = 0, Java = true };
+                HostMutex = HostMutex, ReadyTimeout = TimeSpan.FromSeconds(10), CopyBytesPerSecond = 0, Java = true,
+                LiveDimensions = new[] { null, JavaWorld.RegionDir(WorldDir, 1), JavaWorld.RegionDir(WorldDir, 2) } };
         }
         public PanelWorkerOptions Worker()
         {
@@ -377,6 +473,13 @@ static partial class ProbeMinimap
         {
             var c = new Dictionary<int, byte[]> { { JavaFixture.Index(rx * 32, rz * 32), JavaFixture.Chunk(rx * 32, rz * 32, JavaFixture.Flat(top, "minecraft:grass_block")) } };
             WriteJavaRegion(Region, rx, rz, c);
+        }
+        // The Nether (1) or the End (2), 26.x layout.
+        public string DimRegion(int d) { return JavaWorld.ModernRegionDir(WorldDir, d); }
+        public void WriteDim(int d, int rx, int rz, int y)
+        {
+            var c = new Dictionary<int, byte[]> { { JavaFixture.Index(rx * 32, rz * 32), d == 1 ? NetherChunk(rx * 32, rz * 32, y) : EndChunk(rx * 32, rz * 32, y) } };
+            WriteJavaRegion(DimRegion(d), rx, rz, c);
         }
     }
 
@@ -411,6 +514,15 @@ static partial class ProbeMinimap
                             File.Copy(r.FullName, Path.Combine(i.Snap, r.Name), true);
                             items.Add("{\"Name\":\"" + r.Name + "\",\"Length\":" + r.Length + "}");
                         }
+                        // The Nether and the End go to DIM-1\ and DIM1\, listed with the folder in front (as server-host.ps1 does).
+                        for (int d = 1; d <= 2; d++)
+                            foreach (var r in JavaWorld.RegionFiles(JavaWorld.RegionDir(i.WorldDir, d)))
+                            {
+                                var folder = d == 1 ? "DIM-1" : "DIM1";
+                                Directory.CreateDirectory(Path.Combine(i.Snap, folder));
+                                File.Copy(r.FullName, Path.Combine(Path.Combine(i.Snap, folder), r.Name), true);
+                                items.Add("{\"Name\":\"" + folder + "/" + r.Name + "\",\"Length\":" + r.Length + "}");
+                            }
                         var ok = mode == "hold";
                         File.WriteAllText(Path.Combine(i.Snap, "ready-" + id + ".json"), "{\"Id\":\"" + id + "\",\"World\":\"" + i.World + "\",\"Ok\":" + (ok ? "true" : "false") + ",\"Mode\":\"" + mode
                             + "\",\"Reason\":" + (ok ? "null" : "\"test\"") + ",\"HoldMs\":12,\"Queries\":0,\"Files\":[" + string.Join(",", items) + "]}", new UTF8Encoding(false));
@@ -476,11 +588,39 @@ static partial class ProbeMinimap
             Check(r.Mode == null && r.Error == "snapshot failed: test", "running: a failed host copy -> error");
         }
 
+        // The Nether and the End: snapshot\DIM-1 and snapshot\DIM1, copied and pruned there like the overworld's files.
+        int ld;
+        string lf;
+        Check(JavaSnapshot.ParseListedName("r.0.0.mca", out ld, out lf) && ld == 0 && JavaSnapshot.ParseListedName("DIM-1/r.-1.2.mca", out ld, out lf) && ld == 1 && lf == "r.-1.2.mca"
+            && JavaSnapshot.ParseListedName("DIM1/r.0.0.mca", out ld, out lf) && ld == 2 && !JavaSnapshot.ParseListedName("DIM-1/../r.0.0.mca", out ld, out lf)
+            && !JavaSnapshot.ParseListedName("DIM2/r.0.0.mca", out ld, out lf) && !JavaSnapshot.ParseListedName("/r.0.0.mca", out ld, out lf)
+            && !JavaSnapshot.ParseListedName("DIM-1\\r.0.0.mca", out ld, out lf) && !JavaSnapshot.ParseListedName("DIM-1/DIM1/r.0.0.mca", out ld, out lf),
+            "listed names: r.<x>.<z>.mca, DIM-1/... and DIM1/... only");
+        inst.WriteDim(1, 0, 0, 40);
+        inst.WriteDim(2, -1, 0, 60);
+        var snapNether = Path.Combine(Path.Combine(inst.Snap, "DIM-1"), "r.0.0.mca");
+        var snapEnd = Path.Combine(Path.Combine(inst.Snap, "DIM1"), "r.-1.0.mca");
+        r = SnapshotManager.Take(inst.Options());
+        Check(r.Mode == "stopped" && File.Exists(snapNether) && File.Exists(snapEnd) && !Directory.Exists(Path.Combine(Path.Combine(inst.Snap, "DIM-1"), JavaSnapshot.Incoming))
+            && JavaSnapshot.SameRegionFile(JavaFixture.RegionPath(inst.DimRegion(1), 0, 0), snapNether), "stopped: the Nether's and the End's region files copied into DIM-1 and DIM1");
+        File.Delete(JavaFixture.RegionPath(inst.DimRegion(2), -1, 0));
+        r = SnapshotManager.Take(inst.Options());
+        Check(r.Mode == "stopped" && r.Pruned == 1 && !File.Exists(snapEnd) && File.Exists(snapNether), "stopped: a removed End region file is pruned from DIM1");
+        using (var host = new JavaFakeHost(inst, "running", "hold"))
+        {
+            inst.WriteDim(1, 0, 0, 42);
+            r = SnapshotManager.Take(inst.Options());
+            Check(r.Mode == "hold" && r.Copied == 2 && JavaSnapshot.SameRegionFile(JavaFixture.RegionPath(inst.DimRegion(1), 0, 0), snapNether), "running: the host's copy with DIM-1/... names is used (" + r.Copied + " files, " + r.Error + ")");
+        }
+        inst.WriteDim(2, -1, 0, 60);
+
         // The panel worker: snapshot + render into the Java world's map folder.
         var code = PanelWorker.Run(inst.Worker(), TextWriter.Null);
         var run = MinimapWorker.ReadKeyValues(Path.Combine(inst.OutDir, "run.txt"));
         Check(code == 0 && run["result"] == "rendered" && run["mode"] == "stopped" && File.Exists(MinimapWorker.TilePath(inst.OutDir, 0, 0, 0, ".png")) && LoadRegion(inst.OutDir, 0, 0).Height[0] == 68,
             "panel worker (Java): snapshot and tiles (" + (run.ContainsKey("result") ? run["result"] : "?") + ")");
+        Check(LoadRegion(inst.OutDir, 1, 0, 0) != null && LoadRegion(inst.OutDir, 1, 0, 0).Height[0] == 42 && LoadRegion(inst.OutDir, 2, -1, 0) != null && LoadRegion(inst.OutDir, 2, -1, 0).Height[0] == 60,
+            "panel worker (Java): the Nether and the End drawn from the snapshot's DIM-1 and DIM1");
         inst.Settings(true, "bedrock");
         PanelWorker.Run(inst.Worker(), TextWriter.Null);
         run = MinimapWorker.ReadKeyValues(Path.Combine(inst.OutDir, "run.txt"));

@@ -505,7 +505,7 @@ player at the top; clicking a player in the list does the same.
   0, 0, the deepest and highest Y and, on the Java server, the XP level.
 - **Where they spent time:** a heatmap of the time spent per 16 × 16 block square, for everyone or the chosen player,
   per dimension. On the Bedrock server the **World map** card can show it over the map too (**Heatmap**, with a player
-  choice).
+  choice; for the dimension shown).
 - Both are worked out from position samples: while players are online and statistics are on, the server manager takes
   their positions every second by default (**Management** → *How often player positions are taken*: 0.1 seconds to
   1 minute, server computer only). The same setting makes the player dots on the map move smoothly. Only aggregates
@@ -524,8 +524,12 @@ player at the top; clicking a player in the list does the same.
 Off by default. Turn on **World map** in the panel's **Management** section (on the server computer only) and pick
 how often it refreshes (1, 5, 15, 30 or 60 minutes; 15 by default). A **World map** card then shows the selected
 world from above: drag to move, zoom with the mouse wheel, two fingers or the +/− buttons, and pick a player to
-follow. The dots are the players online (with the direction they face). Only the Overworld is drawn for now.
-Zoomed in close, the map turns 3D (see **3D view** below).
+follow. The dots are the players online (with the direction they face). The Overworld, the Nether and the End are
+drawn separately; once the Nether or the End has been visited and drawn, a list on the card switches between them
+(the Overworld is shown first, and the dots and the heatmap follow the dimension shown). The Nether is drawn below its
+roof: the bedrock ceiling and everything solid up to the first open space under it are left out, so the map shows the
+first floor below the roof. Zoomed in close, the Overworld map turns 3D (see **3D view** below); the Nether and the
+End are shown in 2D only.
 
 - **It refreshes only while the panel is running** (the panel window is open, or phone access keeps the panel
   running in the background). The drawing runs as a separate low-priority background process on this computer;
