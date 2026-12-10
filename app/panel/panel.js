@@ -192,6 +192,7 @@
     'stats.dimFirst': '{dim}: ilk kez {date}',
     'stats.dimFar': '{dim}: {n} blok',
     'stats.noProgress': 'Henüz konum örneği yok',
+    'stats.changeSample': 'Sıklığı değiştir',
     'stats.approx': 'Konuma dayalı değerler (ilerleme ve ısı haritası) yaklaşıktır: oyuncular bağlıyken konumları {interval} alınır, aradaki hareketler görülmez.',
     'stats.dimension': 'Boyut',
     'stats.heatTitle': 'Nerede vakit geçirdiler',
@@ -1225,6 +1226,7 @@
     'stats.dimFirst': '{dim}: first visit {date}',
     'stats.dimFar': '{dim}: {n} blocks',
     'stats.noProgress': 'No position samples yet',
+    'stats.changeSample': 'Change how often',
     'stats.approx': 'Position-based values (how far they got and the heatmap) are approximate: positions are taken {interval} while players are online, and moves in between are not seen.',
     'stats.dimension': 'Dimension',
     'stats.heatTitle': 'Where they spent time',
@@ -6159,6 +6161,15 @@
     if (!target.disabled) target.focus({ preventScroll: true });
     card.classList.add('highlighted');
     setTimeout(() => card.classList.remove('highlighted'), 1600);
+  });
+
+  // Statistics: "Change how often" opens Management and goes to the position sampling setting (computer only).
+  $('btnStatsSample').addEventListener('click', () => {
+    $('managementSection').open = true;
+    const field = formManagement.elements.namedItem('positionSampleMs');
+    const idle = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    field.closest('label').scrollIntoView({ behavior: idle ? 'auto' : 'smooth', block: 'center' });
+    if (!field.disabled) field.focus({ preventScroll: true });
   });
 
   $('btnDownloadAgent').addEventListener('click', () => startSetup('install', 'download', '/api/internet/install'));
