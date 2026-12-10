@@ -61,7 +61,7 @@ static partial class ProbeFeatures
         P.GetField("cloudDataDir", SF).SetValue(null, Path.Combine(AppDir, "fake-cloud"));
         P.GetField("cloudWorkerStarter", SF).SetValue(null, (Func<bool>)(() => { cloudStarts++; return true; }));
         Setup();
-        foreach (var t in new Action[] { SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, BackupImportTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, JavaStatsApiTests, CrashRestartTests, LiveBackupTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
+        foreach (var t in new Action[] { AppWindowBrowserTests, SecondBackupTests, BackupFoldersTests, SyncFolderTests, CloudApiTests, CloudSignInTests, CloudSignInMicrosoftTests, WorldTransferTests, BackupImportTests, PackTests, AppUpdateTests, AutoUpdateTests, StatsApiTests, JavaStatsApiTests, CrashRestartTests, LiveBackupTests, MinimapSettingsTests, MinimapApiTests, World3DSettingsTests, World3DApiTests, World3DAreaApiTests, JavaSettingsTests, JavaEditionApiTests, JavaPropertiesTests, JavaAllowlistTests, JavaWorldsTests, JavaGameplayTests, JavaFirewallTests, JavaGeyserTests, JavaSecondBackupTests, DiagnosticsApiTests, DiagnosticsFixTests })
         {
             try { t(); }
             catch (Exception e) { bad++; Console.WriteLine("EXCEPTION " + e); }
@@ -145,6 +145,29 @@ static partial class ProbeFeatures
     static string ReadSettings() { return File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : null; }
     static string Message(string y) { return (string)D(J(y), "message"); }
     static string JsonString(string s) { return new JavaScriptSerializer().Serialize(s); }
+
+    // ================================================================ panel window browser
+    static void AppWindowBrowserTests()
+    {
+        Console.WriteLine("== panel window: browser for the app window");
+        var choose = P.GetMethod("ChooseAppBrowser", SF);
+        Func<string, string[], string> pick = (progId, installed) => (string)choose.Invoke(null, new object[] { progId,
+            new Func<string, string>(exe => installed.Contains(exe) ? @"C:\B\" + exe : null) });
+        var all = new[] { "msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe" };
+        Equal(pick("MSEdgeHTM", all), @"C:\B\msedge.exe", "default Edge -> Edge", null);
+        Equal(pick("MSEdgeBHTML", all), @"C:\B\msedge.exe", "default Edge Beta -> Edge", null);
+        Equal(pick("ChromeHTML", all), @"C:\B\chrome.exe", "default Chrome -> Chrome", null);
+        Equal(pick("ChromeBHTML", all), @"C:\B\chrome.exe", "default Chrome Beta -> Chrome", null);
+        Equal(pick("BraveHTML", all), @"C:\B\brave.exe", "default Brave -> Brave", null);
+        Equal(pick("VivaldiHTM.ABC123", all), @"C:\B\vivaldi.exe", "default Vivaldi -> Vivaldi", null);
+        Equal(pick("FirefoxURL-308046B0AF4A39CB", all), @"C:\B\msedge.exe", "default Firefox -> Edge window", null);
+        Equal(pick("OperaStable", all), @"C:\B\msedge.exe", "default Opera -> Edge window", null);
+        Equal(pick(null, all), @"C:\B\msedge.exe", "no default recorded -> Edge", null);
+        Equal(pick("FirefoxURL-1", new[] { "chrome.exe" }), @"C:\B\chrome.exe", "Firefox, no Edge -> Chrome", null);
+        Equal(pick("BraveHTML", new[] { "chrome.exe" }), @"C:\B\chrome.exe", "Brave not found -> Chrome (no Edge)", null);
+        Equal(pick("ChromeHTML", new[] { "msedge.exe" }), @"C:\B\msedge.exe", "Chrome not found -> Edge", null);
+        Equal(pick("FirefoxURL-1", new string[0]), null, "no app-mode browser -> null (page in the default browser)", null);
+    }
 
     // ================================================================ second backup folder
     static void SecondBackupTests()

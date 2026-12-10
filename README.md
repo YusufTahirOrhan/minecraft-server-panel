@@ -102,7 +102,9 @@ Example: `Setup.cmd -Folder D:\Games\mcserver -Language en`
 - **Stop Server**: warns the players, saves the world, makes a backup and stops the server.
 - **Server Panel**: the panel where you manage everything, at `http://127.0.0.1:19150`. By default the panel
   opens only on this computer; you can also allow phones to open it (below). Closing the panel window does
-  not affect the server.
+  not affect the server. The panel opens in its own window without an address bar: in your default browser
+  if it is Edge, Chrome, Brave or Vivaldi, otherwise in Edge (or Chrome). If none of these is installed, it
+  opens as a page in your default browser.
 
 The server runs only while the computer is on and the server has been started. If you take a break (say, for
 dinner) and come back later, check the panel to see whether the server is still running: once everyone has

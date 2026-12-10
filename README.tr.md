@@ -99,7 +99,9 @@ Seçenek adları iki dilde de aynıdır. 2.x sürümlerinin Türkçe seçenek ad
 - **Sunucuyu Kapat**: oyuncuları uyarır, dünyayı kaydeder, yedek alır ve sunucuyu kapatır.
 - **Sunucu Paneli**: her şeyi yönettiğiniz panel, adresi `http://127.0.0.1:19150`. Panel varsayılan olarak
   yalnızca bu bilgisayardan açılır; isterseniz telefondan da açılabilir (aşağıda). Panel penceresini kapatmak
-  sunucuyu etkilemez.
+  sunucuyu etkilemez. Panel adres çubuğu olmayan kendi penceresinde açılır: varsayılan tarayıcınız Edge,
+  Chrome, Brave ya da Vivaldi ise onunla, değilse Edge (ya da Chrome) ile. Bunların hiçbiri yüklü değilse
+  varsayılan tarayıcıda sayfa olarak açılır.
 
 Sunucu yalnızca bilgisayar açıkken ve sunucu başlatılmışken çalışır. Bir mola verip (örneğin yemek için) geri
 döndüğünüzde sunucu hâlâ açık mı diye panele bakın: içeride kimse kalmayınca **otomatik kapanma** süresi dolarsa

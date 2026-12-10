@@ -9275,7 +9275,9 @@ namespace ServerPanel
 
         // ---------------------------------------------------------------- Window
 
-        // If the default browser is Chrome or Edge, the panel opens in a separate window without an address bar.
+        // The panel opens in a separate window without an address bar (a Chromium browser's app mode). If the default
+        // browser cannot do that (Firefox, for example), Edge or Chrome is used for the window; only when neither is
+        // found does the panel open as a page in the default browser.
         static void OpenWindow()
         {
             var browser = AppModeBrowser();
@@ -9302,10 +9304,38 @@ namespace ServerPanel
                     if (k != null) progId = k.GetValue("ProgId") as string;
             }
             catch { }
-            string exe = null;
-            if (progId == null || progId.StartsWith("MSEdgeHTM", StringComparison.OrdinalIgnoreCase)) exe = "msedge.exe";
-            else if (progId.StartsWith("ChromeHTML", StringComparison.OrdinalIgnoreCase)) exe = "chrome.exe";
-            if (exe == null) return null;
+            return ChooseAppBrowser(progId, FindBrowserExe);
+        }
+
+        // Default-browser ProgId prefixes of browsers with an app mode (stable, Beta, Dev and Canary share the prefix).
+        static readonly string[][] AppModeBrowsers =
+        {
+            new[] { "MSEdge", "msedge.exe" },
+            new[] { "Chrome", "chrome.exe" },
+            new[] { "Brave", "brave.exe" },
+            new[] { "Vivaldi", "vivaldi.exe" },
+        };
+
+        // The default browser if it has an app mode, else Edge (part of Windows 10/11), else Chrome; null if none is found.
+        static string ChooseAppBrowser(string progId, Func<string, string> find)
+        {
+            var order = new List<string>();
+            if (!string.IsNullOrEmpty(progId))
+                foreach (var b in AppModeBrowsers)
+                    if (progId.StartsWith(b[0], StringComparison.OrdinalIgnoreCase)) order.Add(b[1]);
+            order.Add("msedge.exe");
+            order.Add("chrome.exe");
+            foreach (var exe in order)
+            {
+                var path = find(exe);
+                if (!string.IsNullOrEmpty(path)) return path;
+            }
+            return null;
+        }
+
+        // Full path of a browser from App Paths (per user, then per machine); Edge also from its standard folders.
+        static string FindBrowserExe(string exe)
+        {
             foreach (var rootDir in new[] { Registry.CurrentUser, Registry.LocalMachine })
             {
                 try
@@ -9322,6 +9352,13 @@ namespace ServerPanel
                 }
                 catch { }
             }
+            if (exe == "msedge.exe")
+                foreach (var folder in new[] { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable("ProgramFiles") })
+                {
+                    if (string.IsNullOrEmpty(folder)) continue;
+                    var path = Path.Combine(folder, @"Microsoft\Edge\Application\msedge.exe");
+                    if (File.Exists(path)) return path;
+                }
             return null;
         }
     }
