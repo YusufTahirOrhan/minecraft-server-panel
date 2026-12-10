@@ -89,7 +89,9 @@ foreach ($n in 270, 273, 274, 280, 290, 291, 292, 5, 6) { $jars[$n] = New-Jar $n
 $record = Join-Path $work 'fake-java-record.txt'
 $env:FAKE_JAVA_LOG = $record
 $env:FAKE_JAVA_PATCH = ''
-function Get-RecordText { if ([IO.File]::Exists($record)) { return [IO.File]::ReadAllText($record) } else { return '' } }
+function Read-RecordShared { $fs = New-Object IO.FileStream($record, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete'); try { return (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() } }
+# The fake server appends to the record while the test reads it: share the file and retry while it is busy.
+function Get-RecordText { for ($i = 0; $i -lt 50; $i++) { if (-not [IO.File]::Exists($record)) { return '' }; try { return (Read-RecordShared) } catch { Start-Sleep -Milliseconds 20 } }; if ([IO.File]::Exists($record)) { return (Read-RecordShared) } else { return '' } }
 
 # Bedrock files that must not change
 [IO.File]::WriteAllBytes((Join-Path $BedrockDir 'bedrock_server.exe'), [byte[]](1))

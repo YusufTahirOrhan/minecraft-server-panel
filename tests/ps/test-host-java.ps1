@@ -59,7 +59,9 @@ function Wait-Until([scriptblock]$cond, [int]$seconds = 30) {
   while ((Get-Date) -lt $end) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 200 }
   return $false
 }
-function Get-RecordText { if ([IO.File]::Exists($record)) { return [IO.File]::ReadAllText($record) } else { return '' } }
+function Read-RecordShared { $fs = New-Object IO.FileStream($record, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete'); try { return (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() } }
+# The fake server appends to the record while the test reads it: share the file and retry while it is busy.
+function Get-RecordText { for ($i = 0; $i -lt 50; $i++) { if (-not [IO.File]::Exists($record)) { return '' }; try { return (Read-RecordShared) } catch { Start-Sleep -Milliseconds 20 } }; if ([IO.File]::Exists($record)) { return (Read-RecordShared) } else { return '' } }
 function Get-HostLog { $l = Get-ChildItem -LiteralPath $LogsDir -Filter 'server_*.log' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1; if (-not $l) { return '' }; $fs = New-Object IO.FileStream($l.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete'); try { return (New-Object IO.StreamReader($fs, $utf8n)).ReadToEnd() } finally { $fs.Dispose() } }
 function Stop-FakeJava { Get-Process -Name 'java' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $JavaExe } | Stop-Process -Force -ErrorAction SilentlyContinue }
 
