@@ -1538,8 +1538,46 @@ namespace MinecraftServerPanel.Minimap
                     break;
                 }
             known = false;
+            int guess = Guess(name, out colour);
+            if (guess >= 0) return guess;
             colour = HashColour(name);
             return KindOpaque;
+        }
+
+        // Names the table does not know (often blocks newer than it), guessed from the words of the name before falling back to the
+        // hash colour: a plant-like last word is transparent; otherwise the longest known leading part of the name (also with
+        // _block, _planks or s added; "straw" reads as hay), then a dye colour word in front, then the longest known trailing part.
+        // The result still counts as unknown (state.json lists it), so a real entry can be added later.
+        static readonly HashSet<string> plantWords = new HashSet<string>(StringComparer.Ordinal) {
+            "shrub", "bush", "mushroom", "flower", "flowers", "sapling", "roots", "sprouts", "sprout", "petals", "vine", "vines", "grass", "fern",
+            "tulip", "blossom", "bud", "crop", "crops", "plant", "lichen", "litter", "seeds", "weed", "weeds" };
+        static readonly Dictionary<string, string> wordBases = new Dictionary<string, string>(StringComparer.Ordinal) { { "straw", "hay_block" } };
+        static readonly string[] dyeWords = { "light_blue", "light_gray", "white", "orange", "magenta", "yellow", "lime", "pink", "gray", "cyan", "purple", "blue", "brown", "green", "red", "black" };
+
+        // Kind (transparent or opaque) and colour guessed for an unknown name; -1 if nothing fits.
+        internal static int Guess(string name, out uint colour)
+        {
+            colour = 0;
+            var words = name.Split('_');
+            if (words.Length > 1 && plantWords.Contains(words[words.Length - 1])) return KindTransparent;
+            for (int n = words.Length - 1; n >= 1; n--)
+                if (KnownPart(string.Join("_", words, 0, n), out colour)) return KindOpaque;
+            foreach (var d in dyeWords)
+                if (name.StartsWith(d + "_", StringComparison.Ordinal) && colours.TryGetValue(d + "_wool", out colour)) return KindOpaque;
+            for (int n = words.Length - 1; n >= 1; n--)
+                if (KnownPart(string.Join("_", words, words.Length - n, n), out colour)) return KindOpaque;
+            colour = 0;
+            return -1;
+        }
+
+        static bool KnownPart(string part, out uint colour)
+        {
+            string b;
+            if (wordBases.TryGetValue(part, out b) && colours.TryGetValue(b, out colour)) return true;
+            foreach (var c in new[] { part, part + "_block", part + "_planks", part + "s" })
+                if (colours.TryGetValue(c, out colour)) return true;
+            colour = 0;
+            return false;
         }
 
         internal static bool IsKnown(BlockState b)

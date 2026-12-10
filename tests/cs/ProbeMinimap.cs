@@ -497,6 +497,23 @@ static partial class ProbeMinimap
             Check(MinimapColors.Count >= 150, "colour table has " + MinimapColors.Count + " entries (>= 150)");
         }
         {
+            // Names newer than the table: guessed from their words, still reported as unknown.
+            Func<string, BlockState> s = n => new BlockState { Name = n, FullName = "minecraft:" + n, States = new SortedDictionary<string, string>() };
+            uint c, hay, oak, red, stone;
+            bool known;
+            MinimapColors.Builtin(s("hay_block"), out hay, out known);
+            MinimapColors.Builtin(s("oak_planks"), out oak, out known);
+            MinimapColors.Builtin(s("red_wool"), out red, out known);
+            MinimapColors.Builtin(s("stone"), out stone, out known);
+            Check(MinimapColors.Classify(s("red_shrub"), out c, out known) == MinimapColors.KindTransparent && !known, "unknown plant-like name (red_shrub) is transparent, still unknown");
+            Check(MinimapColors.Classify(s("shelf_mushroom"), out c, out known) == MinimapColors.KindTransparent, "unknown shelf_mushroom is transparent");
+            Check(MinimapColors.Classify(s("straw_bed"), out c, out known) == MinimapColors.KindOpaque && c == hay && !known, "straw_bed reads as hay, still unknown");
+            Check(MinimapColors.Classify(s("oak_mosaic_tile"), out c, out known) == MinimapColors.KindOpaque && c == oak, "unknown oak_* takes the oak planks colour (leading part)");
+            Check(MinimapColors.Classify(s("red_glowing_tile"), out c, out known) == MinimapColors.KindOpaque && c == red, "unknown red_* takes the red dye colour");
+            Check(MinimapColors.Classify(s("polished_fancy_stone"), out c, out known) == MinimapColors.KindOpaque && c == stone, "unknown *_stone takes the stone colour (trailing part)");
+            Check(MinimapColors.Classify(s("mystery_block"), out c, out known) == MinimapColors.KindOpaque && c == MinimapColors.HashColour("mystery_block") && !known, "nothing fits: hash colour");
+        }
+        {
             uint a = MinimapColors.HashColour("minecraft:mystery_block"), a2 = MinimapColors.HashColour("minecraft:mystery_block"), b = MinimapColors.HashColour("minecraft:other_block");
             int max = Math.Max(R(a), Math.Max(G(a), Bl(a))), min = Math.Min(R(a), Math.Min(G(a), Bl(a)));
             double l = (max + min) / 510.0, sat = (max - min) / (255.0 - Math.Abs(max + min - 255.0));
